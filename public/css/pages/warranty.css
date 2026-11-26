@@ -1,13 +1,202 @@
 /* Shared styles for Warranty Desk, Settings, Forms, Verification Portal & Reports.
-   Strictly uses Global UI Engine CSS variables; zero hardcoded accent hex codes. */
+   Uses zoloERP semantic tokens from public/css/zolo-tokens.css; zero hardcoded accent hex codes. */
+
+html.app-shell #content > .warranty-workspace-view {
+    display: block !important;
+    flex: none !important;
+    height: auto !important;
+    min-height: calc(100vh - 60px) !important;
+    overflow: visible !important;
+}
+
+html.app-shell #content .warranty-workspace-view .desk-card-wrapper {
+    display: block !important;
+    flex: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+}
+
+html.app-shell #content .warranty-workspace-view .table-responsive {
+    display: block !important;
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+}
 
 .warranty-workspace-view {
-    padding: 8px 12px 24px;
+    padding: 10px 16px 36px;
+    background: var(--z-bg);
+    min-height: calc(100vh - 64px);
 }
 
 .warranty-workspace-view select.form-control {
     height: auto;
     min-height: 36px;
+}
+
+/* Command Bar (scoped inside .warranty-workspace-view so <x-settings-command-bar> keeps its dark shell styling) */
+.warranty-workspace-view .comm-command-bar {
+    background: var(--z-surface);
+    border: 1px solid var(--z-border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.warranty-workspace-view .comm-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.warranty-workspace-view .comm-title-group h1 {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--z-text);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.warranty-workspace-view .comm-title-badge {
+    font-size: 11.5px;
+    color: var(--z-text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.warranty-workspace-view .comm-nav-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.warranty-workspace-view .comm-nav-pills .nav-link {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 9999px;
+    color: var(--z-text-2);
+    background: var(--z-surface-3);
+    text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.warranty-workspace-view .comm-nav-pills .nav-link:hover {
+    background: var(--z-primary-soft);
+    color: var(--z-primary-text);
+}
+
+.warranty-workspace-view .comm-nav-pills .nav-link.active {
+    background: var(--z-primary);
+    color: var(--z-primary-contrast);
+}
+
+.warranty-workspace-view .comm-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.warranty-workspace-view .btn-action-pill {
+    border-radius: var(--z-radius-sm);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+/* Canonical 4-Column KPI Summary Strip */
+.warranty-workspace-view .kpi-summary-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.warranty-workspace-view .kpi-card {
+    background: var(--z-surface);
+    border: 1px solid var(--z-border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.warranty-workspace-view .kpi-card .kpi-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+    color: var(--z-text-muted);
+    margin-bottom: 3px;
+}
+
+.warranty-workspace-view .kpi-card .kpi-number {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--z-text);
+}
+
+.warranty-workspace-view .kpi-card .kpi-subtext {
+    font-size: 11px;
+    color: var(--z-text-muted);
+    margin-top: 2px;
+}
+
+/* Filter Card & Desk Card Wrapper */
+.warranty-workspace-view .desk-filter-card {
+    background: var(--z-surface);
+    border: 1px solid var(--z-border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.warranty-workspace-view .desk-filter-card .form-control-sm {
+    height: 32px;
+    min-height: 32px;
+    font-size: 12.5px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+
+.warranty-workspace-view .desk-filter-card .btn-sm {
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.warranty-workspace-view .desk-card-wrapper {
+    background: var(--z-surface);
+    border: 1px solid var(--z-border);
+    border-radius: 8px;
+    padding: 12px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .warranty-grid-2 {
@@ -36,7 +225,7 @@
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
-    color: var(--z-ink, #0f172a);
+    color: var(--z-text);
 }
 
 .warranty-color-input {
@@ -45,9 +234,9 @@
 }
 
 .warranty-section-card {
-    background: var(--neo-surface, #ffffff);
-    border: 1px solid var(--neo-border, #e2e8f0);
-    border-radius: 10px;
+    background: var(--z-surface);
+    border: 1px solid var(--z-border);
+    border-radius: var(--z-radius-md);
     padding: 14px 16px;
     margin-bottom: 12px;
 }
@@ -55,10 +244,10 @@
 .warranty-section-title {
     font-size: 13.5px;
     font-weight: 700;
-    color: var(--z-ink, #0f172a);
+    color: var(--z-text);
     margin: 0 0 10px;
     padding-bottom: 8px;
-    border-bottom: 1px solid var(--neo-border, #e2e8f0);
+    border-bottom: 1px solid var(--z-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -88,9 +277,9 @@
     padding: 4px 10px;
     border-radius: 999px;
     font-size: 12px;
-    background: var(--neo-bg, #f8fafc);
-    border: 1px solid var(--neo-border, #e2e8f0);
-    color: var(--z-ink, #0f172a);
+    background: var(--z-surface-2);
+    border: 1px solid var(--z-border);
+    color: var(--z-text);
 }
 
 .warranty-detail-dl {
@@ -102,13 +291,13 @@
 }
 
 .warranty-detail-dl dt {
-    color: var(--z-muted, #64748b);
+    color: var(--z-text-muted);
     font-weight: 600;
 }
 
 .warranty-detail-dl dd {
     margin: 0;
-    color: var(--z-ink, #0f172a);
+    color: var(--z-text);
     font-weight: 500;
 }
 
@@ -117,7 +306,7 @@
     height: 72px;
     object-fit: cover;
     border-radius: 8px;
-    border: 1px solid var(--neo-border, #e2e8f0);
+    border: 1px solid var(--z-border);
 }
 
 .warranty-timeline {
@@ -129,7 +318,7 @@
 .warranty-timeline-item {
     position: relative;
     padding: 0 0 14px 18px;
-    border-left: 2px solid var(--neo-border, #e2e8f0);
+    border-left: 2px solid var(--z-border);
 }
 
 .warranty-timeline-item:last-child {
@@ -144,12 +333,12 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--z-primary, #0f766e);
+    background: var(--z-primary);
 }
 
 .warranty-verify-shell {
     min-height: 100vh;
-    background: var(--neo-bg, #f8fafc);
+    background: var(--z-bg);
     padding: 32px 16px;
 }
 
@@ -161,11 +350,17 @@
 .warranty-lab-preview {
     display: inline-block;
     padding: 4px 10px;
-    border-radius: 6px;
-    border: 1px dashed var(--z-primary, #0f766e);
+    border-radius: var(--z-radius-sm);
+    border: 1px dashed var(--z-primary);
     font-weight: 700;
     font-size: 15px;
     letter-spacing: 0.3px;
+}
+
+@media (max-width: 992px) {
+    .warranty-workspace-view .kpi-summary-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 @media (max-width: 768px) {
@@ -174,6 +369,12 @@
         grid-template-columns: 1fr;
     }
     .warranty-detail-dl {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 576px) {
+    .warranty-workspace-view .kpi-summary-strip {
         grid-template-columns: 1fr;
     }
 }

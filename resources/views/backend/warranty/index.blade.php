@@ -92,7 +92,7 @@
             </div>
             <div class="col-md-2 mb-2">
                 <label class="small text-muted font-weight-bold mb-1">Status</label>
-                <select name="status" class="form-control">
+                <select name="status" class="form-control form-control-sm">
                     <option value="all" @selected(request('status', 'all') === 'all')>All Statuses</option>
                     <option value="active" @selected(request('status') === 'active')>Active</option>
                     <option value="expiring_30" @selected(request('status') === 'expiring_30')>Expiring (30d)</option>
@@ -106,7 +106,7 @@
             </div>
             <div class="col-md-2 mb-2">
                 <label class="small text-muted font-weight-bold mb-1">Retailer / Billed Party</label>
-                <select name="customer_id" class="form-control">
+                <select name="customer_id" class="form-control form-control-sm">
                     <option value="">All Retailers</option>
                     @foreach($customers as $cust)
                         <option value="{{ $cust->id }}" @selected((int) request('customer_id') === (int) $cust->id)>{{ $cust->name }}</option>

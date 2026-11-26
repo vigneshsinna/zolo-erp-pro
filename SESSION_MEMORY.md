@@ -1,5 +1,19 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Warranty Workspace Layout CSS Fix & Main/UI Clean Sync — 2026-11-27 (`ui` & `main`)
+
+- **Issue Fixed (`/warranties` stacked KPI cards & unstyled header bar):**
+  - `warranty/index.blade.php` and `warranty/reports/*.blade.php` used `.comm-command-bar`, `.kpi-summary-strip`, `.kpi-card`, `.desk-filter-card`, and `.desk-card-wrapper`, which are per-workspace classes (not global `zolo-components.css` rules) and were missing from `public/css/pages/warranty.css`.
+  - Added canonical workspace, `html.app-shell #content` flex-unlock, scoped `.comm-command-bar` (so `<x-settings-command-bar>` on `/settings/*` keeps its dark `--z-ink` bar), 4-column responsive `.kpi-summary-strip`, `.desk-filter-card`, and `.desk-card-wrapper` rules using `zolo-tokens.css` variables in [public/css/pages/warranty.css](public/css/pages/warranty.css).
+  - Normalized `status` and `customer_id` filter `<select>` height (`form-control-sm`) in [resources/views/backend/warranty/index.blade.php](resources/views/backend/warranty/index.blade.php).
+- **Branch Synchronization & Verification (`ui` & `main`):**
+  - Merged `origin/main` (PR #48 Developer Licensing Portal) cleanly into `ui` and fast-forwarded `main`.
+  - Applied `2026_11_26_000001_create_saas_licensing_tables` on local `salepro_db`.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/WarrantyModuleTest.php tests/Feature/WarrantyReportsTest.php tests/Feature/LabReceiptAndShippingLabelsTest.php tests/Feature/ProductUpdateFlowTest.php tests/Feature/DeveloperLicensingPortalTest.php`: **OK (23 tests, 310 assertions)**.
+  - `php artisan route:cache; php artisan route:clear; php artisan view:cache; php artisan view:clear`: passed cleanly.
+
+---
+
 ## Compact Lab Receipt Sticker & Full Lenzbreeze Shipping Label Parity — 2026-11-26 (`ui`)
 
 - **Lab Receipt Sticker Parity (`resources/views/backend/sale/lab_receipt.blade.php`, `LabNumberService.php`, `WarrantySettingsService.php`, `lab_settings.blade.php`):**
