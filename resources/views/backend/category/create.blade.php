@@ -49,6 +49,20 @@
             </div>
             <input type="hidden" name="category_id">
             <div class="col-md-6 form-group"><label>Default HSN</label><input name="default_hsn_code" class="form-control" maxlength="8" inputmode="numeric"><small>New items only; existing items keep their HSN.</small></div>
+            @if (\Schema::hasColumn('categories', 'has_warranty'))
+            <div class="col-md-6 form-group">
+                <label>Warranty Policy</label>
+                <select name="has_warranty" class="form-control">
+                    <option value="">Inherit Company Policy</option>
+                    <option value="1">Enable Warranty by Default</option>
+                    <option value="0">Exclude from Warranty</option>
+                </select>
+            </div>
+            <div class="col-md-6 form-group">
+                <label>Default Warranty (Months)</label>
+                <input type="number" name="default_warranty_months" min="1" max="600" class="form-control" placeholder="Company default">
+            </div>
+            @endif
             <div class="col-md-6 form-group">
                 <label>{{__('db.Image')}}</label>
                 <input type="file" name="image" class="form-control">
@@ -189,6 +203,12 @@
             $("#editModal select[name='parent_id']").val(data['parent_id']);
             $("#editModal input[name='category_id']").val(data['id']);
             $("#editModal input[name='default_hsn_code']").val(data['default_hsn_code'] || '');
+            $("#editModal select[name='has_warranty']").val(
+                data['has_warranty'] === null || data['has_warranty'] === undefined || data['has_warranty'] === ''
+                    ? ''
+                    : (Number(data['has_warranty']) === 1 ? '1' : '0')
+            );
+            $("#editModal input[name='default_warranty_months']").val(data['default_warranty_months'] || '');
 
             var updateUrl = "category/" + data['id'];
             $("#editCategoryForm").attr('action', updateUrl);

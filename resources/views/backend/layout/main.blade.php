@@ -671,6 +671,20 @@ $activeYear = $companyContext ? \Illuminate\Support\Facades\DB::table('fiscal_ye
                 <label for="category-default-hsn">Item group default HSN / SAC</label>
                 <input id="category-default-hsn" name="default_hsn_code" class="form-control" maxlength="8" inputmode="numeric" placeholder="Optional creation default">
               </div>
+              @if (\Schema::hasColumn('categories', 'has_warranty'))
+              <div class="col-md-6 form-group">
+                <label for="category-has-warranty">Warranty Policy</label>
+                <select id="category-has-warranty" name="has_warranty" class="form-control">
+                  <option value="">Inherit Company Policy</option>
+                  <option value="1">Enable Warranty by Default</option>
+                  <option value="0">Exclude from Warranty</option>
+                </select>
+              </div>
+              <div class="col-md-6 form-group">
+                <label for="category-warranty-months">Default Warranty (Months)</label>
+                <input id="category-warranty-months" type="number" name="default_warranty_months" min="1" max="600" class="form-control" placeholder="Company default">
+              </div>
+              @endif
               <div class="col-md-6 form-group">
                 <label>{{ __('Image') }}</label>
                 <input type="file" name="image" class="form-control">

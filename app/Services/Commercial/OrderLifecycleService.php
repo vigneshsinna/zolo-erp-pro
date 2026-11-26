@@ -45,10 +45,29 @@ class OrderLifecycleService
             $products = $guard->products($lines, $context, 'sale_unit_id');
             if (!empty($data['promised_date']) && $data['promised_date'] < $date) $this->fail('promised_date', 'Promised date cannot precede the order date.');
             $reservation = app(DocumentNumberService::class)->reserve('sales_order', $context, $date, $actor);
-            $order = SalesOrder::create(['company_id' => $context->companyId, 'branch_id' => $context->branchId,
-                'financial_year_id' => $context->financialYearId, 'customer_id' => $party->id, 'warehouse_id' => $data['warehouse_id'],
-                'user_id' => $actor, 'business_date' => $date, 'reference_no' => $reservation->formatted_number,
-                'promised_date' => $data['promised_date'] ?? null, 'note' => $data['note'] ?? null, 'status' => 'open']);
+            $labService = app(\App\Services\Fulfillment\LabNumberService::class);
+            $orderAttributes = [
+                'company_id' => $context->companyId,
+                'branch_id' => $context->branchId,
+                'financial_year_id' => $context->financialYearId,
+                'customer_id' => $party->id,
+                'warehouse_id' => $data['warehouse_id'],
+                'user_id' => $actor,
+                'business_date' => $date,
+                'reference_no' => $reservation->formatted_number,
+                'promised_date' => $data['promised_date'] ?? null,
+                'note' => $data['note'] ?? null,
+                'status' => 'open',
+            ];
+            if ($labService->hasSalesOrderColumn()) {
+                $orderAttributes['lab_no'] = $labService->resolveForCreate(
+                    $context,
+                    isset($data['lab_no']) ? (string) $data['lab_no'] : null,
+                    isset($data['lab_no_auto_preview']) ? (string) $data['lab_no_auto_preview'] : null,
+                    false
+                );
+            }
+            $order = SalesOrder::create($orderAttributes);
             foreach ($lines as $line) {
                 $product = $products->get($line['product_id']);
                 if (isset($product->is_active) && !$product->is_active) $this->fail('items', 'Select active items.');

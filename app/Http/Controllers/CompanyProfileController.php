@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Services\Industry\{IndustryCatalog, IndustryProfileService};
 use App\Services\Platform\{CapabilityCatalog, CapabilityService, CompanyContext, CompanyContextResolver, CompanyProfileService};
 use App\Services\Tax\{Gstin, GstSetupService};
+use App\Services\Warranty\WarrantySettingsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Schema};
 use Illuminate\Validation\Rule;
@@ -35,6 +36,7 @@ class CompanyProfileController extends Controller
             'features' => collect(CapabilityCatalog::SWITCHABLE)->mapWithKeys(fn ($key) => [$key => [
                 'label' => CapabilityCatalog::DEFINITIONS[$key][0], 'enabled' => app(CapabilityService::class)->enabled($key, $context),
             ]])->all(),
+            'warrantySettings' => app(WarrantySettingsService::class)->forCompany($context),
         ]);
     }
 
@@ -66,6 +68,13 @@ class CompanyProfileController extends Controller
                     $wanted ? $capabilities->enable($key, [], $context, $actor) : $capabilities->disable($key, $context, $actor);
                 }
             }
+        }
+        if ($request->boolean('warranty_controls_submitted') && Schema::hasTable('company_warranty_settings')) {
+            app(WarrantySettingsService::class)->saveForCompany($context, [
+                'warranty_enabled' => $request->boolean('warranty_enabled'),
+                'lab_no_enabled' => $request->boolean('lab_no_enabled'),
+                'shipping_labels_enabled' => $request->boolean('shipping_labels_enabled'),
+            ]);
         }
         return redirect()->route('settings.company')->with('message', 'Company profile saved. New bills print these details; posted bills keep the details they were posted with.');
     }

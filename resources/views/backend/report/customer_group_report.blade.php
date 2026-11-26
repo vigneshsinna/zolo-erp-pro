@@ -26,6 +26,12 @@
             <li><a class="nav-link" href="{{ route('report.paymentByDate') }}"><i class="dripicons-wallet"></i> Payments</a></li>
         </ul>
         <div class="comm-actions">
+            <a href="{{ route('report.customerGroupSummaryPrint', ['customer_group_id' => $customer_group_id, 'starting_date' => $starting_date, 'ending_date' => $ending_date]) }}" target="_blank" class="btn btn-outline-primary btn-action-pill">
+                <i class="dripicons-document"></i> Summary Print
+            </a>
+            <a href="{{ route('report.customerGroupExcel', ['customer_group_id' => $customer_group_id, 'starting_date' => $starting_date, 'ending_date' => $ending_date]) }}" class="btn btn-primary btn-action-pill">
+                <i class="dripicons-download"></i> Export Excel
+            </a>
             <button class="btn btn-secondary btn-action-pill" data-erp-print>
                 <i class="dripicons-print"></i> Print
             </button>

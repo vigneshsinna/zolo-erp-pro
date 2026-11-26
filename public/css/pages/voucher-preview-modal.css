@@ -1,6 +1,7 @@
 /* ==========================================================================
    zoloERP Pro — Unified Executive Voucher Preview Modal
    Used across Sales View, Purchase View, and Product Details View
+   All colours come from public/css/zolo-tokens.css semantic variables.
    ========================================================================== */
 
 .voucher-modal-dialog {
@@ -9,10 +10,10 @@
 }
 
 .voucher-preview-card {
-    background: #ffffff;
+    background: var(--z-surface);
     border-radius: 14px;
     box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--z-border);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -21,12 +22,13 @@
 
 /* Modal Header */
 .voucher-preview-header {
-    background: #f8fafc;
-    border-bottom: 1px solid #e2e8f0;
+    background: var(--z-surface-2);
+    border-bottom: 1px solid var(--z-border);
     padding: 16px 24px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     flex-shrink: 0;
 }
 
@@ -39,36 +41,29 @@
 .voucher-icon-badge {
     width: 44px;
     height: 44px;
-    border-radius: 10px;
+    border-radius: var(--z-radius-md);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 20px;
     flex-shrink: 0;
+    background: var(--z-primary-soft);
+    color: var(--z-primary-text);
+    border: 1px solid var(--z-primary-border);
 }
 
-.voucher-icon-badge.sales {
-    background: linear-gradient(135deg, rgba(124, 58, 237, 0.12) 0%, rgba(147, 51, 234, 0.2) 100%);
-    color: #7c3aed;
-    border: 1px solid rgba(124, 58, 237, 0.25);
-}
-
-.voucher-icon-badge.purchase {
-    background: linear-gradient(135deg, rgba(2, 132, 199, 0.12) 0%, rgba(3, 105, 161, 0.2) 100%);
-    color: #0284c7;
-    border: 1px solid rgba(2, 132, 199, 0.25);
-}
-
+.voucher-icon-badge.sales,
+.voucher-icon-badge.purchase,
 .voucher-icon-badge.product {
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.2) 100%);
-    color: #059669;
-    border: 1px solid rgba(16, 185, 129, 0.25);
+    background: var(--z-primary-soft);
+    color: var(--z-primary-text);
+    border: 1px solid var(--z-primary-border);
 }
 
 .voucher-doc-title {
     font-size: 16px;
     font-weight: 800;
-    color: #0f172a;
+    color: var(--z-text);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -76,10 +71,10 @@
 }
 
 .voucher-ref-badge {
-    background: #ede9fe;
-    color: #6d28d9;
-    border: 1px solid #ddd6fe;
-    border-radius: 6px;
+    background: var(--z-primary-soft);
+    color: var(--z-primary-text);
+    border: 1px solid var(--z-primary-border);
+    border-radius: var(--z-radius-sm);
     padding: 2px 8px;
     font-size: 13px;
     font-family: monospace;
@@ -89,6 +84,7 @@
 .voucher-badges-strip {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 4px;
 }
@@ -96,111 +92,103 @@
 .voucher-actions-toolbar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
+/* Primary action matches zolo-components.css primary role */
 .voucher-edit-btn {
-    background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
-    color: #ffffff !important;
-    border: none;
-    border-radius: 8px;
+    background: var(--z-primary);
+    border: 1px solid var(--z-primary);
+    color: var(--z-primary-contrast) !important;
+    border-radius: var(--z-radius-sm);
     padding: 6px 14px;
     font-size: 12px;
-    font-weight: 700;
-    box-shadow: 0 4px 10px rgba(124, 58, 237, 0.25);
+    font-weight: 600;
+    box-shadow: none;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    transition: all 0.2s ease;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     text-decoration: none !important;
 }
 
-.voucher-edit-btn:hover {
-    background: linear-gradient(135deg, #6d28d9 0%, #5b21b6 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 14px rgba(124, 58, 237, 0.35);
+.voucher-edit-btn:hover,
+.voucher-edit-btn:focus-visible {
+    background: var(--z-primary-hover);
+    border-color: var(--z-primary-hover);
+    color: var(--z-primary-contrast) !important;
+    outline: none;
 }
 
-.voucher-print-btn {
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    color: #334155 !important;
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    transition: all 0.2s ease;
+.voucher-edit-btn:active {
+    background: var(--z-primary-active);
+    border-color: var(--z-primary-active);
 }
 
-.voucher-print-btn:hover {
-    background: #f1f5f9;
-    border-color: #94a3b8;
-}
-
-.voucher-btn-sales {
-    background: #fdf4ff;
-    color: #7c3aed !important;
-    border: 1px solid #f0abfc;
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    transition: all 0.2s ease;
-    text-decoration: none !important;
-}
-.voucher-btn-sales:hover {
-    background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
-    color: #ffffff !important;
-    border-color: transparent;
-    box-shadow: 0 4px 10px rgba(124, 58, 237, 0.3);
-}
-
-.voucher-btn-purchase {
-    background: #ecfdf5;
-    color: #059669 !important;
-    border: 1px solid #a7f3d0;
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    transition: all 0.2s ease;
-    text-decoration: none !important;
-}
-.voucher-btn-purchase:hover {
-    background: linear-gradient(135deg, #059669 0%, #047857 100%);
-    color: #ffffff !important;
-    border-color: transparent;
-    box-shadow: 0 4px 10px rgba(5, 150, 105, 0.3);
-}
-
+/* Secondary actions match zolo-components.css secondary role */
+.voucher-print-btn,
+.voucher-btn-sales,
+.voucher-btn-purchase,
 .voucher-btn-composition {
-    background: #fffbeb;
-    color: #d97706 !important;
-    border: 1px solid #fde68a;
-    border-radius: 8px;
+    background: var(--z-surface);
+    border: 1px solid var(--z-border-strong);
+    color: var(--z-text) !important;
+    border-radius: var(--z-radius-sm);
     padding: 6px 12px;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
+    box-shadow: none;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    transition: all 0.2s ease;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     text-decoration: none !important;
+    cursor: pointer;
 }
+
+.voucher-print-btn:hover,
+.voucher-btn-sales:hover,
+.voucher-btn-purchase:hover,
 .voucher-btn-composition:hover {
-    background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
-    color: #ffffff !important;
-    border-color: transparent;
-    box-shadow: 0 4px 10px rgba(217, 119, 6, 0.3);
+    background: var(--z-primary-soft);
+    border-color: var(--z-primary-border);
+    color: var(--z-primary-text) !important;
+}
+
+.voucher-print-btn:focus-visible,
+.voucher-btn-sales:focus-visible,
+.voucher-btn-purchase:focus-visible,
+.voucher-btn-composition:focus-visible {
+    outline: none;
+    box-shadow: var(--z-focus-ring);
+}
+
+.voucher-close-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--z-radius-sm);
+    background: var(--z-surface);
+    border: 1px solid var(--z-border-strong);
+    color: var(--z-text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.voucher-close-btn:hover {
+    background: var(--z-primary-soft);
+    border-color: var(--z-primary-border);
+    color: var(--z-primary-text);
+}
+
+.voucher-close-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--z-focus-ring);
 }
 
 /* Modal Body Scroll Container */
@@ -219,9 +207,9 @@
 }
 
 .voucher-info-card {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    background: var(--z-surface-2);
+    border: 1px solid var(--z-border);
+    border-radius: var(--z-radius-md);
     padding: 14px 16px;
 }
 
@@ -230,7 +218,7 @@
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.6px;
-    color: #64748b;
+    color: var(--z-text-muted);
     margin-bottom: 8px;
     display: flex;
     align-items: center;
@@ -240,13 +228,13 @@
 .voucher-party-name {
     font-size: 15px;
     font-weight: 800;
-    color: #0f172a;
+    color: var(--z-text);
     margin-bottom: 4px;
 }
 
 .voucher-info-line {
     font-size: 12px;
-    color: #475569;
+    color: var(--z-text-2);
     margin-bottom: 3px;
     display: flex;
     align-items: center;
@@ -258,7 +246,7 @@
     justify-content: space-between;
     font-size: 12px;
     padding: 3px 0;
-    border-bottom: 1px dashed #e2e8f0;
+    border-bottom: 1px dashed var(--z-border);
 }
 
 .voucher-meta-row:last-child {
@@ -266,20 +254,20 @@
 }
 
 .voucher-meta-label {
-    color: #64748b;
+    color: var(--z-text-muted);
     font-weight: 500;
 }
 
 .voucher-meta-val {
-    color: #0f172a;
+    color: var(--z-text);
     font-weight: 700;
 }
 
 /* Items Table */
 .voucher-table-wrap {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    background: var(--z-surface);
+    border: 1px solid var(--z-border);
+    border-radius: var(--z-radius-md);
     overflow: hidden;
     margin-bottom: 20px;
 }
@@ -293,8 +281,8 @@
 }
 
 .voucher-items-table thead th {
-    background: #0f172a;
-    color: #ffffff;
+    background: var(--z-table-head-bg);
+    color: var(--z-table-head-text);
     font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
@@ -317,14 +305,14 @@
 .voucher-items-table tbody td {
     padding: 10px 14px;
     font-size: 12.5px;
-    color: #1e293b;
+    color: var(--z-text);
     vertical-align: middle;
-    border-top: 1px solid #f1f5f9;
+    border-top: 1px solid var(--z-border);
     word-break: break-word;
 }
 
 .voucher-items-table tbody tr:hover {
-    background: #f8fafc;
+    background: var(--z-table-hover);
 }
 
 /* Financial Summary & Notes */
@@ -336,9 +324,9 @@
 }
 
 .voucher-notes-card {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    background: var(--z-surface-2);
+    border: 1px solid var(--z-border);
+    border-radius: var(--z-radius-md);
     padding: 14px 16px;
 }
 
@@ -347,22 +335,22 @@
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.6px;
-    color: #64748b;
+    color: var(--z-text-muted);
     margin-bottom: 6px;
 }
 
 .voucher-notes-text {
     font-size: 12px;
-    color: #334155;
+    color: var(--z-text-2);
     font-style: italic;
     line-height: 1.5;
     margin-bottom: 0;
 }
 
 .voucher-totals-card {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    background: var(--z-surface-2);
+    border: 1px solid var(--z-border);
+    border-radius: var(--z-radius-md);
     padding: 14px 16px;
 }
 
@@ -371,15 +359,15 @@
     justify-content: space-between;
     font-size: 12px;
     padding: 4px 0;
-    color: #475569;
+    color: var(--z-text-2);
 }
 
 .voucher-totals-row.grand-total-row {
     font-size: 15px;
     font-weight: 800;
-    color: #0f172a;
-    border-top: 2px solid #cbd5e1;
-    border-bottom: 2px solid #cbd5e1;
+    color: var(--z-text);
+    border-top: 2px solid var(--z-border-strong);
+    border-bottom: 2px solid var(--z-border-strong);
     padding: 8px 0;
     margin: 6px 0;
 }
@@ -390,70 +378,21 @@
 }
 
 .voucher-totals-row.due-row.has-due {
-    color: #e11d48;
+    color: var(--z-danger);
 }
 
 .voucher-totals-row.due-row.settled {
-    color: #059669;
+    color: var(--z-success);
 }
 
-/* Dark mode adjustments */
+/* Dark mode shadow depth adjustment; semantic --z-* roles follow body.dark-mode */
 body.dark-mode .voucher-preview-card {
-    background: #0f172a;
-    border-color: #334155;
-    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.4);
-}
-
-body.dark-mode .voucher-preview-header {
-    background: #1e293b;
-    border-color: #334155;
-}
-
-body.dark-mode .voucher-doc-title {
-    color: #f8fafc;
-}
-
-body.dark-mode .voucher-print-btn {
-    background: #1e293b;
-    border-color: #475569;
-    color: #e2e8f0 !important;
-}
-
-body.dark-mode .voucher-info-card,
-body.dark-mode .voucher-notes-card,
-body.dark-mode .voucher-totals-card {
-    background: #1e293b;
-    border-color: #334155;
-}
-
-body.dark-mode .voucher-party-name,
-body.dark-mode .voucher-meta-val,
-body.dark-mode .voucher-totals-row.grand-total-row {
-    color: #f8fafc;
-}
-
-body.dark-mode .voucher-info-line,
-body.dark-mode .voucher-notes-text,
-body.dark-mode .voucher-totals-row {
-    color: #cbd5e1;
-}
-
-body.dark-mode .voucher-table-wrap {
-    background: #1e293b;
-    border-color: #334155;
-}
-
-body.dark-mode .voucher-items-table tbody td {
-    color: #e2e8f0;
-    border-color: #334155;
-}
-
-body.dark-mode .voucher-items-table tbody tr:hover {
-    background: #243046;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
 }
 
 @media print {
     .voucher-actions-toolbar,
+    .voucher-close-btn,
     .modal-backdrop,
     .close {
         display: none !important;

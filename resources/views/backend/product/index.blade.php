@@ -158,7 +158,7 @@
         <div class="voucher-preview-header">
             <div class="voucher-header-main">
                 <div class="voucher-icon-badge product">
-                    <i class="fa fa-cube"></i>
+                    <i class="dripicons-box"></i>
                 </div>
                 <div>
                     <h5 id="modal-product-name" class="voucher-doc-title">
@@ -167,23 +167,24 @@
                     </h5>
                     <div class="voucher-badges-strip">
                         <span id="product-modal-type-badge" class="badge badge-light border"></span>
-                        <span id="product-modal-category-badge" class="badge badge-info"></span>
+                        <span id="product-modal-category-badge" class="badge badge-light border"></span>
                         <span id="product-modal-brand-badge" class="badge badge-secondary"></span>
+                        <span id="product-modal-usage-badge" class="badge"></span>
                     </div>
                 </div>
             </div>
             <div class="voucher-actions-toolbar">
                 <a href="#" id="modal-product-sales-btn" target="_blank" class="voucher-btn-sales" title="View Sales History">
-                    <i class="fa fa-shopping-bag"></i> Sales
+                    <i class="dripicons-cart"></i> Sales
                 </a>
                 <a href="#" id="modal-product-purchase-btn" target="_blank" class="voucher-btn-purchase" title="View Purchase & GRN History">
-                    <i class="fa fa-truck"></i> Purchase (GRN)
+                    <i class="dripicons-download"></i> Purchase (GRN)
                 </a>
                 <a href="#" id="modal-product-composition-btn" target="_blank" class="voucher-btn-composition" title="View Composition & Recipe">
-                    <i class="fa fa-cubes"></i> Composition
+                    <i class="dripicons-stack"></i> Composition
                 </a>
                 <a href="#" id="modal-product-edit-btn" class="voucher-edit-btn" title="Edit this product">
-                    <i class="fa fa-pencil"></i> Edit
+                    <i class="dripicons-document-edit"></i> Edit
                 </a>
                 <button id="print-btn" type="button" class="voucher-print-btn" title="{{__('db.Print')}}"><i class="dripicons-print"></i></button>
                 <button type="button" id="close-btn" data-dismiss="modal" aria-label="Close" class="voucher-close-btn"><i class="dripicons-cross"></i></button>
@@ -195,7 +196,7 @@
                 <div class="col" id="product-content"></div>
                 @if($role_id <= 2)
                 <div class="col-md-12 mt-3" id="product-warehouse-section">
-                    <h6 class="font-weight-bold text-dark mb-2"><i class="fa fa-building text-info mr-1"></i> {{__('db.Warehouse Quantity')}}</h6>
+                    <h6 class="font-weight-bold text-dark mb-2"><i class="dripicons-store text-primary mr-1"></i> {{__('db.Warehouse Quantity')}}</h6>
                     <table class="table table-sm table-bordered table-hover product-warehouse-list">
                         <thead>
                         </thead>
@@ -205,7 +206,7 @@
                 </div>
                 @endif
                 <div class="col-md-7 mt-3" id="product-variant-section">
-                    <h6 class="font-weight-bold text-dark mb-2"><i class="fa fa-tags text-purple mr-1"></i> {{__('db.Product Variant Information')}}</h6>
+                    <h6 class="font-weight-bold text-dark mb-2"><i class="dripicons-tags text-primary mr-1"></i> {{__('db.Product Variant Information')}}</h6>
                     <table class="table table-bordered table-hover product-variant-list">
                         <thead>
                         </thead>
@@ -215,7 +216,7 @@
                 </div>
                 @if($role_id <= 2)
                 <div class="col-md-5 mt-3" id="product-variant-warehouse-section">
-                    <h6 class="font-weight-bold text-dark mb-2"><i class="fa fa-cubes text-secondary mr-1"></i> {{__('db.Warehouse quantity of product variants')}}</h6>
+                    <h6 class="font-weight-bold text-dark mb-2"><i class="dripicons-stack text-primary mr-1"></i> {{__('db.Warehouse quantity of product variants')}}</h6>
                     <table class="table table-bordered table-hover product-variant-warehouse-list">
                         <thead>
                         </thead>
@@ -351,6 +352,12 @@
         htmltext = slidertext = '';
 
         var prodId = product[12];
+        var usage = String(product[22] || 'composite').trim().toLowerCase();
+        var usageLabel = usage === 'purchase'
+            ? 'Purchase Only'
+            : (usage === 'sale' ? 'Sales Only' : 'Purchase & Sales');
+        var usageBadgeClass = usage === 'composite' ? 'badge badge-success' : 'badge badge-warning';
+
         $('#product-modal-name-text').text(product[1] || 'Product Details');
         $('#product-modal-code-badge').text(product[2] || '');
         $('#product-modal-type-badge').text((product[0] || 'standard').toUpperCase());
@@ -360,9 +367,15 @@
         } else {
             $('#product-modal-brand-badge').hide();
         }
+        $('#product-modal-usage-badge').attr('class', usageBadgeClass).text(usageLabel);
+
         $('#modal-product-edit-btn').attr('href', '{{ url("products") }}/' + prodId + '/edit');
-        $('#modal-product-sales-btn').attr('href', '{{ route("products.history") }}?product_id=' + prodId + '&tab=sales');
-        $('#modal-product-purchase-btn').attr('href', '{{ route("products.history") }}?product_id=' + prodId + '&tab=purchases');
+        $('#modal-product-sales-btn')
+            .attr('href', '{{ route("products.history") }}?product_id=' + prodId + '&tab=sales')
+            .toggle(usage !== 'purchase');
+        $('#modal-product-purchase-btn')
+            .attr('href', '{{ route("products.history") }}?product_id=' + prodId + '&tab=purchases')
+            .toggle(usage !== 'sale');
         if (product[0] === 'combo') {
             $('#modal-product-composition-btn').attr('href', '{{ route("products.history") }}?product_id=' + prodId + '&tab=composition').show();
         } else {
@@ -370,7 +383,7 @@
         }
 
         // Compact label/value grid; blank values show as a dash so every row lines up.
-        var facts = [['{{__("db.Type")}}', product[0]], ['{{__("db.name")}}', product[1]], ['{{__("db.Code")}}', product[2]],
+        var facts = [['{{__("db.Type")}}', product[0]], ['Product Usage', usageLabel], ['{{__("db.name")}}', product[1]], ['{{__("db.Code")}}', product[2]],
             ['{{__("db.Brand")}}', product[3]], ['{{__("db.category")}}', product[4]], ['{{__("db.Quantity")}}', product[17]],
             ['{{__("db.Unit")}}', product[5]]];
         if (role_id < 3) facts.push(['{{__("db.Cost")}}', product[6]]);
@@ -451,8 +464,11 @@
             $("table.item-list").append(newBody);
         }
         if(product[0] == 'standard' || product[0] == 'combo') {
-            if(product[19]) {
+            if (Number(product[19]) === 1) {
                 $.get('products/variant-data/' + product[12], function(variantData) {
+                    if (!Array.isArray(variantData) || variantData.length === 0) {
+                        return;
+                    }
                     var newHead = $("<thead>");
                     var newBody = $("<tbody>");
                     var newRow = $("<tr>");
@@ -478,8 +494,8 @@
                     });
                     $("table.product-variant-list").append(newHead);
                     $("table.product-variant-list").append(newBody);
+                    $("#product-variant-section").removeClass('d-none');
                 });
-                $("#product-variant-section").removeClass('d-none');
             }
             if(role_id <= 2) {
                 $.get('products/product_warehouse/' + product[12], function(data) {

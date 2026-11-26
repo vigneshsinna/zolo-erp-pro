@@ -1103,7 +1103,7 @@
                 </div>
                 <div class="voucher-actions-toolbar">
                     <button type="button" id="purchase-details-convert-gst-btn" class="btn btn-sm btn-outline-success mr-2 btn-convert-to-gst" style="{{ 'display:none;' }}" title="Convert Non-GST Bill to standard GST Bill">
-                        <i class="fa fa-refresh mr-1"></i> Convert to GST Bill
+                        <i class="dripicons-clockwise mr-1"></i> Convert to GST Bill
                     </button>
                     <a href="#" id="purchase-details-edit-btn" class="voucher-edit-btn" title="Open Full Bill in Edit Mode">
                         <i class="dripicons-document-edit"></i> Edit Bill
@@ -1111,8 +1111,8 @@
                     <button type="button" id="purchase-print-btn" class="voucher-print-btn" title="Print Purchase Voucher">
                         <i class="dripicons-print"></i> {{__('db.Print')}}
                     </button>
-                    <button type="button" data-dismiss="modal" aria-label="Close" class="close ml-2">
-                        <span aria-hidden="true">&times;</span>
+                    <button type="button" data-dismiss="modal" aria-label="Close" class="voucher-close-btn">
+                        <i class="dripicons-cross"></i>
                     </button>
                 </div>
             </div>

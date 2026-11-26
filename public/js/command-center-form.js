@@ -102,7 +102,7 @@
             // Extended tracking (variant, piece, HSN, freight, dimensions, batch MRP/mfg date) is added by document-aids.js.
             const extras = window.zoloDocumentAids ? window.zoloDocumentAids.lineExtras(row) : {};
             if (extras.batch) { if (line.batch) line.batch = { ...line.batch, ...extras.batch }; delete extras.batch; }
-            
+
             // Optical Rx fields from direct inline inputs or extras
             const sphVal = $row.find('.row-sph').val() || extras.sph || null;
             const cylVal = $row.find('.row-cyl').val() || extras.cyl || null;
@@ -207,16 +207,24 @@
         if (config.shared) return;
         $(form).find('[name="' + (purchase ? 'status' : 'sale_status') + '"]').val(3); form.requestSubmit();
     });
+    $(document).on('click', '#btn-form-save-print-lab', () => {
+        $('#hidden-print-lab-after-save').val('1');
+        form?.requestSubmit();
+    });
     $(form).on('submit', function (event) {
         if (!config.shared) return;
         event.preventDefault();
         if (busy || !form.reportValidity()) return;
+        let labTab = null;
         try {
             const data = payload(); busy = true;
             const ordersMode = form.dataset.ordersMode === '1';
             // A sales order is its own document (SalesOrder), not a pending bill; its Delivery Date is the promised date.
             const salesOrder = ordersMode && !purchase;
-            $(form).find('[type="submit"]').prop('disabled', true);
+            const isEdit = Boolean($('#edit-sale-id').val()) || $('#entry-form-method').val() === 'PUT' || $(form).find('[name="replaces_order_id"]').length > 0;
+            const shouldPrintLab = !purchase && !isEdit && (data.print_lab_after_save === '1' || Boolean(config.labPrintOnCreate));
+            labTab = shouldPrintLab ? window.open('about:blank', '_blank') : null;
+            $(form).find('[type="submit"], #btn-form-save-print-lab').prop('disabled', true);
             preview(data).then(checked => salesOrder
                 ? $.ajax({
                     url: config.ordersUrl, method: 'POST', dataType: 'json',
@@ -226,9 +234,39 @@
                     url: config.context?.post_url || form.action, method: $('#entry-form-method').val() === 'PUT' ? 'PUT' : 'POST',
                     dataType: 'json', data: { ...checked, _token: token() }
                 }))
-                .done(() => { window.zoloDocumentWorkspace?.leave?.(); window.location.href = config.listUrl + (ordersMode ? '?orders=1' : ''); }).fail(failure)
-                .always(() => { busy = false; $(form).find('[type="submit"]').prop('disabled', false); });
-        } catch (error) { busy = false; $(form).find('[type="submit"]').prop('disabled', false); failure(error); }
+                .done((res) => {
+                    const savedId = res?.data?.id || res?.id;
+                    if (shouldPrintLab && savedId && config.labReceiptUrl) {
+                        const receiptUrl = config.labReceiptUrl.replace('__ID__', String(savedId))
+                            + (salesOrder ? '?order=1&autoprint=1' : '?autoprint=1');
+                        if (labTab) {
+                            labTab.location.href = receiptUrl;
+                        } else {
+                            window.open(receiptUrl, '_blank');
+                        }
+                    } else {
+                        labTab?.close();
+                    }
+                    window.zoloDocumentWorkspace?.leave?.();
+                    window.location.href = config.listUrl + (ordersMode ? '?orders=1' : '');
+                })
+                .fail((xhr) => {
+                    labTab?.close();
+                    $('#hidden-print-lab-after-save').val('0');
+                    failure(xhr);
+                })
+                .always(() => {
+                    busy = false;
+                    $('#hidden-print-lab-after-save').val('0');
+                    $(form).find('[type="submit"], #btn-form-save-print-lab').prop('disabled', false);
+                });
+        } catch (error) {
+            labTab?.close();
+            $('#hidden-print-lab-after-save').val('0');
+            busy = false;
+            $(form).find('[type="submit"], #btn-form-save-print-lab').prop('disabled', false);
+            failure(error);
+        }
     });
     $(document).on('input', '.row-item-name', function () {
         const row = $(this).closest('tr');

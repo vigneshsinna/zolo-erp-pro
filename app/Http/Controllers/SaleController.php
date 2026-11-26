@@ -922,6 +922,17 @@ class SaleController extends Controller
                     $data['queue'] = 1;
             }
 
+            $saleContext = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+            if ($saleContext && \Illuminate\Support\Facades\Schema::hasTable('company_warranty_settings')
+                && \Illuminate\Support\Facades\Schema::hasColumn('sales', 'lab_no')) {
+                $data['lab_no'] = app(\App\Services\Fulfillment\LabNumberService::class)->resolveForCreate(
+                    $saleContext,
+                    $data['lab_no'] ?? null,
+                    $data['_lab_no_preview'] ?? null,
+                    !empty($data['draft'])
+                );
+            }
+
             //inserting data to sales table
             $lims_sale_data = Sale::create($data);
             if (isset($numberReservation)) {
@@ -1366,6 +1377,26 @@ class SaleController extends Controller
         }*/
 
         //sms send start
+        if (isset($lims_sale_data) && (int) ($lims_sale_data->sale_status ?? 1) !== 3
+            && \Illuminate\Support\Facades\Schema::hasTable('company_warranty_settings')
+            && \Illuminate\Support\Facades\Schema::hasTable('warranties')) {
+            $saleCtx = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+            if ($saleCtx) {
+                $wSvc = app(\App\Services\Warranty\WarrantySettingsService::class);
+                $wCfg = $wSvc->forCompany($saleCtx);
+                $shouldCreateWarranty = array_key_exists('create_warranty_on_sale', $data)
+                    ? filter_var($data['create_warranty_on_sale'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) $wCfg->auto_create_on_sale;
+                if ($wCfg->warranty_enabled && $shouldCreateWarranty) {
+                    app(\App\Services\Warranty\WarrantyService::class)->createFromSale(
+                        $lims_sale_data,
+                        $saleCtx,
+                        ['specs' => $data['warranty_specs_json'] ?? []],
+                        Auth::id()
+                    );
+                }
+            }
+        }
         $smsData = [];
 
         $smsTemplate = SmsTemplate::where('is_default',1)->latest()->first();
@@ -1405,7 +1436,17 @@ class SaleController extends Controller
         } else {
 
             // NON-AJAX request
+            $shouldAutoPrintLab = $request->boolean('print_lab_after_save')
+                || (isset($saleContext)
+                    && \Illuminate\Support\Facades\Schema::hasTable('company_warranty_settings')
+                    && ($labCfgPrint = app(\App\Services\Fulfillment\LabNumberService::class)->getSettings($saleContext))
+                    && !empty($labCfgPrint['enabled'])
+                    && !empty($labCfgPrint['print_on_create']));
+
             if ($lims_sale_data->sale_status == '1'|| (in_array('restaurant', explode(',', $general_setting->modules))&& $lims_sale_data->sale_status == '5')) {
+                if ($shouldAutoPrintLab && (int) $lims_sale_data->sale_status === 1) {
+                    return redirect()->route('sale.lab_receipt', ['id' => $lims_sale_data->id, 'autoprint' => 1]);
+                }
                 return $this->genInvoice($lims_sale_data->id);
             }
         
@@ -3600,34 +3641,81 @@ class SaleController extends Controller
         return $data;
     }
 
-    public function genLabReceipt($id)
+    public function genLabReceipt(Request $request, $id)
     {
-        $lims_sale_data = Sale::findOrFail($id);
-        $lims_product_sale_data = Product_Sale::with('product.category')->where('sale_id', $id)->get();
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
 
-        if (cache()->has('biller_list')) {
-            $lims_biller_data = cache()->get('biller_list')->find($lims_sale_data->biller_id);
+        $isOrderSource = $request->boolean('order')
+            && \Illuminate\Support\Facades\Schema::hasTable('sales_orders');
+
+        $labService = app(\App\Services\Fulfillment\LabNumberService::class);
+        $warrantySvc = app(\App\Services\Warranty\WarrantyService::class);
+        $eligibilitySvc = app(\App\Services\Warranty\WarrantyEligibilityService::class);
+
+        $company = \App\Models\Company::find($context->companyId);
+        $general_setting = cache()->get('general_setting')
+            ?? (\Illuminate\Support\Facades\Schema::hasTable('general_settings') ? GeneralSetting::latest()->first() : null);
+
+        if ($isOrderSource) {
+            $order = \App\Models\SalesOrder::visibleIn($context)
+                ->with(['items.product.category', 'items.product.productType', 'customer', 'warehouse'])
+                ->findOrFail($id);
+            $labService->ensureOrderForPrint($order, $context);
+            $labSettings = $labService->getSettings($context);
+
+            $lims_sale_data = $order;
+            $lims_product_sale_data = $order->items->map(function ($oi) {
+                $attr = is_array($oi->attributes_json ?? null) ? $oi->attributes_json : [];
+                return (object) [
+                    'id' => $oi->id,
+                    'product_id' => $oi->product_id,
+                    'product' => $oi->product,
+                    'qty' => $oi->qty,
+                    'sph' => $attr['sph'] ?? null,
+                    'cyl' => $attr['cyl'] ?? null,
+                    'axis' => $attr['axis'] ?? null,
+                    'addition' => $attr['addition'] ?? null,
+                    'dia' => $attr['dia'] ?? null,
+                    'base' => $attr['base'] ?? null,
+                    'lr' => $attr['lr'] ?? null,
+                    'imei_number' => null,
+                ];
+            });
+            $lims_biller_data = null;
+            $lims_warehouse_data = $order->warehouse;
+            $lims_customer_data = $order->customer;
+            $warrantiesByLine = collect();
         } else {
-            $lims_biller_data = Biller::find($lims_sale_data->biller_id);
+            $lims_sale_data = Sale::withoutGlobalScopes()
+                ->where('company_id', $context->companyId)
+                ->findOrFail($id);
+
+            $lims_product_sale_data = Product_Sale::with('product.category', 'product.productType')
+                ->where('sale_id', $lims_sale_data->id)
+                ->get();
+
+            $lims_biller_data = $lims_sale_data->biller_id ? Biller::find($lims_sale_data->biller_id) : null;
+            $lims_warehouse_data = $lims_sale_data->warehouse_id
+                ? Warehouse::withoutGlobalScopes()->where('company_id', $context->companyId)->find($lims_sale_data->warehouse_id)
+                : null;
+            $lims_customer_data = $lims_sale_data->customer_id
+                ? Customer::withoutGlobalScopes()->where('company_id', $context->companyId)->find($lims_sale_data->customer_id)
+                : null;
+
+            $labService->ensureForPrint($lims_sale_data, $context);
+            $labSettings = $labService->getSettings($context);
+
+            $warrantiesByLine = (\Illuminate\Support\Facades\Schema::hasTable('warranties'))
+                ? \App\Models\Warranty::withoutGlobalScopes()
+                    ->where('company_id', $context->companyId)
+                    ->where('sale_id', $lims_sale_data->id)
+                    ->get()
+                    ->keyBy('product_sale_id')
+                : collect();
         }
 
-        if (cache()->has('warehouse_list')) {
-            $lims_warehouse_data = cache()->get('warehouse_list')->find($lims_sale_data->warehouse_id);
-        } else {
-            $lims_warehouse_data = Warehouse::find($lims_sale_data->warehouse_id);
-        }
-
-        if (cache()->has('customer_list')) {
-            $lims_customer_data = cache()->get('customer_list')->find($lims_sale_data->customer_id);
-        } else {
-            $lims_customer_data = Customer::find($lims_sale_data->customer_id);
-        }
-
-        if (cache()->has('general_setting')) {
-            $general_setting = cache()->get('general_setting');
-        } else {
-            $general_setting = GeneralSetting::latest()->first();
-        }
+        $autoPrint = $request->boolean('autoprint');
 
         return view('backend.sale.lab_receipt', compact(
             'lims_sale_data',
@@ -3635,17 +3723,93 @@ class SaleController extends Controller
             'lims_biller_data',
             'lims_warehouse_data',
             'lims_customer_data',
+            'company',
+            'general_setting',
+            'labSettings',
+            'warrantySvc',
+            'eligibilitySvc',
+            'warrantiesByLine',
+            'context',
+            'isOrderSource',
+            'autoPrint'
+        ));
+    }
+
+    public function nextLabNo(Request $request)
+    {
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $labNo = app(\App\Services\Fulfillment\LabNumberService::class)->previewNext($context);
+
+        return response()->json([
+            'success' => true,
+            'lab_no' => $labNo,
+        ]);
+    }
+
+    public function updateLabNo(Request $request, $id)
+    {
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+
+        $isOrder = $request->boolean('order') && \Illuminate\Support\Facades\Schema::hasTable('sales_orders');
+        $record = $isOrder
+            ? \App\Models\SalesOrder::visibleIn($context)->findOrFail($id)
+            : Sale::withoutGlobalScopes()->where('company_id', $context->companyId)->findOrFail($id);
+
+        $labService = app(\App\Services\Fulfillment\LabNumberService::class);
+        if ($request->input('action') === 'auto') {
+            $next = $labService->claimNext($context);
+            $hasCol = $isOrder ? $labService->hasSalesOrderColumn() : $labService->hasSalesColumn();
+            if ($hasCol && $next !== null) {
+                $record->lab_no = $next;
+                $record->save();
+            }
+            $saved = $record->lab_no;
+        } else {
+            $request->validate(['lab_no' => 'nullable|string|max:64']);
+            $saved = $labService->applyManualUpdate($record, $context, $request->input('lab_no'));
+        }
+
+        if (!$isOrder && \Illuminate\Support\Facades\Schema::hasTable('warranties')) {
+            \App\Models\Warranty::withoutGlobalScopes()
+                ->where('company_id', $context->companyId)
+                ->where('sale_id', $record->id)
+                ->update(['lab_no' => $saved]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'lab_no' => $saved,
+        ]);
+    }
+
+    public function addressPrint($id)
+    {
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+
+        $lims_sale_data = Sale::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->with(['customer', 'warehouse'])
+            ->findOrFail($id);
+
+        $lims_customer_data = $lims_sale_data->customer;
+        $company = \App\Models\Company::find($context->companyId);
+        $general_setting = cache()->get('general_setting')
+            ?? (\Illuminate\Support\Facades\Schema::hasTable('general_settings') ? GeneralSetting::latest()->first() : null);
+
+        return view('backend.sale.address_print', compact(
+            'lims_sale_data',
+            'lims_customer_data',
+            'company',
             'general_setting'
         ));
     }
 
     public function packingSlip($id)
     {
-        $sale = Sale::with(['customer', 'warehouse', 'productSales.product.category'])->findOrFail($id);
-        $general_setting = cache()->get('general_setting') ?? GeneralSetting::latest()->first();
-        $packing_slip_product_data = $sale->productSales;
-
-        return view('backend.packing_slip.invoice', compact('sale', 'packing_slip_product_data', 'general_setting'));
+        return app(PackingSlipController::class)->bySale(request(), (int) $id);
     }
 
     public function genInvoice($id)

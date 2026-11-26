@@ -52,19 +52,19 @@
     </div>
     <ul class="nav product-history-nav-pills" role="tablist">
         <li class="nav-item">
-            <a class="nav-link pill-sales active" href="#product-sale" role="tab" data-toggle="tab"><i class="fa fa-shopping-bag mr-1"></i> {{__('db.Sale')}}</a>
+            <a class="nav-link pill-sales active" href="#product-sale" role="tab" data-toggle="tab"><i class="dripicons-cart mr-1"></i> {{__('db.Sale')}}</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link pill-purchases" href="#product-purchase" role="tab" data-toggle="tab"><i class="fa fa-truck mr-1"></i> {{__('db.Purchase')}} (GRN)</a>
+            <a class="nav-link pill-purchases" href="#product-purchase" role="tab" data-toggle="tab"><i class="dripicons-download mr-1"></i> {{__('db.Purchase')}} (GRN)</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link pill-composition" href="#product-composition" role="tab" data-toggle="tab"><i class="fa fa-cubes mr-1"></i> Composition & Recipe</a>
+            <a class="nav-link pill-composition" href="#product-composition" role="tab" data-toggle="tab"><i class="dripicons-stack mr-1"></i> Composition & Recipe</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link pill-sale-return" href="#product-sale-return" role="tab" data-toggle="tab"><i class="fa fa-reply mr-1"></i> {{__('db.Sale Return')}}</a>
+            <a class="nav-link pill-sale-return" href="#product-sale-return" role="tab" data-toggle="tab"><i class="dripicons-return mr-1"></i> {{__('db.Sale Return')}}</a>
         </li>
         <li class="nav-item">
-            <a class="nav-link pill-purchase-return" href="#product-purchase-return" role="tab" data-toggle="tab"><i class="fa fa-undo mr-1"></i> {{__('db.Purchase Return')}}</a>
+            <a class="nav-link pill-purchase-return" href="#product-purchase-return" role="tab" data-toggle="tab"><i class="dripicons-clockwise mr-1"></i> {{__('db.Purchase Return')}}</a>
         </li>
     </ul>
     <div class="tab-content">

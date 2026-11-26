@@ -10,7 +10,12 @@ class Category extends Model
     use ScopesCompanyQueries;
 
     protected $fillable =[
-        "company_id", "name", "default_hsn_code", 'image', "parent_id", "is_active", "is_sync_disable", "woocommerce_category_id","slug","featured","page_title","short_description"
+        "company_id", "name", "default_hsn_code", 'image', "parent_id", "is_active", "has_warranty", "default_warranty_months", "is_sync_disable", "woocommerce_category_id","slug","featured","page_title","short_description"
+    ];
+
+    protected $casts = [
+        'has_warranty' => 'boolean',
+        'default_warranty_months' => 'integer',
     ];
 
     public function product()

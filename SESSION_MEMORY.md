@@ -1,3 +1,98 @@
+## Compact Lab Receipt Sticker & Full Lenzbreeze Shipping Label Parity — 2026-11-26 (`ui`)
+
+- **Lab Receipt Sticker Parity (`resources/views/backend/sale/lab_receipt.blade.php`, `LabNumberService.php`, `WarrantySettingsService.php`, `lab_settings.blade.php`):**
+  1. Rebuilt `lab_receipt.blade.php` to match Lenzbreeze's left-aligned **`320px` adhesive sticker format** (`@page { size: 100mm auto; margin: 0mm 3mm; }`, keeping `320px` sticker width inside `@media print`, compact bold `12px / 17px` print typography, dotted row separators, zero outer box/header/footer):
+     - Row 1: Customer Name `(City/Place)` + top-right bold Lab/Tray No.
+     - Row 2: `Ord No. <ref>` & right-aligned `Dt. <date>`
+     - Row 3 (optional): `Cust Ord No. <customer_order_no / end_user_name>`
+     - Row 4–5: Optical `SPH / CYL / AXIS / Eye` + `TYPE / ADD / BASE / DIA` (or compact `ITEM / QTY / TYPE` for non-optical items), plus optional Warranty QR checkbox (unchecked by default).
+  2. Allowed blank `lab_no_label` (changed default from `'Job / Lab No.'` to `''`) so bare numbers like `71` print directly unless an admin configures a custom prefix in Lab Receipt Settings.
+- **Full Shipping Label Customization Suite (`PackingSlipController.php`, `packing_slip/invoice.blade.php`, `packing_slip/index.blade.php`, `FulfillmentSettingsController.php`, `sale/index.blade.php`):**
+  1. Implemented all **7 physical paper formats** (`A5 Dual 2-Up`, `A5 Full`, `A5 Half`, `A6 / 4×6" Thermal`, `A4 4-Up`, `A4 Quarter`, `A4 2-Up Combo`) with dynamic print sheet repacking (`rebuildPrintSheets()`), live `@page` rules, and screen Zoom controls (`100%`, `115%`, `130%`).
+  2. Added full customization toggles (`Show Package Table`, `Show Item Details` concealed barcode vs full name/Rx, `Show Prices`, `Show Payment Status`, `Print Slip`, `Print Invoice`), `localStorage` + cookie persistence, 3-level density scaling (`density-spacious`, `density-compact`, `density-ultra-compact`), expanded address/3-box routing when table is hidden, Code 128 barcodes + `TRK-XXXXXX` concealed tokens, and `FROM` / `TO` / `BOX QR` dispatch routing — 100% multi-company and zero hardcoded brand/optical text.
+  3. Upgraded `packing_slip/index.blade.php` with **Bulk Print Labels** & **Combined Label** buttons (preserving checkbox selection order, compliant with `DesignTokensTest`), and added a **Shipping Label** button inside `#sale-details`.
+- **Verification:**
+  - `php -l` on all modified PHP files: 0 syntax errors.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/LabReceiptAndShippingLabelsTest.php tests/Feature/ProductUpdateFlowTest.php tests/Feature/WarrantyModuleTest.php tests/Feature/WarrantyReportsTest.php`: **OK (14 tests, 140 assertions)** (includes `node --check` on embedded JS in `lab_receipt.blade.php` and `packing_slip/invoice.blade.php`).
+  - `php artisan view:cache; php artisan view:clear`: passed cleanly.
+
+---
+
+## Product Details Modal Tokens, Dripicons Unification & Sales Bill Lookup Fix — 2026-11-26 (`ui`)
+
+- **UI / Design Token & Icon Fixes:**
+  1. Refactored [public/css/pages/voucher-preview-modal.css](public/css/pages/voucher-preview-modal.css) and [public/css/pages/product-history.css](public/css/pages/product-history.css) to use semantic tokens from `zolo-tokens.css` (`--z-primary*`, `--z-surface*`, `--z-border*`, `--z-text*`, `--z-table-head-*`, `--z-danger`, `--z-success`) instead of hardcoded legacy indigo/violet/fuchsia/mint/amber colors, and added missing `.voucher-close-btn` styles.
+  2. Replaced legacy FontAwesome 4 icons (`fa-cube`, `fa-shopping-bag`, `fa-truck`, `fa-cubes`, `fa-pencil`, `fa-building`, `fa-tags`, `fa-eye`, `fa-edit`, `fa-trash`, `fa-flask`, `fa-refresh`, `fa-reply`, `fa-undo`) with Dripicons across [resources/views/backend/product/index.blade.php](resources/views/backend/product/index.blade.php), [app/Http/Controllers/ProductController.php](app/Http/Controllers/ProductController.php), [resources/views/backend/product/history.blade.php](resources/views/backend/product/history.blade.php), [resources/views/backend/sale/index.blade.php](resources/views/backend/sale/index.blade.php), and [resources/views/backend/purchase/index.blade.php](resources/views/backend/purchase/index.blade.php).
+  3. Fixed empty Variant table header appearing for non-variant products in `#product-details` (`if (Number(product[19]) === 1)` and showing `#product-variant-section` only when `variantData.length > 0`).
+- **Product Usage Visibility & Sales Lookup Fix:**
+  1. Added missing `$context` variable to closure `use (...)` in [app/Services/Commercial/ProductQueryService.php](app/Services/Commercial/ProductQueryService.php) (`resolveForProduct($product, $context)` when warranty is enabled).
+  2. Exposed `product_usage` cleanly in [app/Http/Controllers/ProductController.php](app/Http/Controllers/ProductController.php) (badge on Purchase-only / Sales-only rows, filtered history links, and index `22` of `$nestedData['product']`) and in `#product-details` (`#product-modal-usage-badge`, `Product Usage` fact row, and conditional `Sales` / `Purchase (GRN)` toolbar buttons).
+  3. Updated local dev `products.id = 33` (`a`, `ITM-245453`, Company 6 `LenzBreeze`) in `salepro_db` from `product_usage = 'purchase'` to `'composite'` and verified `ProductQueryService::search('a', new CompanyContext(6, 1, 1), 'customer', null)` returns it.
+- **Verification:**
+  - `php -l` on modified PHP files: 0 syntax errors.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/ProductUpdateFlowTest.php`: **OK (9 tests, 48 assertions)**.
+  - `php artisan view:cache; php artisan view:clear`: passed cleanly.
+
+---
+
+## Separated Warranty / Lab / Shipping Settings, Product Update & Sales Lookup Fix — 2026-11-26 (`ui`)
+
+- **Blockers Fixed:**
+  1. **Product Update Fix (`resources/views/backend/product/edit.blade.php` & `public/css/product-usage.css`):**
+     - Removed stray orphaned `},` closing brace at line 2389 in `edit.blade.php` Dropzone config that caused a browser `SyntaxError`, preventing `#submit-btn` click and AJAX submit from registering.
+     - Increased specificity in `public/css/product-usage.css` (`html body .product-usage input:checked + span.btn.btn-outline-primary`) so the active `Purchase` / `Sales` / `Composite` radio pill visually highlights instead of being overridden by `zolo-components.css`.
+  2. **Why Products Weren't Showing in Sales (`app/Services/Commercial/ProductQueryService.php` & Product #33):**
+     - Fixed missing `$eligibilityService` variable in closure `use ($rank, $normalized, $gstRates, $exclusive, $eligibilityService)` in `ProductQueryService::formatResults()`, which previously threw HTTP 500 `Undefined variable $eligibilityService` on `/commercial/sale/search/products`.
+     - Confirmed `Product #33` (`a` / `ITM-245453`) in local DB (`salepro_db`) also has `product_usage = 'purchase'`, which intentionally excludes it from `Product::forBill('sale')` until switched to `composite` or `sale`.
+- **Separated Modules & Lenzbreeze-Aligned Flows:**
+  - Added additive migration `2026_11_27_000005_add_lab_print_on_create_to_warranty_settings.php` (`company_warranty_settings.lab_no_print_on_create`, `sales_orders.lab_no`) and ran pending `2026_11_27_000001..000005` migrations on local `salepro_db`.
+  - Split the single cramped Settings page into three dedicated, independent screens & routes:
+    - **Warranty Module** (`settings/warranty` — `WarrantySettingsController`) -> `resources/views/backend/warranty/settings.blade.php`
+    - **Lab / Job Receipt** (`settings/lab-receipt` — `FulfillmentSettingsController@editLabReceipt|updateLabReceipt`) -> `resources/views/backend/fulfillment/lab_settings.blade.php`
+    - **Shipping Labels & Hub Routing** (`settings/shipping-labels` — `FulfillmentSettingsController@editShippingLabels|updateShippingLabels`) -> `resources/views/backend/fulfillment/shipping_settings.blade.php`
+  - Updated `settings-command-bar.blade.php`, `SettingsCatalog.php`, `company/profile.blade.php`, `warranty/index.blade.php`, `public/css/pages/warranty.css`, and `sidebar.blade.php` (added `Packing Slips & Labels` cleanly under Selling).
+- **Lab Receipt Print During Order Creation & Shipping Labels Polish:**
+  - Added `Save & Print Lab` (`#btn-form-save-print-lab`) + automatic `?autoprint=1` Lab Receipt print trigger when `lab_no_print_on_create` is enabled in `resources/views/backend/sale/index.blade.php`, `partials/command-center-form.blade.php`, `public/js/command-center-form.js`, `OrderLifecycleService.php`, and `SaleController.php` (`storeSale`, `genLabReceipt`, `updateLabNo` supporting both `Sale` bills and `SalesOrder` `?order=1`).
+  - Upgraded `PackingSlipController.php` & `resources/views/backend/packing_slip/invoice.blade.php` with Lenzbreeze-inspired **FROM Hub / TO Hub / Box QR** 3-box strip, `[✓]` pick checkboxes, toggleable Detail Slip (Page 2), `thermal_100mm` support, and `localStorage` prefs (zero hardcoded brand/optical text).
+- **Verification:**
+  - `tests/Feature/ProductUpdateFlowTest.php`: JS structural compilation (`node --check`) + `products.updateProduct` + `ProductQueryService::search` + `SalesOrder` `lab_no` & `lab_receipt?autoprint=1`.
+
+---
+
+## Generalized Warranty Module, End-User Order Capture, Lab Receipt, Multi-Format Shipping Labels & Reports — 2026-11-26 (`ui`)
+
+- **Scope Completed:** Executed Tasks 1–8 from `docs/WARRANTY_AND_FULFILLMENT_IMPLEMENTATION_TASKS.md`.
+- **Database & Models:**
+  - Added 4 additive migrations: `company_warranty_settings`, `warranties`, `warranty_claim_events`, and nullable columns on `categories` (`has_warranty`, `default_warranty_months`), `products` (`warranty_enabled`), and `sales` (`lab_no` + guarded end-user/order columns).
+  - Created `CompanyWarrantySetting`, `Warranty`, `WarrantyClaimEvent`; updated `Category`, `Product`, and `Sale` (fixing dangling `SaleWarrantyGuarantee` relation to point to `Warranty::class`).
+- **Services (Zero Core Changes, Multi-Tenant & Atomic):**
+  - `WarrantySettingsService`, `WarrantyEligibilityService` (3-tier cascade: `Product > Category > Company Policy`), `WarrantyService` (per-company atomic serials, B2B Retailer + End-User order capture, claim events, HMAC-verified public QR links), and `LabNumberService` (`continuous|daily|monthly|cyclic` with `lockForUpdate()`).
+- **UI, Controllers & Routes:**
+  - Company Profile (`CompanyProfileController` + `profile.blade.php`), `WarrantySettingsController` (`settings/warranty`), `CategoryController` & `ProductController` (+ `#category-modal` & product create/edit), `ProductQueryService`.
+  - Decoupled `resources/views/backend/sale/index.blade.php` from `$isOpticalProfile`; hooked `CommercialApplicationService` & `SaleController`.
+  - Built `WarrantyController`, `PublicWarrantyController` (`warranty/verify`), `WarrantyReportController` (`warranty_register`, `warranty_claims`, `periodic_billing` GST vs Estimate), `ReportController::customerGroupSummaryPrint` & `customerGroupExcel`, generalized `SaleController::genLabReceipt`/`nextLabNo`/`updateLabNo`/`addressPrint`, and multi-format `PackingSlipController` (`bySale`, `combined`, `bulk`, A6/A5 Full/A5 Dual + configurable logistics hubs).
+- **Verification:**
+  - `php vendor/bin/phpunit tests/Feature/WarrantyModuleTest.php tests/Feature/LabReceiptAndShippingLabelsTest.php tests/Feature/WarrantyReportsTest.php tests/Unit/DesignTokensTest.php tests/Feature/CapabilityEngineTest.php tests/Feature/OpticalProfileIsolationAndProductBoxesTest.php`: **OK (37 tests, 242 assertions)** on isolated test DB (`sqlite::memory:`).
+  - Note: Local MySQL daemon on port `3307` is not running and `SwitchableCapabilityTest` has a pre-existing failure on `sidebar.blade.php:538` (`id="stock-by-lot-menu"`, introduced in `76ae0fcf`).
+
+---
+
+## Warranty, End-User Order Capture, Lab Receipt & Shipping Labels — Low-Level Agent Task Specification — 2026-11-26 (`ui`)
+
+- **Request Summary:**
+  - Analyzed reference implementation in `F:\PROJECTS\WEBSITES\lenzbreeze` and target repository `f:\PROJECTS\WEBSITES\zolo-erp-pro`, and created an executable step-by-step Markdown task runbook for a low-level execution agent.
+- **Deliverable Created:**
+  - `docs/WARRANTY_AND_FULFILLMENT_IMPLEMENTATION_TASKS.md`
+- **Key Architectural Decisions Captured:**
+  - **Zero Core Modifications:** Does not alter core posting/inventory/accounting services or `CapabilityCatalog::SWITCHABLE` / `OPTIONAL_ACTIVATION_READY`.
+  - **100% Company-Profile-Based & Zero Hardcoding:** Driven by company-scoped `company_warranty_settings` across all 6 industry profiles (`general_trading`, `fmcg`, `textile`, `timber`, `solar`, `opticals`) with zero hardcoded store names, prefixes, or hub maps.
+  - **3-Tier Warranty Cascade:** `Product override (Inherit / Enable / Exclude)` > `Category default (has_warranty + default_warranty_months)` > `Company default (opt_in / all_unless_excluded + default_warranty_months)`.
+  - **Order Entry Separation:** Retailer/Store remains billed customer (`sales.customer_id`); End User details (`end_user_*`) captured in order workspace (`resources/views/backend/sale/index.blade.php`) generate manufacturer warranty records (`warranties`).
+  - **CI & Guardrail Readiness:** Enforces `Schema::hasTable` / `Schema::hasColumn` guards on shared paths (`sidebar.blade.php`, `ProductQueryService`, `CommercialApplicationService`, `CompanyProfileController`, `SaleController`) and `DesignTokensTest` compliance (`public/css/pages/warranty.css` + printable filename matching `SKIP_VIEWS`).
+- **PR #47 Note:** Branch `ui` remains at commit `4c9fd3b8`; no PHP/Blade runtime code was modified in this documentation step.
+
+---
+
 ## Schema Column Guard in CompanyDirectoryService & PR #47 Gate Readiness — 2026-11-26 (`ui`)
 
 - **Context & CI Diagnostics:**

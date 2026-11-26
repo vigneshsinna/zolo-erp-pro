@@ -99,6 +99,27 @@
                 </label>
                 <p class="cpf-muted mb-0">By default disabled to prevent confusing stock discrepancy entries. When enabled, authorized administrators can reverse orders even if they were previously edited.</p>
             </div>
+            <div class="mt-3 pt-3 border-top">
+                <input type="hidden" name="warranty_controls_submitted" value="1">
+                <label class="cpf-check font-weight-bold mb-1">
+                    <input type="checkbox" name="warranty_enabled" value="1" @checked((bool) ($warrantySettings->warranty_enabled ?? false))>
+                    Enable Warranty, End-User Registration &amp; Claims Module
+                </label>
+                <label class="cpf-check font-weight-bold mb-1">
+                    <input type="checkbox" name="lab_no_enabled" value="1" @checked((bool) ($warrantySettings->lab_no_enabled ?? false))>
+                    Enable Job / Lab Sheet Numbering &amp; Receipts on Sales Orders
+                </label>
+                <label class="cpf-check font-weight-bold mb-1">
+                    <input type="checkbox" name="shipping_labels_enabled" value="1" @checked((bool) ($warrantySettings->shipping_labels_enabled ?? true))>
+                    Enable Multi-Format Shipping Labels &amp; Address Stickers
+                </label>
+                <p class="cpf-muted mb-0">
+                    Common across all company profiles when enabled:
+                    <a href="{{ route('warranty.settings') }}">Warranty Settings</a> &bull;
+                    <a href="{{ route('fulfillment.lab-settings') }}">Lab / Job Receipt Settings</a> &bull;
+                    <a href="{{ route('fulfillment.shipping-settings') }}">Shipping Label Settings</a>
+                </p>
+            </div>
             <p class="cpf-muted">Switched-off features leave the menu and their pages refuse access. Records already saved are kept. Changing the industry resets these to its preset.</p>
         </div>
 

@@ -31,6 +31,8 @@ class StoreCategoryRequest extends FormRequest
                 }),
             ],
             'default_hsn_code' => ['nullable', 'string', 'regex:/^[0-9]{4}(?:[0-9]{2})?(?:[0-9]{2})?$/D'],
+            'has_warranty' => 'nullable|in:0,1',
+            'default_warranty_months' => 'nullable|integer|min:1|max:600',
             'image' => 'sometimes|nullable|image|mimes:jpg,jpeg,png,gif|max:1024',
             'icon'  => 'mimetypes:text/plain,image/png,image/jpeg,image/svg',
             'parent_id' => 'nullable|exists:categories,id',

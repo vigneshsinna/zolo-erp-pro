@@ -100,6 +100,7 @@ require __DIR__ . '/product-aliases.php';
 require __DIR__ . '/compliance.php';
 
 Route::get('webview/auth', WebviewAuthController::class)->name('webview.auth');
+Route::get('warranty/verify', [\App\Http\Controllers\Warranty\PublicWarrantyController::class, 'verify'])->name('warranty.public.verify');
 
 // SECURITY: Route /migrate DIHAPUS - gunakan 'php artisan migrate' via terminal
 // Route::get('migrate', function() { ... }); // DISABLED FOR SECURITY
@@ -179,6 +180,27 @@ Route::middleware(['auth', 'company.context', 'common'])->group(function () {
     Route::get('settings', [\App\Http\Controllers\SettingsWorkspaceController::class, 'index'])->name('settings.workspace');
     Route::get('settings/company', [\App\Http\Controllers\CompanyProfileController::class, 'edit'])->name('settings.company');
     Route::post('settings/company', [\App\Http\Controllers\CompanyProfileController::class, 'update'])->name('settings.company.update');
+    Route::get('settings/warranty', [\App\Http\Controllers\Warranty\WarrantySettingsController::class, 'edit'])->name('warranty.settings');
+    Route::post('settings/warranty', [\App\Http\Controllers\Warranty\WarrantySettingsController::class, 'update'])->name('warranty.settings.update');
+    Route::get('settings/lab-receipt', [\App\Http\Controllers\Fulfillment\FulfillmentSettingsController::class, 'editLabReceipt'])->name('fulfillment.lab-settings');
+    Route::post('settings/lab-receipt', [\App\Http\Controllers\Fulfillment\FulfillmentSettingsController::class, 'updateLabReceipt'])->name('fulfillment.lab-settings.update');
+    Route::get('settings/shipping-labels', [\App\Http\Controllers\Fulfillment\FulfillmentSettingsController::class, 'editShippingLabels'])->name('fulfillment.shipping-settings');
+    Route::post('settings/shipping-labels', [\App\Http\Controllers\Fulfillment\FulfillmentSettingsController::class, 'updateShippingLabels'])->name('fulfillment.shipping-settings.update');
+
+    // Warranty & Claims Desk
+    Route::controller(\App\Http\Controllers\Warranty\WarrantyController::class)->prefix('warranties')->name('warranties.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('create', 'create')->name('create');
+        Route::post('/', 'store')->name('store');
+        Route::get('order-lookup', 'orderLookup')->name('order_lookup');
+        Route::get('serial-lookup', 'serialLookup')->name('serial_lookup');
+        Route::get('{id}', 'show')->whereNumber('id')->name('show');
+        Route::get('{id}/edit', 'edit')->whereNumber('id')->name('edit');
+        Route::put('{id}', 'update')->whereNumber('id')->name('update');
+        Route::post('{id}/claim', 'updateClaim')->whereNumber('id')->name('claim');
+        Route::get('{id}/print-card', 'printCard')->whereNumber('id')->name('print_card');
+        Route::delete('{id}', 'destroy')->whereNumber('id')->name('destroy');
+    });
 
     // AI Operating Layer Workspace
     Route::get('ai', [\App\Http\Controllers\Ai\AiWorkspaceController::class, 'index'])->name('ai.workspace');
@@ -508,6 +530,9 @@ Route::group(['middleware' => ['common', 'auth', 'active', 'legacy.company']], f
         Route::get('sales/paypalPaymentSuccess/{id}', 'paypalPaymentSuccess');
         Route::get('sales/gen_invoice/{id}', 'genInvoice')->name('sale.invoice');
         Route::get('sales/lab_receipt/{id}', 'genLabReceipt')->name('sale.lab_receipt');
+        Route::get('sales/next-lab-no', 'nextLabNo')->name('sale.lab_no.next');
+        Route::post('sales/update-lab-no/{id}', 'updateLabNo')->name('sale.lab_no.update');
+        Route::get('sales/address-print/{id}', 'addressPrint')->name('sale.address_print');
         Route::get('sales/packing_slip/{id}', 'packingSlip')->name('sale.packing_slip');
         Route::post('sales/add_payment', 'addPayment')->name('sale.add-payment');
         Route::get('sales/getpayment/{id}', 'getPayment')->name('sale.get-payment');
@@ -538,6 +563,10 @@ Route::group(['middleware' => ['common', 'auth', 'active', 'legacy.company']], f
             Route::post('store', 'store')->name('packingSlip.store');
             Route::post('delete/{id}', 'delete')->name('packingSlip.delete');
             Route::get('invoice/{id}', 'genInvoice')->name('packingSlip.genInvoice');
+            Route::get('sale/{sale_id}', 'bySale')->whereNumber('sale_id')->name('packingSlip.bySale');
+            Route::get('bill/{bill_id}', 'byBill')->whereNumber('bill_id')->name('packingSlip.byBill');
+            Route::match(['get', 'post'], 'combined', 'combined')->name('packingSlip.combined');
+            Route::match(['get', 'post'], 'bulk', 'bulk')->name('packingSlip.bulk');
         });
     });
 
@@ -670,6 +699,11 @@ Route::group(['middleware' => ['common', 'auth', 'active', 'legacy.company']], f
 
     Route::controller(ReportController::class)->group(function () {
         Route::prefix('report')->group(function () {
+            Route::prefix('warranty')->name('warranty.reports.')->controller(\App\Http\Controllers\Warranty\WarrantyReportController::class)->group(function () {
+                Route::get('register', 'register')->name('register');
+                Route::get('claims', 'claims')->name('claims');
+                Route::get('periodic-billing', 'periodicBilling')->name('periodic_billing');
+            });
             Route::match(['get', 'post'], 'product_quantity_alert', 'productQuantityAlert')->name('report.qtyAlert');
             Route::match(['get', 'post'], 'qty_alert_report', 'productQuantityAlert');
             Route::match(['get', 'post'], 'daily-sale-objective', 'dailySaleObjective')->name('report.dailySaleObjective');
@@ -727,6 +761,8 @@ Route::group(['middleware' => ['common', 'auth', 'active', 'legacy.company']], f
             Route::post('customer-return-data', 'customerReturnData');
             Route::match(['get', 'post'], 'customer-group', 'customerGroupReport')->name('report.customer_group');
             Route::match(['get', 'post'], 'customer_group', 'customerGroupReport');
+            Route::get('customer-group/summary-print', 'customerGroupSummaryPrint')->name('report.customerGroupSummaryPrint');
+            Route::get('customer-group/excel', 'customerGroupExcel')->name('report.customerGroupExcel');
             Route::post('customer-group-sale-data', 'customerGroupSaleData');
             Route::post('customer-group-payment-data', 'customerGroupPaymentData');
             Route::post('customer-group-quotation-data', 'customerGroupQuotationData');

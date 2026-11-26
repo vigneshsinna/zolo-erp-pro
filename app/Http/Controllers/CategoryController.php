@@ -177,6 +177,14 @@ class CategoryController extends Controller
             $lims_category_data['icon'] = $iconName;
         }
         $lims_category_data['default_hsn_code'] = $request->input('default_hsn_code') ?: null;
+        if (\Schema::hasColumn('categories', 'has_warranty')) {
+            $hw = $request->input('has_warranty');
+            $lims_category_data['has_warranty'] = ($hw === null || $hw === '') ? null : (bool) ((int) $hw);
+        }
+        if (\Schema::hasColumn('categories', 'default_warranty_months')) {
+            $dwm = $request->input('default_warranty_months');
+            $lims_category_data['default_warranty_months'] = is_numeric($dwm) && (int) $dwm > 0 ? (int) $dwm : null;
+        }
         $lims_category_data['name'] = preg_replace('/\s+/', ' ', $request->name);
         $lims_category_data['parent_id'] = $request->parent_id;
         $lims_category_data['is_active'] = true;
@@ -280,6 +288,18 @@ class CategoryController extends Controller
         }
         if(!isset($input['is_sync_disable']) && \Schema::hasColumn('categories', 'is_sync_disable'))
             $input['is_sync_disable'] = null;
+        if (\Schema::hasColumn('categories', 'has_warranty')) {
+            $hw = $request->input('has_warranty');
+            $input['has_warranty'] = ($hw === null || $hw === '') ? null : (int) ((int) $hw === 1);
+        } else {
+            unset($input['has_warranty']);
+        }
+        if (\Schema::hasColumn('categories', 'default_warranty_months')) {
+            $dwm = $request->input('default_warranty_months');
+            $input['default_warranty_months'] = is_numeric($dwm) && (int) $dwm > 0 ? (int) $dwm : null;
+        } else {
+            unset($input['default_warranty_months']);
+        }
 
         if(in_array('ecommerce', explode(',',config('addons')))) {
             $input['slug'] = Str::slug($request->name, '-');

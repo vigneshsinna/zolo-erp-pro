@@ -15,7 +15,10 @@
     $canJobWork = config('operations.enabled') && $nav->has('operations.job_work');
     $canDistribution = (config('commercial.enabled') && $nav->has('sales.route_distribution') && $nav->allows('sales-index')) || $nav->has('operations.water_logistics');
     $canHrm = $nav->has('hrm.enabled') && $nav->allows('sidebar_hrm');
-    $hasOperations = $canJobWork || $canDistribution || $nav->has('operations.scheduling') || $nav->has('manufacturing.production')
+    $hasWarrantyModule = \Illuminate\Support\Facades\Schema::hasTable('company_warranty_settings')
+        && $navigationContext !== null
+        && app(\App\Services\Warranty\WarrantySettingsService::class)->isWarrantyEnabled($navigationContext);
+    $hasOperations = $canJobWork || $canDistribution || $hasWarrantyModule || $nav->has('operations.scheduling') || $nav->has('manufacturing.production')
         || $nav->has('operations.projects') || $nav->has('service.repair') || $nav->has('operations.cafe_bakery')
         || ($nav->allows('addons') && \Auth::user()->role_id != 5 && ($nav->has('sales.ecommerce') || $nav->has('operations.restaurant')));
     $settingsSections = \App\Services\Platform\SettingsCatalog::sections($nav);
@@ -194,6 +197,9 @@
                 @if($nav->allows('packing_slip_challan', 'delivery', 'delivery-challans-index'))
                     <li id="dispatch-menu"><a href="{{route('dispatch-register.index')}}" data-keywords="challan dc delivery">Dispatch Register</a></li>
                 @endif
+                @if($nav->allows('packing_slip_challan', 'delivery'))
+                    <li id="packing-slip-menu"><a href="{{route('packingSlip.index')}}" data-keywords="packing slip shipping label courier sticker">Packing Slips &amp; Labels</a></li>
+                @endif
                 @if($nav->has('sales.pos') && $nav->allows('sales-add'))
                     <li><a href="{{route('sale.pos')}}">POS Terminal</a></li>
                 @endif
@@ -303,6 +309,21 @@
                             <li><a href="{{route('water-logistics.credit-aging')}}">Corporate Credit Aging</a></li>
                         @endif
                     @endif
+                @endif
+            </ul>
+        </li>
+    @endif
+    @if($hasWarrantyModule)
+        <li id="warranty-sidebar-group">
+            <a href="#warranty-menu" aria-expanded="false" data-toggle="collapse">
+                <i class="dripicons-checkmark"></i>
+                <span>Warranty &amp; Claims</span>
+            </a>
+            <ul id="warranty-menu" class="collapse list-unstyled {{ request()->is('warranties*') ? 'show' : '' }}">
+                <li class="{{ request()->routeIs('warranties.index') ? 'active' : '' }}"><a href="{{ route('warranties.index') }}" data-keywords="warranty register card serial end user">Warranty Register</a></li>
+                <li class="{{ request()->routeIs('warranties.create') ? 'active' : '' }}"><a href="{{ route('warranties.create') }}">Register New Warranty</a></li>
+                @if($isAdmin)
+                    <li class="{{ request()->routeIs('warranty.settings') ? 'active' : '' }}"><a href="{{ route('warranty.settings') }}">Warranty Settings</a></li>
                 @endif
             </ul>
         </li>
@@ -468,6 +489,14 @@
                 @endif
                 @if($nav->allows('payment-report'))
                     <li id="payment-report-menu"><a href="{{route('report.paymentByDate')}}">{{__('db.Payment Report')}}</a></li>
+                @endif
+                @if($nav->allows('sale-report'))
+                    <li id="periodic-billing-report-menu"><a href="{{ route('warranty.reports.periodic_billing') }}" data-keywords="consolidated billing gst estimate daily monthly yearly">Periodic Consolidated Billing</a></li>
+                @endif
+                @if($hasWarrantyModule)
+                    <li class="sidebar-sublabel">Warranty</li>
+                    <li id="warranty-register-report-menu"><a href="{{ route('warranty.reports.register') }}" data-keywords="warranty register expiry report">Warranty Register &amp; Expiry</a></li>
+                    <li id="warranty-claims-report-menu"><a href="{{ route('warranty.reports.claims') }}" data-keywords="warranty claims tat analysis">Warranty Claims &amp; TAT</a></li>
                 @endif
                 <li class="sidebar-sublabel">Purchases</li>
                 @if($nav->allows('purchase-report'))

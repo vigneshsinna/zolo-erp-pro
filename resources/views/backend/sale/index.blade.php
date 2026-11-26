@@ -74,6 +74,14 @@
         $reqContext = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
         $isOpticalProfile = $isOpticalProfile ?? \App\Services\Industry\IndustryProfileService::isOptical($reqContext);
         $isTextileProfile = $isTextileProfile ?? \App\Services\Industry\IndustryProfileService::isTextile($reqContext);
+        $warrantySettings = (\Illuminate\Support\Facades\Schema::hasTable('company_warranty_settings') && $reqContext)
+            ? app(\App\Services\Warranty\WarrantySettingsService::class)->forCompany($reqContext)
+            : null;
+        $warrantyEnabled = (bool) ($warrantySettings->warranty_enabled ?? false);
+        $labReceiptEnabled = (bool) ($warrantySettings->lab_no_enabled ?? false) || !empty($isOpticalProfile);
+        $shippingLabelsEnabled = (bool) ($warrantySettings->shipping_labels_enabled ?? true);
+        $labNoLabel = trim((string) ($warrantySettings->lab_no_label ?? '')) ?: 'Job / Lab No.';
+        $warrantyCustomSpecs = is_array($warrantySettings->custom_spec_schema_json ?? null) ? $warrantySettings->custom_spec_schema_json : [];
     @endphp
     <div class="comm-split-grid{{ $returnsTab && request('returns') == 1 ? ' is-returns' : '' }}" id="comm-split-grid">
         <!-- Main: Sales Entry Workspace (Matching Screenshot 3) -->
@@ -227,9 +235,9 @@
                             <a href="javascript:void(0)" id="btn-quick-logistics" class="u-c-primary u-fw-600 u-ml-auto u-tdec-none u-ws-nowrap">
                                 + Transport &amp; Remarks &rarr;
                             </a>
-                            @if(!empty($isOpticalProfile))
+                            @if(!empty($isOpticalProfile) || $warrantyEnabled)
                             <a href="javascript:void(0)" id="btn-quick-optical" class="text-info font-weight-bold ml-2 text-decoration-none text-nowrap">
-                                + Optical &amp; Warranty &rarr;
+                                + {{ !empty($isOpticalProfile) ? 'Optical & Warranty' : 'End-User & Warranty' }} &rarr;
                             </a>
                             @endif
                         </div>
@@ -329,6 +337,11 @@
                         <button type="submit" class="btn btn-primary comm-bottom-btn comm-bottom-btn-primary" id="btn-form-save">
                             <i class="dripicons-document-edit"></i> Save
                         </button>
+                        @if($labReceiptEnabled)
+                        <button type="button" class="btn btn-outline-primary comm-bottom-btn" id="btn-form-save-print-lab" title="Save order &amp; print {{ $labNoLabel }} Receipt">
+                            <i class="dripicons-print"></i> Save &amp; Print {{ !empty($isOpticalProfile) ? 'Lab' : $labNoLabel }}
+                        </button>
+                        @endif
                         <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-form-review">
                             Review
                         </button>
@@ -344,9 +357,14 @@
                         <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-view-to-print" title="Print invoice">
                             <i class="dripicons-print"></i> Print
                         </button>
-                        @if(!empty($isOpticalProfile))
-                        <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-view-to-lab" title="Print Optical Lab Receipt">
-                            <i class="dripicons-article"></i> Lab Receipt
+                        @if($labReceiptEnabled)
+                        <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-view-to-lab" title="Print {{ $labNoLabel }} Receipt">
+                            <i class="dripicons-article"></i> {{ !empty($isOpticalProfile) ? 'Lab Receipt' : $labNoLabel . ' Receipt' }}
+                        </button>
+                        @endif
+                        @if($shippingLabelsEnabled)
+                        <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-view-to-address" title="Print 100mm Customer Address Sticker">
+                            <i class="dripicons-ticket"></i> Address Label
                         </button>
                         @endif
                         <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-view-to-packing" title="Print Packing Slip">
@@ -397,6 +415,10 @@
                     <input type="number" name="fitting_charge" id="hidden-fitting-charge" step="any">
                     <input type="number" name="tinting_cost" id="hidden-tinting-cost" step="any">
                     <input type="text" name="customer_order_no" id="hidden-customer-order-no">
+                    <input type="text" name="lab_no" id="hidden-lab-no">
+                    <input type="hidden" name="print_lab_after_save" id="hidden-print-lab-after-save" value="0">
+                    <input type="hidden" name="create_warranty_on_sale" id="hidden-create-warranty" value="{{ !empty($warrantySettings->auto_create_on_sale) ? '1' : '0' }}">
+                    <input type="hidden" name="warranty_specs_json" id="hidden-warranty-specs-json" value="{}">
                     <select name="account_id" id="hidden-account-id">
                         @foreach($lims_account_list as $acc)
                             <option value="{{ $acc->id }}">{{ $acc->name }}</option>
@@ -551,8 +573,8 @@
                                 <a href="javascript:void(0)" class="side-action-btn print btn-side-print" data-id="{{ $bill->id }}" title="Print invoice">
                                     <i class="dripicons-print"></i> Print
                                 </a>
-                                @if(!empty($isOpticalProfile))
-                                <a href="{{ route('sale.lab_receipt', $bill->id) }}" target="_blank" class="side-action-btn print" title="Print Optical Lab Receipt">
+                                @if($labReceiptEnabled)
+                                <a href="{{ route('sale.lab_receipt', $bill->id) }}" target="_blank" class="side-action-btn print" title="Print {{ $labNoLabel }} Receipt">
                                     <i class="dripicons-article"></i> Lab
                                 </a>
                                 @endif
@@ -929,9 +951,11 @@
                     <li class="nav-item">
                         <a class="nav-link font-weight-bold u-fs-11_5px u-p-6px-12px" id="tab-settlement" data-toggle="tab" href="#pane-settlement" role="tab">Payment</a>
                     </li>
-                    @if(!empty($isOpticalProfile))
+                    @if(!empty($isOpticalProfile) || $warrantyEnabled || $labReceiptEnabled)
                     <li class="nav-item">
-                        <a class="nav-link font-weight-bold u-fs-11_5px u-p-6px-12px" id="tab-optical" data-toggle="tab" href="#pane-optical" role="tab"><i class="dripicons-preview mr-1"></i> Optical &amp; Warranty</a>
+                        <a class="nav-link font-weight-bold u-fs-11_5px u-p-6px-12px" id="tab-optical" data-toggle="tab" href="#pane-optical" role="tab">
+                            <i class="dripicons-preview mr-1"></i> {{ !empty($isOpticalProfile) ? 'Optical & Warranty' : 'End-User & Warranty' }}
+                        </a>
                     </li>
                     @endif
                 </ul>
@@ -1064,14 +1088,14 @@
                         </div>
                     </div>
 
-                    @if(!empty($isOpticalProfile))
-                    <!-- Optical & Warranty Tab -->
+                    @if(!empty($isOpticalProfile) || $warrantyEnabled || $labReceiptEnabled)
+                    <!-- End-User, Optical & Warranty Tab -->
                     <div class="tab-pane fade" id="pane-optical" role="tabpanel">
-                        <h6 class="text-primary font-weight-bold mb-2"><i class="dripicons-user mr-1"></i> End User Details (Captured for Warranty)</h6>
+                        <h6 class="text-primary font-weight-bold mb-2"><i class="dripicons-user mr-1"></i> End User Details (Warranty Beneficiary — Separate from Billed Retailer)</h6>
                         <div class="form-row">
                             <div class="form-group col-md-6 mb-2">
                                 <label class="text-muted font-weight-bold">End User Name</label>
-                                <input type="text" id="drawer-end-user-name" name="end_user_name" class="form-control form-control-sm" placeholder="Full name of buyer">
+                                <input type="text" id="drawer-end-user-name" name="end_user_name" class="form-control form-control-sm" placeholder="Full name of end customer / wearer">
                             </div>
                             <div class="form-group col-md-6 mb-2">
                                 <label class="text-muted font-weight-bold">End User Phone</label>
@@ -1088,22 +1112,62 @@
                                 <input type="text" id="drawer-end-user-address" name="end_user_address" class="form-control form-control-sm" placeholder="City or Address">
                             </div>
                         </div>
-                        <hr class="my-2">
-                        <h6 class="text-primary font-weight-bold mb-2"><i class="dripicons-wallet mr-1"></i> Payment &amp; Finalization Extras</h6>
                         <div class="form-row">
-                            <div class="form-group col-md-4 mb-2">
-                                <label class="text-muted font-weight-bold">Fitting Charge (₹)</label>
-                                <input type="number" id="drawer-fitting-charge" name="fitting_charge" class="form-control form-control-sm" step="any" placeholder="0.00">
-                            </div>
-                            <div class="form-group col-md-4 mb-2">
-                                <label class="text-muted font-weight-bold">Tinting Cost (₹)</label>
-                                <input type="number" id="drawer-tinting-cost" name="tinting_cost" class="form-control form-control-sm" step="any" placeholder="0.00">
-                            </div>
-                            <div class="form-group col-md-4 mb-2">
+                            <div class="form-group col-md-6 mb-2">
                                 <label class="text-muted font-weight-bold">Customer Order No</label>
                                 <input type="text" id="drawer-customer-order-no" name="customer_order_no" class="form-control form-control-sm" placeholder="Customer Order No.">
                             </div>
+                            @if($labReceiptEnabled)
+                            <div class="form-group col-md-6 mb-2">
+                                <label class="text-muted font-weight-bold">{{ $labNoLabel }}</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="drawer-lab-no" name="lab_no" class="form-control form-control-sm" placeholder="Auto or manual ref">
+                                    <div class="input-group-append">
+                                        <button type="button" class="btn btn-outline-secondary" id="btn-drawer-auto-lab" title="Preview next sequential number">Auto</button>
+                                    </div>
+                                </div>
+                            </div>
+                            @endif
                         </div>
+
+                        @if($warrantyEnabled)
+                        <div class="form-group mb-2 pt-1 border-top">
+                            <label class="d-flex align-items-center font-weight-bold text-dark mb-1">
+                                <input type="checkbox" id="drawer-create-warranty" class="mr-2" @checked((bool) ($warrantySettings->auto_create_on_sale ?? true))>
+                                Issue Manufacturer Warranty Cards for eligible items on save
+                            </label>
+                        </div>
+                        @if(!empty($warrantyCustomSpecs))
+                        <h6 class="text-primary font-weight-bold mt-2 mb-2"><i class="dripicons-list mr-1"></i> Order Warranty Specifications</h6>
+                        <div class="form-row" id="drawer-warranty-specs-grid">
+                            @foreach($warrantyCustomSpecs as $specField)
+                            <div class="form-group col-md-6 mb-2">
+                                <label class="text-muted font-weight-bold">{{ $specField['label'] ?? $specField['key'] }}</label>
+                                <input type="{{ ($specField['type'] ?? 'text') === 'number' ? 'number' : (($specField['type'] ?? '') === 'date' ? 'date' : 'text') }}"
+                                    class="form-control form-control-sm drawer-warranty-spec-input"
+                                    data-spec-key="{{ $specField['key'] ?? '' }}"
+                                    step="any"
+                                    placeholder="{{ $specField['group'] ?? '' }}">
+                            </div>
+                            @endforeach
+                        </div>
+                        @endif
+                        @endif
+
+                        @if(!empty($isOpticalProfile))
+                        <hr class="my-2">
+                        <h6 class="text-primary font-weight-bold mb-2"><i class="dripicons-wallet mr-1"></i> Optical Lab Extras</h6>
+                        <div class="form-row">
+                            <div class="form-group col-md-6 mb-2">
+                                <label class="text-muted font-weight-bold">Fitting Charge (&#8377;)</label>
+                                <input type="number" id="drawer-fitting-charge" name="fitting_charge" class="form-control form-control-sm" step="any" placeholder="0.00">
+                            </div>
+                            <div class="form-group col-md-6 mb-2">
+                                <label class="text-muted font-weight-bold">Tinting Cost (&#8377;)</label>
+                                <input type="number" id="drawer-tinting-cost" name="tinting_cost" class="form-control form-control-sm" step="any" placeholder="0.00">
+                            </div>
+                        </div>
+                        @endif
                     </div>
                     @endif
                 </div>
@@ -1140,10 +1204,13 @@
                 </div>
                 <div class="voucher-actions-toolbar">
                     <button type="button" id="sale-details-convert-gst-btn" class="btn btn-sm btn-outline-success mr-2 btn-convert-to-gst" style="{{ 'display:none;' }}" title="Convert Non-GST Bill to standard GST Bill">
-                        <i class="fa fa-refresh mr-1"></i> Convert to GST Bill
+                        <i class="dripicons-clockwise mr-1"></i> Convert to GST Bill
                     </button>
-                    <a href="#" id="sale-details-lab-receipt-btn" class="voucher-edit-btn btn-info text-white" title="Print Optical Lab Receipt" style="{{ 'display: none;' }}" target="_blank">
-                        <i class="fa fa-flask"></i> Lab Receipt
+                    <a href="#" id="sale-details-lab-receipt-btn" class="voucher-print-btn" title="Print Optical Lab Receipt" style="{{ 'display: none;' }}" target="_blank">
+                        <i class="dripicons-article"></i> Lab Receipt
+                    </a>
+                    <a href="#" id="sale-details-shipping-label-btn" class="voucher-print-btn" title="Print Shipping Label / Packing Slip" style="{{ 'display: none;' }}" target="_blank">
+                        <i class="dripicons-box"></i> Shipping Label
                     </a>
                     <a href="#" id="sale-details-edit-btn" class="voucher-edit-btn" title="Open Full Bill in Edit Mode">
                         <i class="dripicons-document-edit"></i> Edit Bill
@@ -1151,8 +1218,8 @@
                     <button type="button" id="sale-print-btn" class="voucher-print-btn" title="Print Invoice">
                         <i class="dripicons-print"></i> {{__('db.Print')}}
                     </button>
-                    <button type="button" data-dismiss="modal" aria-label="Close" class="close ml-2">
-                        <span aria-hidden="true">&times;</span>
+                    <button type="button" data-dismiss="modal" aria-label="Close" class="voucher-close-btn">
+                        <i class="dripicons-cross"></i>
                     </button>
                 </div>
             </div>
@@ -2045,6 +2112,10 @@
 
     window.isOpticalProfile = {{ !empty($isOpticalProfile) ? 'true' : 'false' }};
     window.isTextileProfile = {{ !empty($isTextileProfile) ? 'true' : 'false' }};
+    window.warrantyEnabled = {{ !empty($warrantyEnabled) ? 'true' : 'false' }};
+    window.labReceiptEnabled = {{ !empty($labReceiptEnabled) ? 'true' : 'false' }};
+    window.shippingLabelsEnabled = {{ !empty($shippingLabelsEnabled) ? 'true' : 'false' }};
+    window.warrantyDefaultAutoCreate = {{ !empty($warrantySettings->auto_create_on_sale) ? 'true' : 'false' }};
 
     // --- Product List Autocomplete & Item Master Data ---
     @php
@@ -2829,6 +2900,10 @@
                             <i class="dripicons-tag mr-1 text-primary"></i>Lot: <span class="row-lot-text">${escapeHtml(initialBatch)}</span>
                         </span>
                     </div>
+                    ${window.warrantyEnabled && item.warranty_eligible ? `
+                    <div class="mt-1">
+                        <span class="badge badge-light border text-success u-fs-10px"><i class="dripicons-checkmark mr-1"></i>Warranty: ${parseInt(item.warranty_months || 12, 10)} mo</span>
+                    </div>` : ''}
                     ${window.isOpticalProfile ? `
                     <div class="optical-rx-strip d-flex align-items-center mt-1 pt-1 border-top">
                         <span class="badge badge-info text-white px-1 optical-type-badge ${!(item.type_name || item.product_type_name) ? 'd-none' : ''}"><strong class="optical-type-text">${escapeHtml(item.type_name || item.product_type_name || '')}</strong></span>
@@ -4554,7 +4629,7 @@
                 if (s.order_discount) {
                     $('#drawer-order-discount, #hidden-order-discount').val(s.order_discount);
                 }
-                if (window.isOpticalProfile) {
+                if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
                     $('#drawer-end-user-name, #hidden-end-user-name').val(s.end_user_name || '');
                     $('#drawer-end-user-phone, #hidden-end-user-phone').val(s.end_user_phone || '');
                     $('#drawer-end-user-email, #hidden-end-user-email').val(s.end_user_email || '');
@@ -4562,6 +4637,7 @@
                     $('#drawer-fitting-charge, #hidden-fitting-charge').val(s.fitting_charge || '');
                     $('#drawer-tinting-cost, #hidden-tinting-cost').val(s.tinting_cost || '');
                     $('#drawer-customer-order-no, #hidden-customer-order-no').val(s.customer_order_no || '');
+                    $('#drawer-lab-no, #hidden-lab-no').val(s.lab_no || '');
                 }
                 var attr = s.attributes_json;
                 if (typeof attr === 'string') { try { attr = JSON.parse(attr); } catch(e){ attr = {}; } }
@@ -4622,7 +4698,7 @@
         $('#sale_type_id').val('0');
 
         $('.side-bill-card').removeClass('active-editing active-viewing');
-        if (window.isOpticalProfile) {
+        if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
             $('#drawer-end-user-name, #hidden-end-user-name').val('');
             $('#drawer-end-user-phone, #hidden-end-user-phone').val('');
             $('#drawer-end-user-email, #hidden-end-user-email').val('');
@@ -4630,6 +4706,11 @@
             $('#drawer-fitting-charge, #hidden-fitting-charge').val('');
             $('#drawer-tinting-cost, #hidden-tinting-cost').val('');
             $('#drawer-customer-order-no, #hidden-customer-order-no').val('');
+            $('#drawer-lab-no, #hidden-lab-no').val('');
+            $('#drawer-create-warranty').prop('checked', !!window.warrantyDefaultAutoCreate);
+            $('#hidden-create-warranty').val(window.warrantyDefaultAutoCreate ? '1' : '0');
+            $('.drawer-warranty-spec-input').val('');
+            $('#hidden-warranty-specs-json').val('{}');
         }
         $('#order-table-body .order-item-row, #order-table-body .empty-placeholder-row').remove();
         $productSearch.val('');
@@ -4690,7 +4771,14 @@
     $(document).on('click', '#btn-view-to-packing', function(e) {
         e.preventDefault();
         if (currentLoadedSaleId) {
-            window.open('{{ url("sales/packing_slip") }}/' + currentLoadedSaleId, '_blank');
+            window.open('{{ url("packing-slips/sale") }}/' + currentLoadedSaleId, '_blank');
+        }
+    });
+
+    $(document).on('click', '#btn-view-to-address', function(e) {
+        e.preventDefault();
+        if (currentLoadedSaleId) {
+            window.open('{{ url("sales/address-print") }}/' + currentLoadedSaleId, '_blank');
         }
     });
 
@@ -4733,10 +4821,17 @@
         $('#charges-drawer').modal('show');
     });
 
-    if (window.isOpticalProfile) {
+    if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
         $('#btn-quick-optical').on('click', function() {
             $('#charges-drawer').modal('show');
             $('#tab-optical').tab('show');
+        });
+        $('#btn-drawer-auto-lab').on('click', function() {
+            $.get('{{ url("sales/next-lab-no") }}', function(res) {
+                if (res && res.lab_no) {
+                    $('#drawer-lab-no, #hidden-lab-no').val(res.lab_no);
+                }
+            });
         });
     }
 
@@ -4759,7 +4854,7 @@
         $('#input-paying-method').val($('#drawer-paying-method').val() || 'Credit');
         $('#hidden-paid-amount').val($('#drawer-paid-amount').val() || 0);
 
-        if (window.isOpticalProfile) {
+        if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
             $('#hidden-end-user-name').val($('#drawer-end-user-name').val() || '');
             $('#hidden-end-user-phone').val($('#drawer-end-user-phone').val() || '');
             $('#hidden-end-user-email').val($('#drawer-end-user-email').val() || '');
@@ -4767,6 +4862,15 @@
             $('#hidden-fitting-charge').val($('#drawer-fitting-charge').val() || 0);
             $('#hidden-tinting-cost').val($('#drawer-tinting-cost').val() || 0);
             $('#hidden-customer-order-no').val($('#drawer-customer-order-no').val() || '');
+            $('#hidden-lab-no').val($('#drawer-lab-no').val() || '');
+            $('#hidden-create-warranty').val($('#drawer-create-warranty').length ? ($('#drawer-create-warranty').is(':checked') ? '1' : '0') : (window.warrantyDefaultAutoCreate ? '1' : '0'));
+            var specObj = {};
+            $('.drawer-warranty-spec-input').each(function() {
+                var k = $(this).data('spec-key');
+                var v = ($(this).val() || '').trim();
+                if (k && v !== '') specObj[k] = v;
+            });
+            $('#hidden-warranty-specs-json').val(JSON.stringify(specObj));
         }
 
         var count = 0;
@@ -5282,6 +5386,8 @@
                 } else {
                     $('#sale-details-tinting-row').hide();
                 }
+
+                $('#sale-details-shipping-label-btn').attr('href', "{{ url('sales/packing_slip') }}/" + (s.id || saleId)).show();
 
                 if (window.isOpticalProfile || fitCharge > 0 || tintCost > 0 || items.some(function(it) { return it.sph || it.cyl; })) {
                     $('#sale-details-lab-receipt-btn').attr('href', "{{ url('sales/lab_receipt') }}/" + (s.id || saleId)).show();

@@ -5,6 +5,10 @@ namespace App\Services\Commercial;
 use App\Models\Product;
 use App\Services\Platform\CompanyContext;
 use App\Services\Tax\GstSetupService;
+use App\Services\Warranty\WarrantyEligibilityService;
+use App\Services\Warranty\WarrantySettingsService;
+use App\Support\Database\SchemaCache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class ProductQueryService
@@ -16,21 +20,30 @@ class ProductQueryService
         $rawTerm = trim($term);
         $escapedTerm = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $rawTerm);
 
+        $schema = app(SchemaCache::class);
+        $conn = DB::connection();
+        $selectCols = [
+            'products.id', 'products.name', 'products.code', 'products.type',
+            'products.price', 'products.cost', 'products.tax_id', 'products.tax_category_id',
+            'products.tax_method', 'products.unit_id', 'units.unit_name', 'units.unit_code',
+            'products.is_batch', 'products.is_imei', 'products.is_variant',
+        ];
+        foreach (['category_id', 'warranty', 'warranty_type', 'warranty_enabled'] as $optCol) {
+            if ($schema->hasColumn($conn, 'products', $optCol)) {
+                $selectCols[] = 'products.' . $optCol;
+            }
+        }
+
         $base = Product::forCompany($context)->where('products.is_active', true)->whereIn('products.type', ['standard', 'service', 'digital'])
             ->leftJoin('units', 'products.unit_id', '=', 'units.id')
-            ->select([
-                'products.id', 'products.name', 'products.code', 'products.type',
-                'products.price', 'products.cost', 'products.tax_id', 'products.tax_category_id',
-                'products.tax_method', 'products.unit_id', 'units.unit_name', 'units.unit_code',
-                'products.is_batch', 'products.is_imei', 'products.is_variant'
-            ]);
+            ->select($selectCols);
 
         if ($partyType === 'customer' || $partyType === 'supplier') {
             $base->forBill($partyType === 'customer' ? 'sale' : 'purchase');
         }
 
         if ($rawTerm === '') {
-            return $this->formatResults($base->orderBy('products.code')->limit(20)->get(), $normalized, collect());
+            return $this->formatResults($base->orderBy('products.code')->limit(20)->get(), $normalized, collect(), $context);
         }
 
         $aliases = Schema::hasTable('product_aliases')
@@ -56,15 +69,20 @@ class ProductQueryService
             [$rawTerm, $escapedTerm.'%']
         )->limit(80)->get();
 
-        return $this->formatResults($candidates, $normalized, $rank);
+        return $this->formatResults($candidates, $normalized, $rank, $context);
     }
 
-    private function formatResults($products, string $normalized, $rank): array
+    private function formatResults($products, string $normalized, $rank, CompanyContext $context): array
     {
         $gstRates = app(GstSetupService::class)->currentRates();
         $exclusive = fn ($amount, $prod, $rate) => (int) ($prod->tax_method ?? 1) === 2 && $rate > 0 ? round($amount * 100 / (100 + $rate), 4) : $amount;
+        $warrantyEnabled = app(WarrantySettingsService::class)->isWarrantyEnabled($context);
+        $eligibilityService = $warrantyEnabled ? app(WarrantyEligibilityService::class) : null;
+        if ($eligibilityService && $products->isNotEmpty() && app(SchemaCache::class)->hasTable(DB::connection(), 'categories')) {
+            $products->loadMissing('category');
+        }
 
-        return $products->map(function ($product) use ($rank, $normalized, $gstRates, $exclusive) {
+        return $products->map(function ($product) use ($rank, $normalized, $gstRates, $exclusive, $eligibilityService, $context) {
             $taxVal = 0;
             if (!empty($product->tax_category_id) && isset($gstRates[$product->tax_category_id])) {
                 $taxVal = (float) $gstRates[$product->tax_category_id]['rate'];
@@ -77,6 +95,11 @@ class ProductQueryService
                 : ($rank->get($product->id) ?? (ProductAliasService::normalize($product->name) === $normalized ? 3 : 4));
 
             $unitText = (string) ($product->unit_name ?: $product->unit_code ?: '');
+
+            $warrantyMeta = ['eligible' => false, 'duration_months' => 0, 'source' => 'disabled'];
+            if ($eligibilityService) {
+                $warrantyMeta = $eligibilityService->resolveForProduct($product, $context);
+            }
 
             return [
                 'id' => (int) $product->id,
@@ -96,6 +119,8 @@ class ProductQueryService
                 'is_batch' => (bool) ($product->is_batch ?? false),
                 'is_imei' => (bool) ($product->is_imei ?? false),
                 'is_variant' => (bool) ($product->is_variant ?? false),
+                'warranty_eligible' => (bool) $warrantyMeta['eligible'],
+                'warranty_months' => (int) $warrantyMeta['duration_months'],
                 'value' => (string) ($product->code . ' (' . $product->name . ')'),
                 'label' => (string) ($product->code . ' (' . $product->name . ')'),
                 'match_rank' => $matchRank,

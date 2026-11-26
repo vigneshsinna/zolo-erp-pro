@@ -12,6 +12,9 @@
     $links = [
         ['key' => 'general', 'permission' => 'general_setting', 'route' => 'setting.general', 'icon' => 'dripicons-gear', 'label' => __('db.General Setting')],
         ['key' => 'company', 'permission' => 'general_setting', 'route' => 'settings.company', 'icon' => 'dripicons-store', 'label' => 'Company profile', 'adminOnly' => true],
+        ['key' => 'warranty', 'permission' => 'general_setting', 'route' => 'warranty.settings', 'icon' => 'dripicons-checkmark', 'label' => 'Warranty', 'adminOnly' => true],
+        ['key' => 'lab_receipt', 'permission' => 'general_setting', 'route' => 'fulfillment.lab-settings', 'icon' => 'dripicons-article', 'label' => 'Lab Receipt', 'adminOnly' => true],
+        ['key' => 'shipping_labels', 'permission' => 'general_setting', 'route' => 'fulfillment.shipping-settings', 'icon' => 'dripicons-ticket', 'label' => 'Shipping Labels', 'adminOnly' => true],
         ['key' => 'gst', 'permission' => 'tax', 'route' => \App\Services\Tax\GstSetupService::usesGst() ? 'settings.gst' : 'tax.index', 'icon' => 'dripicons-ticket', 'label' => \App\Services\Tax\GstSetupService::usesGst() ? 'GST & Tax' : __('db.Tax')],
         ['key' => 'warehouse', 'permission' => 'warehouse', 'route' => 'warehouse.index', 'icon' => 'dripicons-home', 'label' => __('db.Warehouse')],
         ['key' => 'customer_group', 'permission' => 'customer_group', 'route' => 'customer_group.index', 'icon' => 'dripicons-user-group', 'label' => __('db.Customer Group')],

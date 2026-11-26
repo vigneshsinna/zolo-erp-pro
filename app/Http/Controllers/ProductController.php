@@ -274,7 +274,12 @@ class ProductController extends Controller
             $nestedData['key'] = $key;
 
             // Name only: thumbnails made every row two lines tall; the details dialog still shows real images.
-            $nestedData['name'] = '<span class="product-name-cell">'.e($product->name).'</span>';
+            $usageBadge = match ($product->product_usage ?? 'composite') {
+                'purchase' => ' <span class="badge badge-warning ml-1">Purchase only</span>',
+                'sale' => ' <span class="badge badge-secondary ml-1">Sales only</span>',
+                default => '',
+            };
+            $nestedData['name'] = '<span class="product-name-cell">'.e($product->name).'</span>'.$usageBadge;
             $nestedData['code'] = $product->code;
             $nestedData['brand'] = $product->brand->title ?? "N/A";
             $nestedData['category'] = $product->category->name ?? "N/A";
@@ -330,26 +335,32 @@ class ProductController extends Controller
                 </button>
                 <ul class="dropdown-menu edit-options dropdown-menu-right dropdown-default" user="menu">
                     <li>
-                        <button type="button" class="btn btn-link view"><i class="fa fa-eye"></i> '.__('db.View').'</button>
+                        <button type="button" class="btn btn-link view"><i class="dripicons-preview"></i> '.__('db.View').'</button>
                     </li>';
 
             if(in_array("products-edit", $all_permission))
                 $nestedData['options'] .= '<li>
-                    <a href="'.route('products.edit', $product->id).'" class="btn btn-link"><i class="fa fa-edit"></i> '.__('db.edit').'</a>
+                    <a href="'.route('products.edit', $product->id).'" class="btn btn-link"><i class="dripicons-document-edit"></i> '.__('db.edit').'</a>
                 </li>';
 
             if(in_array("product_history", $all_permission)) {
-                $nestedData['options'] .= '
+                $usage = $product->product_usage ?? 'composite';
+                if ($usage !== 'purchase') {
+                    $nestedData['options'] .= '
                     <li>
-                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'sales']).'" class="btn btn-link text-purple"><i class="fa fa-shopping-bag text-primary"></i> '.__("db.Sale").' History</a>
-                    </li>
-                    <li>
-                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'purchases']).'" class="btn btn-link text-success"><i class="fa fa-truck text-success"></i> '.__("db.Purchase").' (GRN)</a>
+                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'sales']).'" class="btn btn-link"><i class="dripicons-cart"></i> '.__("db.Sale").' History</a>
                     </li>';
+                }
+                if ($usage !== 'sale') {
+                    $nestedData['options'] .= '
+                    <li>
+                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'purchases']).'" class="btn btn-link"><i class="dripicons-download"></i> '.__("db.Purchase").' (GRN)</a>
+                    </li>';
+                }
                 if ($product->type === 'combo') {
                     $nestedData['options'] .= '
                     <li>
-                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'composition']).'" class="btn btn-link text-warning"><i class="fa fa-cubes text-warning"></i> Composition</a>
+                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'composition']).'" class="btn btn-link"><i class="dripicons-stack"></i> Composition</a>
                     </li>';
                 }
             }
@@ -366,7 +377,7 @@ class ProductController extends Controller
             if(in_array("products-delete", $all_permission))
                 $nestedData['options'] .= \Form::open(["route" => ["products.destroy", $product->id], "method" => "DELETE"] ).'
                     <li>
-                    <button type="submit" class="btn btn-link" onclick="return confirmDelete()"><i class="fa fa-trash"></i> '.__("db.delete").'</button>
+                    <button type="submit" class="btn btn-link text-danger" onclick="return confirmDelete()"><i class="dripicons-trash"></i> '.__("db.delete").'</button>
                     </li>'.\Form::close().'
                 </ul>
             </div>';
@@ -398,7 +409,8 @@ class ProductController extends Controller
                 ' "'.$product->image.'"',
                 ' "'.$product->is_variant.'"',
                 '"'.@$nestedData['combo_unit'].'"',
-                '"'.@$nestedData['wastage_percent'].'"]'
+                '"'.@$nestedData['wastage_percent'].'"',
+                '"'.($product->product_usage ?: 'composite').'"]'
             );
 
             $data[] = $nestedData;
@@ -496,6 +508,12 @@ class ProductController extends Controller
             if (!isset($data['warranty'])) {
                 unset($data['warranty']);
                 unset($data['warranty_type']);
+            }
+            if (\Schema::hasColumn('products', 'warranty_enabled')) {
+                $we = $request->input('warranty_enabled');
+                $data['warranty_enabled'] = ($we === null || $we === '') ? null : (int) ((int) $we === 1);
+            } else {
+                unset($data['warranty_enabled']);
             }
             if (!isset($data['guarantee'])) {
                 unset($data['guarantee']);
@@ -1720,6 +1738,12 @@ class ProductController extends Controller
             if (!isset($data['warranty'])) {
                 $data['warranty'] = null;
                 $data['warranty_type'] = null;
+            }
+            if (\Schema::hasColumn('products', 'warranty_enabled')) {
+                $we = $request->input('warranty_enabled');
+                $data['warranty_enabled'] = ($we === null || $we === '') ? null : (int) ((int) $we === 1);
+            } else {
+                unset($data['warranty_enabled']);
             }
             if (!isset($data['guarantee'])) {
                 $data['guarantee'] = null;

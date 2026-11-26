@@ -4399,6 +4399,148 @@ class ReportController extends Controller
         return view('backend.report.customer_group_report',compact('starting_date', 'ending_date', 'customer_group_id', 'lims_customer_group_list'));
     }
 
+    public function customerGroupSummaryPrint(Request $request)
+    {
+        [$rows, $totals, $groupName, $startingDate, $endingDate, $company] = $this->buildCustomerGroupSummaryData($request);
+
+        return view('backend.report.customer_group_summary_print', compact(
+            'rows',
+            'totals',
+            'groupName',
+            'startingDate',
+            'endingDate',
+            'company'
+        ));
+    }
+
+    public function customerGroupExcel(Request $request)
+    {
+        [$rows, $totals, $groupName, $startingDate, $endingDate] = $this->buildCustomerGroupSummaryData($request);
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Customer Group Summary');
+        $sheet->fromArray([
+            ['Group', $groupName, 'Period', $startingDate . ' to ' . $endingDate],
+            [],
+            ['Customer', 'Phone', 'Bills', 'Sales Total', 'Paid', 'Returns', 'Net Balance Due'],
+        ], null, 'A1');
+
+        $rIndex = 4;
+        foreach ($rows as $row) {
+            $sheet->fromArray([
+                $row['name'],
+                $row['phone'],
+                $row['bill_count'],
+                round($row['sales_total'], 2),
+                round($row['paid_total'], 2),
+                round($row['returns_total'], 2),
+                round($row['balance_due'], 2),
+            ], null, 'A' . $rIndex++);
+        }
+
+        $sheet->fromArray([
+            'TOTALS',
+            '',
+            $totals['bill_count'],
+            round($totals['sales_total'], 2),
+            round($totals['paid_total'], 2),
+            round($totals['returns_total'], 2),
+            round($totals['balance_due'], 2),
+        ], null, 'A' . $rIndex);
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, 'customer-group-summary-' . date('Ymd') . '.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    private function buildCustomerGroupSummaryData(Request $request): array
+    {
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+
+        $startingDate = (string) ($request->input('starting_date') ?: date('Y-m-d', strtotime('-1 year')));
+        $endingDate = (string) ($request->input('ending_date') ?: date('Y-m-d'));
+        $groupId = $request->filled('customer_group_id') ? (int) $request->input('customer_group_id') : null;
+
+        $groupName = 'All Customer Groups';
+        $customerQuery = Customer::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->where('is_active', true);
+
+        if ($groupId) {
+            $customerQuery->where('customer_group_id', $groupId);
+            $groupName = (string) (CustomerGroup::where('id', $groupId)->value('name') ?: ('Group #' . $groupId));
+        }
+
+        $customers = $customerQuery->orderBy('name')->get(['id', 'name', 'phone_number']);
+        $custIds = $customers->pluck('id')->all();
+
+        $salesByCustomer = empty($custIds)
+            ? collect()
+            : DB::table('sales')
+                ->where('company_id', $context->companyId)
+                ->whereNull('deleted_at')
+                ->whereNull('reversed_at')
+                ->whereIn('customer_id', $custIds)
+                ->whereDate('created_at', '>=', $startingDate)
+                ->whereDate('created_at', '<=', $endingDate)
+                ->selectRaw('customer_id, COUNT(*) as bill_count, COALESCE(SUM(grand_total), 0) as sales_total, COALESCE(SUM(paid_amount), 0) as paid_total')
+                ->groupBy('customer_id')
+                ->get()
+                ->keyBy('customer_id');
+
+        $returnsByCustomer = empty($custIds) || !\Schema::hasTable('returns')
+            ? collect()
+            : DB::table('returns')
+                ->where('company_id', $context->companyId)
+                ->whereIn('customer_id', $custIds)
+                ->whereDate('created_at', '>=', $startingDate)
+                ->whereDate('created_at', '<=', $endingDate)
+                ->selectRaw('customer_id, COALESCE(SUM(grand_total), 0) as returns_total')
+                ->groupBy('customer_id')
+                ->get()
+                ->keyBy('customer_id');
+
+        $rows = [];
+        $totals = ['bill_count' => 0, 'sales_total' => 0.0, 'paid_total' => 0.0, 'returns_total' => 0.0, 'balance_due' => 0.0];
+
+        foreach ($customers as $cust) {
+            $sRow = $salesByCustomer->get($cust->id);
+            $rRow = $returnsByCustomer->get($cust->id);
+            $salesTotal = (float) ($sRow->sales_total ?? 0);
+            $paidTotal = (float) ($sRow->paid_total ?? 0);
+            $returnsTotal = (float) ($rRow->returns_total ?? 0);
+            $billCount = (int) ($sRow->bill_count ?? 0);
+            if ($billCount === 0 && $returnsTotal <= 0) {
+                continue;
+            }
+            $due = max(0.0, round($salesTotal - $paidTotal - $returnsTotal, 2));
+            $rows[] = [
+                'id' => $cust->id,
+                'name' => $cust->name,
+                'phone' => $cust->phone_number ?? '',
+                'bill_count' => $billCount,
+                'sales_total' => $salesTotal,
+                'paid_total' => $paidTotal,
+                'returns_total' => $returnsTotal,
+                'balance_due' => $due,
+            ];
+            $totals['bill_count'] += $billCount;
+            $totals['sales_total'] += $salesTotal;
+            $totals['paid_total'] += $paidTotal;
+            $totals['returns_total'] += $returnsTotal;
+            $totals['balance_due'] += $due;
+        }
+
+        $company = \App\Models\Company::find($context->companyId);
+
+        return [$rows, $totals, $groupName, $startingDate, $endingDate, $company];
+    }
+
     public function customerGroupSaleData(Request $request)
     {
         $columns = array(
