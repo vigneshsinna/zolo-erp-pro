@@ -28,7 +28,7 @@ class ProductQueryService
             'products.tax_method', 'products.unit_id', 'units.unit_name', 'units.unit_code',
             'products.is_batch', 'products.is_imei', 'products.is_variant',
         ];
-        foreach (['category_id', 'warranty', 'warranty_type', 'warranty_enabled'] as $optCol) {
+        foreach (['category_id', 'warranty', 'warranty_type', 'warranty_enabled', 'base', 'addition', 'lr', 'dia', 'product_type_id'] as $optCol) {
             if ($schema->hasColumn($conn, 'products', $optCol)) {
                 $selectCols[] = 'products.' . $optCol;
             }
@@ -72,17 +72,20 @@ class ProductQueryService
         return $this->formatResults($candidates, $normalized, $rank, $context);
     }
 
-    private function formatResults($products, string $normalized, $rank, CompanyContext $context): array
+    private function formatResults($products, string $normalized, $rank, ?CompanyContext $context = null): array
     {
         $gstRates = app(GstSetupService::class)->currentRates();
         $exclusive = fn ($amount, $prod, $rate) => (int) ($prod->tax_method ?? 1) === 2 && $rate > 0 ? round($amount * 100 / (100 + $rate), 4) : $amount;
-        $warrantyEnabled = app(WarrantySettingsService::class)->isWarrantyEnabled($context);
+        $warrantyEnabled = $context !== null && app(WarrantySettingsService::class)->isWarrantyEnabled($context);
         $eligibilityService = $warrantyEnabled ? app(WarrantyEligibilityService::class) : null;
         if ($eligibilityService && $products->isNotEmpty() && app(SchemaCache::class)->hasTable(DB::connection(), 'categories')) {
             $products->loadMissing('category');
         }
+        $isOptical = $context !== null
+            && (bool) config('ai_business_knowledge.opticals_enabled', false)
+            && app(\App\Ai\Knowledge\IndustryContextResolver::class)->isOptical($context);
 
-        return $products->map(function ($product) use ($rank, $normalized, $gstRates, $exclusive, $eligibilityService, $context) {
+        return $products->map(function ($product) use ($rank, $normalized, $gstRates, $exclusive, $eligibilityService, $context, $isOptical) {
             $taxVal = 0;
             if (!empty($product->tax_category_id) && isset($gstRates[$product->tax_category_id])) {
                 $taxVal = (float) $gstRates[$product->tax_category_id]['rate'];
@@ -97,11 +100,11 @@ class ProductQueryService
             $unitText = (string) ($product->unit_name ?: $product->unit_code ?: '');
 
             $warrantyMeta = ['eligible' => false, 'duration_months' => 0, 'source' => 'disabled'];
-            if ($eligibilityService) {
+            if ($eligibilityService && $context !== null) {
                 $warrantyMeta = $eligibilityService->resolveForProduct($product, $context);
             }
 
-            return [
+            $row = [
                 'id' => (int) $product->id,
                 'type' => (string) ($product->type ?? 'standard'),
                 'name' => (string) $product->name,
@@ -125,6 +128,17 @@ class ProductQueryService
                 'label' => (string) ($product->code . ' (' . $product->name . ')'),
                 'match_rank' => $matchRank,
             ];
+            if ($isOptical) {
+                $row += [
+                    'base' => $product->base ?? null,
+                    'addition' => $product->addition ?? null,
+                    'lr' => $product->lr ?? null,
+                    'dia' => $product->dia ?? null,
+                    'product_type_id' => !empty($product->product_type_id) ? (int) $product->product_type_id : null,
+                ];
+            }
+
+            return $row;
         })->sortBy(fn ($item) => sprintf('%d:%s:%010d', $item['match_rank'], $item['code'], $item['id']))
           ->take(50)->values()->toArray();
     }
