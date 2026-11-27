@@ -1,5 +1,21 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Fix 403 "Active user required for company access." Middleware Race & Auth Guards — 2026-11-27 (`ui` & `main`)
+
+- **Root Cause (`erp.samuraibuiness.in`):**
+  - `\App\Http\Middleware\Active` was missing from `Kernel::$middlewarePriority`, so Laravel's `SortedMiddleware` sorted `ResolveLegacyCompanyContext` *ahead* of `Active` on `GET /` and `GET /dashboard` (`['common', 'auth', 'active', 'legacy.company']`). Newly registered (`is_active = false` in `RegisterController`) or inactive users hitting `/` triggered `CompanyContextResolver::authorizedCompany()` (`403 | Active user required for company access.`) before `Active` could redirect them to `/home`.
+  - Additionally, `LoginController::login()` and `RedirectIfAuthenticated` did not filter `is_deleted` or route inactive users to `/home`, sending them to `/select-company` -> `403`, and `MenuSwitches::isDeveloper()` did not verify `is_active && !is_deleted`.
+- **Changes Applied:**
+  - `app/Http/Kernel.php`: Added `\App\Http\Middleware\Active::class` directly after `AuthenticateSession::class` and before `ResolveCompanyContext::class` / `ResolveLegacyCompanyContext::class`.
+  - `app/Http/Middleware/Active.php`: Added shared `Active::redirectInactiveOrDeleted()` enforcing `!is_deleted` (logout + session invalidate -> `/login`) and `isActive()` (`-> /home` on web, `403 JSON` on API/JSON).
+  - `app/Http/Controllers/Auth/LoginController.php` & `app/Http/Middleware/RedirectIfAuthenticated.php`: Reject `is_deleted` users and redirect inactive users to `/home`.
+  - `app/Services/Platform/MenuSwitches.php`: Require `(bool) $user->is_active && !(bool) $user->is_deleted` in `isDeveloper()`.
+  - `routes/web.php` (`select-company`, `/developer`, `/settings`), `routes/workspace.php` (`/workspace`), `resources/views/backend/layouts/app.blade.php`: Applied `'active'` middleware to authenticated web groups and guarded null `$general_setting` on `/home`.
+- **Verification (`task-16944`):**
+  - `php -l` passed across all modified files, `view:cache` & `route:cache` succeeded, and `php vendor/bin/phpunit tests/Feature/CompanyContextTest.php tests/Feature/DeveloperLicensingPortalTest.php tests/Unit/DesignTokensTest.php` passed **OK (77 tests, 483 assertions)** including new `test_inactive_and_deleted_users_are_handled_cleanly_without_403_company_error`.
+
+---
+
 ## Auth & Registration UI Redesign + Developer Portal Account Reset — 2026-11-27 (`ui` & `main`)
 
 - **Enterprise Split-Workspace Auth & Registration UI (`public/css/auth.css`, `login.blade.php`, `register.blade.php`, `passwords/email.blade.php`):**

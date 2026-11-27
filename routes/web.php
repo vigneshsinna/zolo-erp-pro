@@ -158,7 +158,7 @@ if (!$isInstalled) {
 Auth::routes();
 
 // Company setup remains reachable before business context exists and before Common reads business data.
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::get('company/financial-years/setup', [\App\Http\Controllers\CompanyFinancialYearController::class, 'index'])->name('company.financial-years.setup');
     Route::post('company/financial-years/setup', [\App\Http\Controllers\CompanyFinancialYearController::class, 'store'])->name('company.financial-years.store');
     // Post-login group/company picker; it chooses the context, so it runs before company middleware.
@@ -176,7 +176,7 @@ Route::middleware('auth')->group(function () {
 });
 
 // Settings › Company profile: names, address, GSTIN, logo, currency and industry of the current company.
-Route::middleware(['auth', 'company.context', 'common'])->group(function () {
+Route::middleware(['auth', 'active', 'company.context', 'common'])->group(function () {
     Route::get('settings', [\App\Http\Controllers\SettingsWorkspaceController::class, 'index'])->name('settings.workspace');
     Route::get('settings/company', [\App\Http\Controllers\CompanyProfileController::class, 'edit'])->name('settings.company');
     Route::post('settings/company', [\App\Http\Controllers\CompanyProfileController::class, 'update'])->name('settings.company.update');
@@ -294,7 +294,7 @@ Route::middleware(['auth', 'company.context'])->prefix('ai')->name('ai.')->group
 });
 
 // Developer portal: multi-tenant SaaS licensing, plans, module entitlements, tenant onboarding, screen switches & admin logins.
-Route::middleware(['auth', 'common'])->prefix('developer')->name('developer.')->controller(\App\Http\Controllers\DeveloperController::class)->group(function () {
+Route::middleware(['auth', 'active', 'common'])->prefix('developer')->name('developer.')->controller(\App\Http\Controllers\DeveloperController::class)->group(function () {
     Route::get('/', 'index')->name('index');
     Route::post('tenants', 'storeTenant')->name('tenants.store');
     Route::post('groups', 'storeGroup')->name('groups.store');

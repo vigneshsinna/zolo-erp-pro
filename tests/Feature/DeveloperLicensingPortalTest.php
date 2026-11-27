@@ -679,4 +679,56 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
         session()->forget(['company_id', 'branch_id', 'financial_year_id']);
         $this->get('/dashboard')->assertRedirect(route('developer.index'));
     }
+
+    public function test_inactive_and_deleted_users_are_handled_cleanly_without_403_company_error(): void
+    {
+        $inactive = User::create([
+            'name' => 'Pending User',
+            'email' => 'pending@samurai.test',
+            'password' => bcrypt('pending123'),
+            'role_id' => 1,
+            'is_active' => false,
+            'is_deleted' => false,
+        ]);
+
+        $deleted = User::create([
+            'name' => 'Deleted User',
+            'email' => 'deleted@samurai.test',
+            'password' => bcrypt('deleted123'),
+            'role_id' => 1,
+            'is_active' => true,
+            'is_deleted' => true,
+        ]);
+
+        // Unactivated user logging in goes cleanly to /home (never 403 on select-company / root)
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+        $this->post('/login', ['name' => 'pending@samurai.test', 'password' => 'pending123'])
+            ->assertRedirect('/home');
+
+        $this->actingAs($inactive);
+        $this->get('/')->assertRedirect('/home');
+        $this->get('/dashboard')->assertRedirect('/home');
+        $this->get('/select-company')->assertRedirect('/home');
+        $this->get('/settings/company')->assertRedirect('/home');
+        $this->get('/developer')->assertRedirect('/home');
+        $this->get('/home')->assertOk()->assertSee('not activated');
+
+        // JSON/API endpoints still reject inactive users with 403
+        Sanctum::actingAs($inactive);
+        $this->getJson('/api/v1/sales')->assertStatus(403);
+
+        // Deleted user cannot sign in and gets logged out cleanly from web routes
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+        $this->post('/login', ['name' => 'deleted@samurai.test', 'password' => 'deleted123'])
+            ->assertRedirect(route('login'));
+        $this->assertGuest('web');
+
+        $this->actingAs($deleted);
+        $this->get('/')->assertRedirect(route('login'));
+        $this->assertGuest('web');
+    }
 }

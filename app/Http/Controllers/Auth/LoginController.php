@@ -74,11 +74,21 @@ class LoginController extends Controller
 
         if(auth()->attempt(array($fieldType => $input['name'], 'password' => $input['password'])))
         {
+            $user = auth()->user();
+            if ($user && ($user->is_deleted ?? false)) {
+                auth()->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                return redirect()->route('login')->with('error', __('db.Username And Password Are Wrong.'));
+            }
             setcookie('login_now', 1, time() + (86400 * 1), "/");
             $request->session()->regenerate();
             // Every sign-in starts at the company picker; it forwards to the intended page once a company is chosen.
             $request->session()->forget(['company_id', 'branch_id', 'financial_year_id']);
-            if (\App\Services\Platform\MenuSwitches::isDeveloper(auth()->user())) {
+            if ($user && !$user->is_active) {
+                return redirect('/home');
+            }
+            if (\App\Services\Platform\MenuSwitches::isDeveloper($user)) {
                 return redirect()->route('developer.index');
             }
             return redirect()->route('company.select');

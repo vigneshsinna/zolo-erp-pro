@@ -38,7 +38,11 @@ class MenuSwitches
     public static function isDeveloper($user = null): bool
     {
         $user ??= Auth::user();
-        return $user && (bool) ($user->is_developer ?? false) && self::ready('column');
+        return $user
+            && (bool) ($user->is_developer ?? false)
+            && (bool) ($user->is_active ?? false)
+            && !(bool) ($user->is_deleted ?? false)
+            && self::ready('column');
     }
 
     public function companyId(): ?int
