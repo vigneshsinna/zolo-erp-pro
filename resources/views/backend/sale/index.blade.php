@@ -27,6 +27,9 @@
             <span class="u-fs-9px u-c-warning u-fw-700">TOTAL:</span>
             <span id="header-grand-total-display">₹ 0.00</span>
         </div>
+        <button type="button" class="comm-nav-btn comm-nav-btn-secondary" id="btn-navbar-bill-fields" aria-expanded="false" aria-controls="bill-fields-toggle-card" title="Choose which fields stay visible above the product table">
+            <i class="dripicons-toggles"></i> Fields
+        </button>
         <button type="button" class="comm-nav-btn comm-nav-btn-secondary" id="btn-navbar-workspace-toggle" title="Toggle between Split View (Voucher + List) and Full Width Register">
             <span id="nav-mode-icon">⛶</span> <span id="nav-mode-text">Full Width</span>
         </button>
@@ -57,7 +60,7 @@
 <div id="comm-progress-bar"></div>
 
 <section class="commercial-workspace-view">
-@include('backend.partials.command-center-nav', ['kind' => 'sale'])
+@include('backend.partials.command-center-nav', ['kind' => 'sale', 'showFieldCustomizer' => request('returns') != 1 && request('orders') != 1 && request('view') !== 'orders'])
     <!-- 2-Column Command Center Grid: Main Entry Workspace + Side Bill List Panel -->
     @php
         // Returns tab (debit / credit note against a posted bill) lives in this workspace when shared commercial + compliance are on.
@@ -105,34 +108,53 @@
                 <input type="hidden" name="paid_amount" id="hidden-paid-amount" value="0">
                 @if(config('commercial.enabled'))<input type="hidden" name="idempotency_key" value="{{ (string) Illuminate\Support\Str::uuid() }}">@endif
 
-                <!-- 2. Primary Document Fields (Ultra-Compact 2-Row Layout, ~52px height, >60% reduced) -->
-                <div class="desk-card doc-primary-fields compact-fields mb-1">
+                <!-- Expandable Top-Menu Card: Bill Header Field Visibility Customizer -->
+                <div class="desk-filter-card bill-fields-toggle-card d-print-none" id="bill-fields-toggle-card" hidden data-company-id="{{ $reqContext->companyId ?? 0 }}">
+                    <div class="bill-fields-card-head">
+                        <div class="bill-fields-card-title-group">
+                            <span class="z-icon-tile z-tone-primary bill-fields-icon-tile"><i class="dripicons-toggles" aria-hidden="true"></i></span>
+                            <div>
+                                <div class="bill-fields-card-title">Customize Bill Header Fields</div>
+                                <div class="bill-fields-card-sub">Only selected fields remain visible in the bill view. Unselected fields stay hidden across sessions.</div>
+                            </div>
+                        </div>
+                        <div class="bill-fields-card-actions">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-bill-fields-all">Select All</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-bill-fields-reset">Reset Default</button>
+                            <button type="button" class="btn btn-sm btn-primary" id="btn-bill-fields-close">Done</button>
+                        </div>
+                    </div>
+                    <div class="bill-fields-groups" id="bill-fields-checkbox-grid"></div>
+                </div>
+
+                <!-- 2. Primary Document Fields (Customizable Header Rows + Inline Warranty & End-User Capture) -->
+                <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1">
                     <!-- Compact Row 1: Bill No, Customer PO, Dates, Party & Inline Info -->
                     <div class="fields-compact-row doc-row-a">
-                        <div class="field-compact-item u-w-140px u-shrink-0">
+                        <div class="field-compact-item u-w-140px u-shrink-0" data-bill-field="reference_no" data-bill-field-label="Our Bill No" data-bill-group="Document & Party">
                             <label for="reference_no" data-help="Your invoice number for this sale, given by the Series. Leave blank to auto-number.|MJ-00004">Our Bill No</label>
                             <input type="text" id="reference_no" name="reference_no" class="form-control" placeholder="Auto series" autocomplete="off">
                         </div>
-                        <div class="field-compact-item u-w-165px u-shrink-0">
+                        <div class="field-compact-item u-w-165px u-shrink-0" data-bill-field="customer_po_no" data-bill-field-label="Customer PO / Ref" data-bill-group="Document & Party">
                             <label for="customer_po_no" data-help="The customer's purchase order or reference number, printed on the invoice.|PO/2026/118">Customer PO / Ref</label>
                             <input type="text" id="customer_po_no" name="customer_po_no" class="form-control" placeholder="From purchase order">
                         </div>
-                        <div class="field-compact-item u-w-150px u-shrink-0">
+                        <div class="field-compact-item u-w-150px u-shrink-0" data-bill-field="lot_number" data-bill-field-label="Lot / Batch No" data-bill-group="Document & Party">
                             <div class="d-flex align-items-center justify-content-between">
                                 <label for="lot_number" data-help="Lot or Batch number for inventory tracking. Auto-syncs with Customer PO or Bill No by default, but can be overridden anytime.|LOT-1001">Lot / Batch No</label>
                                 <span class="badge badge-light border text-primary u-fs-9px px-1 py-0 rounded u-cur-pointer" id="sale-lot-mode" title="Click to reset to Auto sync">Auto</span>
                             </div>
                             <input type="text" id="lot_number" name="lot_number" class="form-control" placeholder="Auto lot / batch" autocomplete="off">
                         </div>
-                        <div class="field-compact-item u-w-125px u-shrink-0">
+                        <div class="field-compact-item u-w-125px u-shrink-0" data-bill-field="bill_date" data-bill-field-label="Bill Date" data-bill-group="Document & Party">
                             <label for="bill_date" data-help="Invoice date. GST, stock and accounts post on this date and the credit due date counts from it.|Today">Bill Date</label>
                             <input type="date" id="bill_date" name="created_at" class="form-control" value="{{ date('Y-m-d') }}">
                         </div>
-                        <div class="field-compact-item u-w-125px u-shrink-0">
+                        <div class="field-compact-item u-w-125px u-shrink-0" data-bill-field="entry_date" data-bill-field-label="Entry Date" data-bill-group="Document & Party">
                             <label for="entry_date" data-help="Date the bill was keyed in. Normally the same as the bill date.|Today">Entry Date</label>
                             <input type="date" id="entry_date" name="entry_date" class="form-control" value="{{ date('Y-m-d') }}">
                         </div>
-                        <div class="field-compact-item u-w-250px u-shrink-0">
+                        <div class="field-compact-item u-w-250px u-shrink-0" data-bill-field="customer_id" data-bill-field-label="Party *" data-bill-group="Document & Party" data-bill-required="1">
                             <div class="d-flex align-items-center justify-content-between">
                                 <label for="customer_id" data-help="Customer you are billing. Picking one fills GSTIN, address and the customer's standard credit days.|Trendline Garments">Party *</label>
                                 <button type="button" class="btn btn-link p-0 btn-open-party-modal u-fs-9_5px u-c-primary u-fw-700 u-tdec-none u-b-none u-bg-none u-cur-pointer" id="btn-quick-new-party" data-party-type="customer">+ New Party</button>
@@ -152,7 +174,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item doc-party-details">
+                        <div class="field-compact-item doc-party-details" data-bill-field="party_details" data-bill-field-label="Party Details" data-bill-group="Document & Party">
                         <label data-help="Read from the customer master. Credit = the customer's standard credit days. Edit the customer to change them.|GSTIN 33AAPFS9902L1ZM · Tiruppur">Party details</label>
                         <div class="party-info-compact-inline u-d-flex" id="party-info-card">
                             <span class="u-fs-10px u-fw-700 u-c-text-2 u-ws-nowrap">GSTIN: <span class="party-gst-badge" id="party-gst-badge">—</span></span>
@@ -162,16 +184,16 @@
                         </div>
                     </div>
 
-                    <!-- Compact Row 2: Tax Classification, Series, Warehouse, Biller, Logistics Note -->
+                    <!-- Compact Row 2: Payment, Items Mode, Bill Mode, Place of Supply / Tax, Series, Warehouse, Biller, Terms -->
                     <div class="fields-compact-row doc-row-b has-biller">
-                        <div class="field-compact-item doc-seg-item">
+                        <div class="field-compact-item doc-seg-item" data-bill-field="payment_mode" data-bill-field-label="Payment" data-bill-group="Billing & Tax">
                             <label data-help="Cash = paid now, no due date. Credit = customer pays later within the Terms days.|Credit for regular customers, Cash for counter sales">Payment</label>
                             <div class="pill-segmented-compact doc-segment" role="group" aria-label="Payment Mode">
                                 <button type="button" class="segment-btn" id="pill-mode-cash" data-mode="Cash">Cash</button>
                                 <button type="button" class="segment-btn active" id="pill-mode-credit" data-mode="Credit">Credit</button>
                             </div>
                         </div>
-                        <div class="field-compact-item doc-seg-item">
+                        <div class="field-compact-item doc-seg-item" data-bill-field="items_nature" data-bill-field-label="Items Mode" data-bill-group="Billing & Tax">
                             <label data-help="Product = stock goods, reduces inventory. Service = no stock (freight, labour, job charges). Mixed = both on one bill.|Product for fabric and garments">Items</label>
                             <div class="pill-segmented-compact doc-segment" role="group" aria-label="Product Mode">
                                 <button type="button" class="segment-btn active" data-nature="product">Product</button>
@@ -179,7 +201,7 @@
                                 <button type="button" class="segment-btn" data-nature="mixed">Mixed</button>
                             </div>
                         </div>
-                        <div class="field-compact-item doc-seg-item">
+                        <div class="field-compact-item doc-seg-item" data-bill-field="bill_mode" data-bill-field-label="Bill Mode" data-bill-group="Billing & Tax">
                             <label data-help="GST Bill = full GST tax invoice with HSN and CGST/SGST/IGST. Non-GST Bill = zero tax, completely bypasses GST checks, and can be converted to GST any time.|GST Bill for tax invoice, Non-GST for cash slip or non-tax sale">Bill Mode</label>
                             <div class="pill-segmented-compact doc-segment" id="seg-bill-mode" role="group" aria-label="Bill Mode">
                                 <button type="button" class="segment-btn active" id="pill-bill-gst" data-bill-mode="gst">GST Bill</button>
@@ -188,7 +210,7 @@
                             <input type="hidden" name="is_non_gst" id="hidden-is-non-gst" value="0">
                             <input type="hidden" name="bill_type" id="hidden-bill-type" value="gst">
                         </div>
-                        <div class="field-compact-item u-w-205px u-shrink-0">
+                        <div class="field-compact-item u-w-205px u-shrink-0" id="bill-field-tax-slot" data-bill-field="tax_or_pos" data-bill-field-label="{{ $usesGst ? 'Place of Supply' : 'Tax Classification' }}" data-bill-group="Billing & Tax">
                             <label for="sale_type_id">Tax Classification *</label>
                             <select id="sale_type_id" name="sale_type_id" class="form-control">
                                 <option value="0" data-tax-rate="" data-is-multi="1">GST • Multiple rates</option>
@@ -202,7 +224,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item u-w-145px u-shrink-0">
+                        <div class="field-compact-item u-w-145px u-shrink-0" data-bill-field="series_id" data-bill-field-label="Series" data-bill-group="Billing & Tax">
                             <label for="series_id" data-help="Numbering series that gives Our Bill No. Use separate series to keep e.g. exports apart.|Sale → MJ-00001, MJ-00002">Series</label>
                             <select id="series_id" name="series_id" class="form-control">
                                 <option value="0">Sale</option>
@@ -211,7 +233,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item u-w-200px u-shrink-0">
+                        <div class="field-compact-item u-w-200px u-shrink-0" data-bill-field="warehouse_id" data-bill-field-label="{{ \App\Services\Industry\IndustryProfileService::label('warehouse', 'Warehouse') }}" data-bill-group="Billing & Tax">
                             <label for="form_warehouse_id" data-help="Godown the sold stock is taken from.|Main godown">{{ \App\Services\Industry\IndustryProfileService::label('warehouse', 'Warehouse') }} *</label>
                             <select id="form_warehouse_id" name="warehouse_id" class="form-control" required>
                                 @foreach($lims_warehouse_list as $wh)
@@ -219,7 +241,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item u-w-200px u-shrink-0">
+                        <div class="field-compact-item u-w-200px u-shrink-0" data-bill-field="biller_id" data-bill-field-label="Biller" data-bill-group="Billing & Tax">
                             <label for="form_biller_id" data-help="The business or counter issuing this invoice; its details print on the bill.|zoloERP Textiles">Biller *</label>
                             <select id="form_biller_id" name="biller_id" class="form-control" required>
                                 @foreach($lims_biller_list as $biller)
@@ -227,21 +249,77 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item doc-terms">
+                        <div class="field-compact-item doc-terms" data-bill-field="terms" data-bill-field-label="Terms" data-bill-group="Billing & Tax">
                         <label for="header-credit-days" data-help="Credit days for this bill only; due date = bill date + days. Starts from the customer's standard days. Cash bills have no credit.|30">Terms</label>
                         <div class="terms-compact-inline">
                             <span id="terms-credit">Credit <input type="number" id="header-credit-days" class="terms-days-input" min="0" max="3650" step="1" inputmode="numeric" placeholder="—" aria-label="Credit days"> days</span>
                             <span id="terms-cash" hidden><strong>Cash</strong> · paid now, no due date</span>
-                            <a href="javascript:void(0)" id="btn-quick-logistics" class="u-c-primary u-fw-600 u-ml-auto u-tdec-none u-ws-nowrap">
-                                + Transport &amp; Remarks &rarr;
-                            </a>
-                            @if(!empty($isOpticalProfile) || $warrantyEnabled)
-                            <a href="javascript:void(0)" id="btn-quick-optical" class="text-info font-weight-bold ml-2 text-decoration-none text-nowrap">
-                                + {{ !empty($isOpticalProfile) ? 'Optical & Warranty' : 'End-User & Warranty' }} &rarr;
-                            </a>
-                            @endif
                         </div>
                         </div>
+                    </div>
+
+                    <!-- Compact Row 3: Inline Warranty & End-User Capture (Directly on Page Above Product Table) -->
+                    <div class="fields-compact-row doc-row-c">
+                        <div class="field-compact-item u-w-165px" data-bill-field="end_user_name" data-bill-field-label="End-User Name" data-bill-group="Warranty & End-User">
+                            <label for="inline-end-user-name" data-help="Warranty beneficiary or consumer name when billing through a retailer or dealer.|Ravi Kumar">End-User Name</label>
+                            <input type="text" id="inline-end-user-name" class="form-control inline-warranty-input" placeholder="Beneficiary / wearer" autocomplete="off">
+                        </div>
+                        <div class="field-compact-item u-w-130px" data-bill-field="end_user_phone" data-bill-field-label="End-User Phone" data-bill-group="Warranty & End-User">
+                            <label for="inline-end-user-phone" data-help="Phone number of the end user for warranty lookup and SMS/QR verification.|9876543210">End-User Phone</label>
+                            <input type="text" id="inline-end-user-phone" class="form-control inline-warranty-input" placeholder="Phone number" autocomplete="off">
+                        </div>
+                        <div class="field-compact-item u-w-150px" data-bill-field="end_user_email" data-bill-field-label="End-User Email" data-bill-group="Warranty & End-User">
+                            <label for="inline-end-user-email" data-help="Optional email address for the warranty holder.|name@example.com">End-User Email</label>
+                            <input type="email" id="inline-end-user-email" class="form-control inline-warranty-input" placeholder="Email (optional)" autocomplete="off">
+                        </div>
+                        <div class="field-compact-item u-w-180px" data-bill-field="end_user_address" data-bill-field-label="End-User Address" data-bill-group="Warranty & End-User">
+                            <label for="inline-end-user-address" data-help="City or street address for the end user / wearer.|Kochi, Kerala">End-User Address</label>
+                            <input type="text" id="inline-end-user-address" class="form-control inline-warranty-input" placeholder="City or address" autocomplete="off">
+                        </div>
+                        <div class="field-compact-item u-w-145px" data-bill-field="customer_order_no" data-bill-field-label="Customer Order No" data-bill-group="Warranty & End-User">
+                            <label for="inline-customer-order-no" data-help="Retailer or patient order number printed on lab receipts and warranty cards.|356 - 4 EYES">Customer Order No</label>
+                            <input type="text" id="inline-customer-order-no" class="form-control inline-warranty-input" placeholder="Order / job ref" autocomplete="off">
+                        </div>
+                        @if($labReceiptEnabled)
+                        <div class="field-compact-item u-w-145px" data-bill-field="lab_no" data-bill-field-label="{{ $labNoLabel }}" data-bill-group="Warranty & End-User">
+                            <div class="d-flex align-items-center justify-content-between">
+                                <label for="inline-lab-no" data-help="Sequential tray / lab number for job slip printing.|71">{{ $labNoLabel }}</label>
+                                <span class="badge badge-light border text-primary u-fs-9px px-1 py-0 rounded u-cur-pointer" id="btn-inline-auto-lab" role="button" tabindex="0" title="Preview next sequential number">Auto</span>
+                            </div>
+                            <input type="text" id="inline-lab-no" class="form-control inline-warranty-input" placeholder="Auto or manual" autocomplete="off">
+                        </div>
+                        @endif
+                        @if($warrantyEnabled)
+                        <div class="field-compact-item doc-seg-item" data-bill-field="issue_warranty" data-bill-field-label="Issue Warranty" data-bill-group="Warranty & End-User">
+                            <label data-help="Whether to generate manufacturer warranty cards for eligible items when saving this bill.">Issue Warranty</label>
+                            <div class="pill-segmented-compact doc-segment" id="seg-inline-warranty" role="group" aria-label="Issue Warranty">
+                                <button type="button" class="segment-btn @if((bool) ($warrantySettings->auto_create_on_sale ?? true)) active @endif" data-warranty-issue="1">Auto</button>
+                                <button type="button" class="segment-btn @unless((bool) ($warrantySettings->auto_create_on_sale ?? true)) active @endunless" data-warranty-issue="0">No</button>
+                            </div>
+                        </div>
+                        @foreach($warrantyCustomSpecs as $specField)
+                        @php $specSlug = $specField['key'] ?? ('spec_' . $loop->index); @endphp
+                        <div class="field-compact-item u-w-135px" data-bill-field="warranty_spec_{{ $specSlug }}" data-bill-field-label="{{ $specField['label'] ?? $specSlug }}" data-bill-group="Warranty & End-User">
+                            <label for="inline-warranty-spec-{{ $specSlug }}">{{ $specField['label'] ?? $specSlug }}</label>
+                            <input type="{{ ($specField['type'] ?? 'text') === 'number' ? 'number' : (($specField['type'] ?? '') === 'date' ? 'date' : 'text') }}"
+                                id="inline-warranty-spec-{{ $specSlug }}"
+                                class="form-control inline-warranty-spec-input"
+                                data-spec-key="{{ $specField['key'] ?? '' }}"
+                                step="any"
+                                placeholder="{{ $specField['group'] ?? '' }}">
+                        </div>
+                        @endforeach
+                        @endif
+                        @if(!empty($isOpticalProfile))
+                        <div class="field-compact-item u-w-115px" data-bill-field="fitting_charge" data-bill-field-label="Fitting Charge" data-bill-group="Warranty & End-User">
+                            <label for="inline-fitting-charge">Fitting Charge (&#8377;)</label>
+                            <input type="number" id="inline-fitting-charge" class="form-control inline-warranty-input" step="any" placeholder="0.00">
+                        </div>
+                        <div class="field-compact-item u-w-115px" data-bill-field="tinting_cost" data-bill-field-label="Tinting Cost" data-bill-group="Warranty & End-User">
+                            <label for="inline-tinting-cost">Tinting Cost (&#8377;)</label>
+                            <input type="number" id="inline-tinting-cost" class="form-control inline-warranty-input" step="any" placeholder="0.00">
+                        </div>
+                        @endif
                     </div>
                 </div>
 
@@ -319,13 +397,7 @@
 
                 <!-- 4. Fixed Bottom Action & Summary Bar (Matching Screenshot 3) -->
                 <div class="desk-summary-bottom-bar">
-                    <div class="d-flex align-items-center u-gap-10px">
-                        <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-bottom-charges">
-                            <span>Charges & remarks</span>
-                            <span class="badge badge-light ml-1" id="charges-badge-count">0</span>
-                        </button>
-                        <span class="text-muted d-none d-lg-inline u-fs-11px" id="remarks-summary-preview">Remarks: Add transport, LR and bale details</span>
-                    </div>
+                    <div class="d-none d-md-block"></div>
 
                     <div class="bottom-action-buttons standard-mode-actions">
                         <button type="button" class="btn btn-outline-secondary comm-bottom-btn" id="btn-form-discard">
@@ -951,13 +1023,6 @@
                     <li class="nav-item">
                         <a class="nav-link font-weight-bold u-fs-11_5px u-p-6px-12px" id="tab-settlement" data-toggle="tab" href="#pane-settlement" role="tab">Payment</a>
                     </li>
-                    @if(!empty($isOpticalProfile) || $warrantyEnabled || $labReceiptEnabled)
-                    <li class="nav-item">
-                        <a class="nav-link font-weight-bold u-fs-11_5px u-p-6px-12px" id="tab-optical" data-toggle="tab" href="#pane-optical" role="tab">
-                            <i class="dripicons-preview mr-1"></i> {{ !empty($isOpticalProfile) ? 'Optical & Warranty' : 'End-User & Warranty' }}
-                        </a>
-                    </li>
-                    @endif
                 </ul>
 
                 <div class="tab-content" id="drawerTabContent">
@@ -1087,89 +1152,6 @@
                             <input type="number" step="0.01" id="drawer-paid-amount" class="form-control form-control-sm" value="0.00">
                         </div>
                     </div>
-
-                    @if(!empty($isOpticalProfile) || $warrantyEnabled || $labReceiptEnabled)
-                    <!-- End-User, Optical & Warranty Tab -->
-                    <div class="tab-pane fade" id="pane-optical" role="tabpanel">
-                        <h6 class="text-primary font-weight-bold mb-2"><i class="dripicons-user mr-1"></i> End User Details (Warranty Beneficiary — Separate from Billed Retailer)</h6>
-                        <div class="form-row">
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">End User Name</label>
-                                <input type="text" id="drawer-end-user-name" name="end_user_name" class="form-control form-control-sm" placeholder="Full name of end customer / wearer">
-                            </div>
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">End User Phone</label>
-                                <input type="text" id="drawer-end-user-phone" name="end_user_phone" class="form-control form-control-sm" placeholder="Phone number">
-                            </div>
-                        </div>
-                        <div class="form-row">
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">End User Email</label>
-                                <input type="email" id="drawer-end-user-email" name="end_user_email" class="form-control form-control-sm" placeholder="Email (optional)">
-                            </div>
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">End User Address</label>
-                                <input type="text" id="drawer-end-user-address" name="end_user_address" class="form-control form-control-sm" placeholder="City or Address">
-                            </div>
-                        </div>
-                        <div class="form-row">
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">Customer Order No</label>
-                                <input type="text" id="drawer-customer-order-no" name="customer_order_no" class="form-control form-control-sm" placeholder="Customer Order No.">
-                            </div>
-                            @if($labReceiptEnabled)
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">{{ $labNoLabel }}</label>
-                                <div class="input-group input-group-sm">
-                                    <input type="text" id="drawer-lab-no" name="lab_no" class="form-control form-control-sm" placeholder="Auto or manual ref">
-                                    <div class="input-group-append">
-                                        <button type="button" class="btn btn-outline-secondary" id="btn-drawer-auto-lab" title="Preview next sequential number">Auto</button>
-                                    </div>
-                                </div>
-                            </div>
-                            @endif
-                        </div>
-
-                        @if($warrantyEnabled)
-                        <div class="form-group mb-2 pt-1 border-top">
-                            <label class="d-flex align-items-center font-weight-bold text-dark mb-1">
-                                <input type="checkbox" id="drawer-create-warranty" class="mr-2" @checked((bool) ($warrantySettings->auto_create_on_sale ?? true))>
-                                Issue Manufacturer Warranty Cards for eligible items on save
-                            </label>
-                        </div>
-                        @if(!empty($warrantyCustomSpecs))
-                        <h6 class="text-primary font-weight-bold mt-2 mb-2"><i class="dripicons-list mr-1"></i> Order Warranty Specifications</h6>
-                        <div class="form-row" id="drawer-warranty-specs-grid">
-                            @foreach($warrantyCustomSpecs as $specField)
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">{{ $specField['label'] ?? $specField['key'] }}</label>
-                                <input type="{{ ($specField['type'] ?? 'text') === 'number' ? 'number' : (($specField['type'] ?? '') === 'date' ? 'date' : 'text') }}"
-                                    class="form-control form-control-sm drawer-warranty-spec-input"
-                                    data-spec-key="{{ $specField['key'] ?? '' }}"
-                                    step="any"
-                                    placeholder="{{ $specField['group'] ?? '' }}">
-                            </div>
-                            @endforeach
-                        </div>
-                        @endif
-                        @endif
-
-                        @if(!empty($isOpticalProfile))
-                        <hr class="my-2">
-                        <h6 class="text-primary font-weight-bold mb-2"><i class="dripicons-wallet mr-1"></i> Optical Lab Extras</h6>
-                        <div class="form-row">
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">Fitting Charge (&#8377;)</label>
-                                <input type="number" id="drawer-fitting-charge" name="fitting_charge" class="form-control form-control-sm" step="any" placeholder="0.00">
-                            </div>
-                            <div class="form-group col-md-6 mb-2">
-                                <label class="text-muted font-weight-bold">Tinting Cost (&#8377;)</label>
-                                <input type="number" id="drawer-tinting-cost" name="tinting_cost" class="form-control form-control-sm" step="any" placeholder="0.00">
-                            </div>
-                        </div>
-                        @endif
-                    </div>
-                    @endif
                 </div>
             </div>
             <div class="modal-footer u-bg-surface-2 u-bt-1px-solid-border u-p-10px-18px">
@@ -4629,16 +4611,14 @@
                 if (s.order_discount) {
                     $('#drawer-order-discount, #hidden-order-discount').val(s.order_discount);
                 }
-                if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
-                    $('#drawer-end-user-name, #hidden-end-user-name').val(s.end_user_name || '');
-                    $('#drawer-end-user-phone, #hidden-end-user-phone').val(s.end_user_phone || '');
-                    $('#drawer-end-user-email, #hidden-end-user-email').val(s.end_user_email || '');
-                    $('#drawer-end-user-address, #hidden-end-user-address').val(s.end_user_address || '');
-                    $('#drawer-fitting-charge, #hidden-fitting-charge').val(s.fitting_charge || '');
-                    $('#drawer-tinting-cost, #hidden-tinting-cost').val(s.tinting_cost || '');
-                    $('#drawer-customer-order-no, #hidden-customer-order-no').val(s.customer_order_no || '');
-                    $('#drawer-lab-no, #hidden-lab-no').val(s.lab_no || '');
-                }
+                $('#inline-end-user-name, #hidden-end-user-name').val(s.end_user_name || '');
+                $('#inline-end-user-phone, #hidden-end-user-phone').val(s.end_user_phone || '');
+                $('#inline-end-user-email, #hidden-end-user-email').val(s.end_user_email || '');
+                $('#inline-end-user-address, #hidden-end-user-address').val(s.end_user_address || '');
+                $('#inline-fitting-charge, #hidden-fitting-charge').val(s.fitting_charge || '');
+                $('#inline-tinting-cost, #hidden-tinting-cost').val(s.tinting_cost || '');
+                $('#inline-customer-order-no, #hidden-customer-order-no').val(s.customer_order_no || '');
+                $('#inline-lab-no, #hidden-lab-no').val(s.lab_no || '');
                 var attr = s.attributes_json;
                 if (typeof attr === 'string') { try { attr = JSON.parse(attr); } catch(e){ attr = {}; } }
                 if (attr) {
@@ -4652,6 +4632,20 @@
                     if (attr.station_to) $('#drawer-station-to, #hidden-station-to').val(attr.station_to);
                     if (attr.order_no) $('#drawer-order-no, #hidden-order-no').val(attr.order_no);
                     if (attr.credit_days) setCreditDays(attr.credit_days);
+                    if (attr.create_warranty_on_sale !== undefined) {
+                        var cwVal = attr.create_warranty_on_sale ? '1' : '0';
+                        $('#hidden-create-warranty').val(cwVal);
+                        $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + cwVal + '"]').addClass('active');
+                    }
+                    var specMap = attr.warranty_specs || attr.warranty_specs_json || null;
+                    if (typeof specMap === 'string') { try { specMap = JSON.parse(specMap); } catch(e){ specMap = {}; } }
+                    if (specMap && typeof specMap === 'object') {
+                        $('.inline-warranty-spec-input').each(function() {
+                            var k = $(this).data('spec-key');
+                            $(this).val(k && specMap[k] !== undefined ? specMap[k] : '');
+                        });
+                        $('#hidden-warranty-specs-json').val(JSON.stringify(specMap));
+                    }
                 }
 
                 recalcTableSummary();
@@ -4698,20 +4692,19 @@
         $('#sale_type_id').val('0');
 
         $('.side-bill-card').removeClass('active-editing active-viewing');
-        if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
-            $('#drawer-end-user-name, #hidden-end-user-name').val('');
-            $('#drawer-end-user-phone, #hidden-end-user-phone').val('');
-            $('#drawer-end-user-email, #hidden-end-user-email').val('');
-            $('#drawer-end-user-address, #hidden-end-user-address').val('');
-            $('#drawer-fitting-charge, #hidden-fitting-charge').val('');
-            $('#drawer-tinting-cost, #hidden-tinting-cost').val('');
-            $('#drawer-customer-order-no, #hidden-customer-order-no').val('');
-            $('#drawer-lab-no, #hidden-lab-no').val('');
-            $('#drawer-create-warranty').prop('checked', !!window.warrantyDefaultAutoCreate);
-            $('#hidden-create-warranty').val(window.warrantyDefaultAutoCreate ? '1' : '0');
-            $('.drawer-warranty-spec-input').val('');
-            $('#hidden-warranty-specs-json').val('{}');
-        }
+        $('#inline-end-user-name, #hidden-end-user-name').val('');
+        $('#inline-end-user-phone, #hidden-end-user-phone').val('');
+        $('#inline-end-user-email, #hidden-end-user-email').val('');
+        $('#inline-end-user-address, #hidden-end-user-address').val('');
+        $('#inline-fitting-charge, #hidden-fitting-charge').val('');
+        $('#inline-tinting-cost, #hidden-tinting-cost').val('');
+        $('#inline-customer-order-no, #hidden-customer-order-no').val('');
+        $('#inline-lab-no, #hidden-lab-no').val('');
+        var defaultWarranty = window.warrantyDefaultAutoCreate ? '1' : '0';
+        $('#hidden-create-warranty').val(defaultWarranty);
+        $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + defaultWarranty + '"]').addClass('active');
+        $('.inline-warranty-spec-input').val('');
+        $('#hidden-warranty-specs-json').val('{}');
         $('#order-table-body .order-item-row, #order-table-body .empty-placeholder-row').remove();
         $productSearch.val('');
         rowCounter = 0;
@@ -4816,24 +4809,75 @@
         if (id) loadSaleToForm(id, 'duplicate');
     });
 
-    // --- Slideover Drawer Handlers ---
-    $('#btn-open-details, #btn-bottom-charges, #btn-quick-logistics').on('click', function() {
-        $('#charges-drawer').modal('show');
+    // --- Inline Warranty & End-User Synchronization ---
+    function syncInlineWarrantyToHidden() {
+        $('#hidden-end-user-name').val($('#inline-end-user-name').val() || '');
+        $('#hidden-end-user-phone').val($('#inline-end-user-phone').val() || '');
+        $('#hidden-end-user-email').val($('#inline-end-user-email').val() || '');
+        $('#hidden-end-user-address').val($('#inline-end-user-address').val() || '');
+        $('#hidden-customer-order-no').val($('#inline-customer-order-no').val() || '');
+        $('#hidden-lab-no').val($('#inline-lab-no').val() || '');
+        $('#hidden-fitting-charge').val($('#inline-fitting-charge').val() || '');
+        $('#hidden-tinting-cost').val($('#inline-tinting-cost').val() || '');
+        if ($('#seg-inline-warranty').length) {
+            var activeIssue = $('#seg-inline-warranty button.active').data('warranty-issue');
+            $('#hidden-create-warranty').val(activeIssue !== undefined ? String(activeIssue) : (window.warrantyDefaultAutoCreate ? '1' : '0'));
+        }
+        var specObj = {};
+        $('.inline-warranty-spec-input').each(function() {
+            var k = $(this).data('spec-key');
+            var v = ($(this).val() || '').trim();
+            if (k && v !== '') specObj[k] = v;
+        });
+        $('#hidden-warranty-specs-json').val(JSON.stringify(specObj));
+    }
+
+    function syncHiddenWarrantyToInline() {
+        $('#inline-end-user-name').val($('#hidden-end-user-name').val() || '');
+        $('#inline-end-user-phone').val($('#hidden-end-user-phone').val() || '');
+        $('#inline-end-user-email').val($('#hidden-end-user-email').val() || '');
+        $('#inline-end-user-address').val($('#hidden-end-user-address').val() || '');
+        $('#inline-customer-order-no').val($('#hidden-customer-order-no').val() || '');
+        $('#inline-lab-no').val($('#hidden-lab-no').val() || '');
+        $('#inline-fitting-charge').val($('#hidden-fitting-charge').val() || '');
+        $('#inline-tinting-cost').val($('#hidden-tinting-cost').val() || '');
+        if ($('#seg-inline-warranty').length) {
+            var cw = $('#hidden-create-warranty').val() === '1' ? '1' : '0';
+            $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + cw + '"]').addClass('active');
+        }
+        try {
+            var specs = JSON.parse($('#hidden-warranty-specs-json').val() || '{}');
+            $('.inline-warranty-spec-input').each(function() {
+                var k = $(this).data('spec-key');
+                $(this).val(k && specs && specs[k] !== undefined ? specs[k] : '');
+            });
+        } catch (e) {}
+    }
+
+    $(document).on('input change', '.inline-warranty-input, .inline-warranty-spec-input', syncInlineWarrantyToHidden);
+    $(document).on('click', '#seg-inline-warranty button', function() {
+        $('#seg-inline-warranty button').removeClass('active');
+        $(this).addClass('active');
+        syncInlineWarrantyToHidden();
+    });
+    $(document).on('command-center-loaded', function() {
+        setTimeout(syncHiddenWarrantyToInline, 0);
     });
 
-    if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
-        $('#btn-quick-optical').on('click', function() {
-            $('#charges-drawer').modal('show');
-            $('#tab-optical').tab('show');
+    $('#btn-inline-auto-lab').on('click keydown', function(e) {
+        if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        $.get('{{ url("sales/next-lab-no") }}', function(res) {
+            if (res && res.lab_no) {
+                $('#inline-lab-no, #hidden-lab-no').val(res.lab_no).trigger('change');
+            }
         });
-        $('#btn-drawer-auto-lab').on('click', function() {
-            $.get('{{ url("sales/next-lab-no") }}', function(res) {
-                if (res && res.lab_no) {
-                    $('#drawer-lab-no, #hidden-lab-no').val(res.lab_no);
-                }
-            });
-        });
-    }
+    });
+
+    // --- Slideover Drawer Handlers ---
+    $('#btn-open-details').on('click', function() {
+        $('#charges-drawer').modal('show');
+    });
 
     $('#btn-save-drawer-details').on('click', function() {
         $('#hidden-bale-no').val($('#drawer-bale-no').val() || '');
@@ -4853,35 +4897,7 @@
         $('#hidden-account-id').val($('#drawer-account-id').val() || '');
         $('#input-paying-method').val($('#drawer-paying-method').val() || 'Credit');
         $('#hidden-paid-amount').val($('#drawer-paid-amount').val() || 0);
-
-        if (window.isOpticalProfile || window.warrantyEnabled || window.labReceiptEnabled) {
-            $('#hidden-end-user-name').val($('#drawer-end-user-name').val() || '');
-            $('#hidden-end-user-phone').val($('#drawer-end-user-phone').val() || '');
-            $('#hidden-end-user-email').val($('#drawer-end-user-email').val() || '');
-            $('#hidden-end-user-address').val($('#drawer-end-user-address').val() || '');
-            $('#hidden-fitting-charge').val($('#drawer-fitting-charge').val() || 0);
-            $('#hidden-tinting-cost').val($('#drawer-tinting-cost').val() || 0);
-            $('#hidden-customer-order-no').val($('#drawer-customer-order-no').val() || '');
-            $('#hidden-lab-no').val($('#drawer-lab-no').val() || '');
-            $('#hidden-create-warranty').val($('#drawer-create-warranty').length ? ($('#drawer-create-warranty').is(':checked') ? '1' : '0') : (window.warrantyDefaultAutoCreate ? '1' : '0'));
-            var specObj = {};
-            $('.drawer-warranty-spec-input').each(function() {
-                var k = $(this).data('spec-key');
-                var v = ($(this).val() || '').trim();
-                if (k && v !== '') specObj[k] = v;
-            });
-            $('#hidden-warranty-specs-json').val(JSON.stringify(specObj));
-        }
-
-        var count = 0;
-        if ($('#drawer-bale-no').val()) count++;
-        if ($('#drawer-lr-no').val()) count++;
-        if ($('#drawer-note').val()) count++;
-        if (parseFloat($('#drawer-paid-amount').val()) > 0) count++;
-        $('#charges-badge-count').text(count);
-        if ($('#drawer-note').val()) {
-            $('#remarks-summary-preview').text('Remarks: ' + $('#drawer-note').val().slice(0, 40) + '...');
-        }
+        syncInlineWarrantyToHidden();
     });
 
     // Pill Segmented Mode Toggle (Cash/Credit)
@@ -5448,7 +5464,171 @@
         setTimeout(function() { printWindow.close(); }, 500);
     });
 
+    // --- Persistent Top-Menu Bill Header Field Visibility Engine ---
+    function initBillFieldVisibilityCustomizer() {
+        var $card = $('#bill-fields-toggle-card');
+        var $grid = $('#bill-fields-checkbox-grid');
+        var $header = $('.doc-primary-fields.has-field-customization');
+        if (!$card.length || !$grid.length || !$header.length) return;
+
+        var companyId = $card.data('company-id') || 'default';
+        var STORAGE_KEY = 'zolo_sale_bill_fields_v1_c' + companyId;
+        var items = $header.find('[data-bill-field]').toArray();
+        if (!items.length) return;
+
+        function readPrefs() {
+            try {
+                var raw = localStorage.getItem(STORAGE_KEY);
+                return raw ? JSON.parse(raw) : {};
+            } catch (e) {
+                return {};
+            }
+        }
+
+        function writePrefs(prefs) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+            } catch (e) {}
+        }
+
+        var prefs = readPrefs();
+
+        function isFieldVisible(el) {
+            if (el.getAttribute('data-bill-required') === '1') return true;
+            var key = el.getAttribute('data-bill-field');
+            return prefs[key] !== false;
+        }
+
+        function targetNodeForItem(el) {
+            if (el.getAttribute('data-bill-field') === 'tax_or_pos') {
+                var gstField = document.getElementById('gst-entry-field');
+                if (gstField) return gstField;
+            }
+            return el;
+        }
+
+        function applyVisibility() {
+            var visibleCount = 0;
+            items.forEach(function(el) {
+                var visible = isFieldVisible(el);
+                if (visible) visibleCount++;
+                var target = targetNodeForItem(el);
+                target.classList.toggle('is-bill-field-hidden', !visible);
+                if (target.id === 'gst-entry-field') {
+                    // Keep placeholder tax_classification slot hidden as gst-entry.js expects
+                    el.style.display = 'none';
+                }
+            });
+
+            $header.find('.fields-compact-row').each(function() {
+                var rowEl = this;
+                var rowItems = $(rowEl).find('[data-bill-field]').toArray();
+                var anyVisible = rowItems.some(function(el) {
+                    return !targetNodeForItem(el).classList.contains('is-bill-field-hidden');
+                });
+                rowEl.classList.toggle('is-bill-row-hidden', !anyVisible);
+            });
+
+            var anyHeaderVisible = $header.find('.fields-compact-row:not(.is-bill-row-hidden)').length > 0;
+            $header.toggleClass('is-bill-header-hidden', !anyHeaderVisible);
+            $('#bill-fields-visible-count').text(visibleCount + '/' + items.length);
+
+            $grid.find('.bill-field-check-pill input[type="checkbox"]').each(function() {
+                var key = this.getAttribute('data-target-field');
+                var required = this.getAttribute('data-required') === '1';
+                var checked = required ? true : (prefs[key] !== false);
+                this.checked = checked;
+                $(this).closest('.bill-field-check-pill').toggleClass('is-checked', checked);
+            });
+        }
+
+        function renderChecklist() {
+            $grid.empty();
+            var groups = new Map();
+            items.forEach(function(el) {
+                var grp = el.getAttribute('data-bill-group') || 'General';
+                if (!groups.has(grp)) groups.set(grp, []);
+                groups.get(grp).push(el);
+            });
+
+            groups.forEach(function(groupItems, groupName) {
+                var $group = $('<div class="bill-fields-group"></div>');
+                $group.append($('<div class="bill-fields-group-title"></div>').text(groupName));
+                var $pills = $('<div class="bill-fields-pills"></div>');
+
+                groupItems.forEach(function(el) {
+                    var key = el.getAttribute('data-bill-field');
+                    var label = el.getAttribute('data-bill-field-label') || key;
+                    var required = el.getAttribute('data-bill-required') === '1';
+                    var checked = isFieldVisible(el);
+
+                    var $pill = $('<label class="bill-field-check-pill"></label>')
+                        .toggleClass('is-checked', checked)
+                        .toggleClass('is-required', required);
+                    var $cb = $('<input type="checkbox">')
+                        .attr('data-target-field', key)
+                        .attr('data-required', required ? '1' : '0')
+                        .prop('checked', checked)
+                        .prop('disabled', required);
+                    var $txt = $('<span></span>').text(label);
+                    $pill.append($cb, $txt);
+                    if (required) {
+                        $pill.append('<span class="bill-field-req-tag">Required</span>');
+                    }
+                    $pills.append($pill);
+                });
+
+                $group.append($pills);
+                $grid.append($group);
+            });
+        }
+
+        function setExpanded(open) {
+            $card.prop('hidden', !open);
+            $('#btn-toggle-bill-fields, #btn-navbar-bill-fields')
+                .attr('aria-expanded', open ? 'true' : 'false')
+                .toggleClass('is-active', open);
+            if (open && $('#fullwidth-register-view').is(':visible')) {
+                switchWorkspaceMode('voucher');
+            }
+        }
+
+        $grid.on('change', 'input[type="checkbox"]', function() {
+            var key = this.getAttribute('data-target-field');
+            if (!key || this.getAttribute('data-required') === '1') return;
+            prefs[key] = !!this.checked;
+            writePrefs(prefs);
+            applyVisibility();
+        });
+
+        $('#btn-toggle-bill-fields, #btn-navbar-bill-fields').on('click', function(e) {
+            e.preventDefault();
+            setExpanded($card.prop('hidden'));
+        });
+        $('#btn-bill-fields-close').on('click', function() {
+            setExpanded(false);
+        });
+        $('#btn-bill-fields-all').on('click', function() {
+            items.forEach(function(el) {
+                prefs[el.getAttribute('data-bill-field')] = true;
+            });
+            writePrefs(prefs);
+            applyVisibility();
+        });
+        $('#btn-bill-fields-reset').on('click', function() {
+            prefs = {};
+            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+            applyVisibility();
+        });
+
+        renderChecklist();
+        applyVisibility();
+        // gst-entry.js injects #gst-entry-field synchronously after this script block; re-apply on DOM ready.
+        $(function() { applyVisibility(); });
+    }
+
     initPanelState();
+    initBillFieldVisibilityCustomizer();
     window.commandCenterGrid = {addProductRow, applyProductToRow, resetFormToNew, recalcTableSummary, switchWorkspaceMode, products: allProducts};
 })();
 </script>

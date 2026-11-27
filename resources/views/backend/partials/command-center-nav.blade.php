@@ -27,6 +27,14 @@
     @elseif(!$salesCenter && $centerCan('suppliers-index'))
         <a href="{{ route('supplier.index') }}">Suppliers</a>
     @endif
+    @if(!empty($showFieldCustomizer))
+        <button type="button" class="cc-fields-toggle-btn u-ml-auto" id="btn-toggle-bill-fields" aria-expanded="false" aria-controls="bill-fields-toggle-card" title="Choose which fields stay visible above the product table">
+            <i class="dripicons-toggles" aria-hidden="true"></i>
+            <span>Bill Fields</span>
+            <span class="badge badge-light cc-fields-count-badge" id="bill-fields-visible-count"></span>
+            <i class="dripicons-chevron-down cc-fields-caret" aria-hidden="true"></i>
+        </button>
+    @endif
 </nav>
 @if($withDrafts ?? true)
 @include('backend.partials.document-draft-tabs', ['draftLabel' => $salesCenter ? 'sales' : 'purchase', 'draftKey' => $salesCenter ? 'F2' : 'F12'])

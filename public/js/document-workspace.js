@@ -35,7 +35,7 @@
     const keyOf = element => element.id || element.name;
     const skipped = element => !keyOf(element) || ['button', 'submit', 'file', 'image', 'reset'].includes(element.type)
         || VOLATILE.has(element.name) || LINK_FIELDS.includes(element.name)
-        || element.closest('#order-table-body, .bs-searchbox, .dropdown-menu, #table-search-row')
+        || element.closest('#order-table-body, .bs-searchbox, .dropdown-menu, #table-search-row, #bill-fields-toggle-card')
         || element.id === 'lims_productcodeSearch';
 
     function captureFields() {
@@ -233,7 +233,7 @@
         applyDocumentMode(options.doc);
     }
 
-    const inDocument = target => !!target.closest && !target.closest('#table-search-row') && !!(target.closest('#' + form.id) || target.closest('#charges-drawer'));
+    const inDocument = target => !!target.closest && !target.closest('#table-search-row, #bill-fields-toggle-card') && !!(target.closest('#' + form.id) || target.closest('#charges-drawer'));
 
     const workspace = window.ZoloDocumentDrafts.attach({
         kind: config.kind, label: purchase ? 'Purchase' : 'Sales', baseUrl: config.baseUrl, enabled: shared, form,

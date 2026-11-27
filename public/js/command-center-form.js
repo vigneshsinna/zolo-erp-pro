@@ -143,13 +143,16 @@
         const purchase_unit = items.map(i => i.purchase_unit || 'Unit');
         const sale_unit = items.map(i => i.sale_unit || 'Unit');
 
-        const end_user_name = $('#hidden-end-user-name').val() || $('#drawer-end-user-name').val() || values.end_user_name || null;
-        const end_user_phone = $('#hidden-end-user-phone').val() || $('#drawer-end-user-phone').val() || values.end_user_phone || null;
-        const end_user_email = $('#hidden-end-user-email').val() || $('#drawer-end-user-email').val() || values.end_user_email || null;
-        const end_user_address = $('#hidden-end-user-address').val() || $('#drawer-end-user-address').val() || values.end_user_address || null;
-        const fitting_charge = $('#hidden-fitting-charge').val() || $('#drawer-fitting-charge').val() || values.fitting_charge || 0;
-        const tinting_cost = $('#hidden-tinting-cost').val() || $('#drawer-tinting-cost').val() || values.tinting_cost || 0;
-        const customer_order_no = $('#hidden-customer-order-no').val() || $('#drawer-customer-order-no').val() || values.customer_order_no || null;
+        const end_user_name = $('#inline-end-user-name').val() || $('#hidden-end-user-name').val() || $('#drawer-end-user-name').val() || values.end_user_name || null;
+        const end_user_phone = $('#inline-end-user-phone').val() || $('#hidden-end-user-phone').val() || $('#drawer-end-user-phone').val() || values.end_user_phone || null;
+        const end_user_email = $('#inline-end-user-email').val() || $('#hidden-end-user-email').val() || $('#drawer-end-user-email').val() || values.end_user_email || null;
+        const end_user_address = $('#inline-end-user-address').val() || $('#hidden-end-user-address').val() || $('#drawer-end-user-address').val() || values.end_user_address || null;
+        const fitting_charge = $('#inline-fitting-charge').val() || $('#hidden-fitting-charge').val() || $('#drawer-fitting-charge').val() || values.fitting_charge || 0;
+        const tinting_cost = $('#inline-tinting-cost').val() || $('#hidden-tinting-cost').val() || $('#drawer-tinting-cost').val() || values.tinting_cost || 0;
+        const customer_order_no = $('#inline-customer-order-no').val() || $('#hidden-customer-order-no').val() || $('#drawer-customer-order-no').val() || values.customer_order_no || null;
+        const lab_no = $('#inline-lab-no').val() || $('#hidden-lab-no').val() || $('#drawer-lab-no').val() || values.lab_no || null;
+        const create_warranty_on_sale = $('#hidden-create-warranty').length ? $('#hidden-create-warranty').val() : (values.create_warranty_on_sale ?? undefined);
+        const warranty_specs_json = $('#hidden-warranty-specs-json').length ? $('#hidden-warranty-specs-json').val() : (values.warranty_specs_json ?? undefined);
 
         return {
             ...values, ...context, items,
@@ -164,7 +167,9 @@
             lr: items.map(i => i.lr || null),
             dia: items.map(i => i.dia || null),
             end_user_name, end_user_phone, end_user_email, end_user_address,
-            fitting_charge, tinting_cost, customer_order_no,
+            fitting_charge, tinting_cost, customer_order_no, lab_no,
+            ...(create_warranty_on_sale !== undefined ? { create_warranty_on_sale } : {}),
+            ...(warranty_specs_json !== undefined ? { warranty_specs_json } : {}),
             business_date: values.created_at,
             transport_name: values.transporter_name || '', series_code: series?.code,
         };
@@ -379,7 +384,12 @@
         if (window.zoloDocumentWorkspace?.config) window.zoloDocumentWorkspace.config.context = {};
         $(form).find('[name="status"], [name="sale_status"]').val(1);
         $('#charges-drawer').find('input, textarea').val('');
-        $(form).find('[id^="hidden-"][type="text"], [id^="hidden-"][type="date"], #hidden-no-of-bales, #hidden-bundle-count').val('');
+        $('#inline-end-user-name, #inline-end-user-phone, #inline-end-user-email, #inline-end-user-address, #inline-customer-order-no, #inline-lab-no, #inline-fitting-charge, #inline-tinting-cost, .inline-warranty-spec-input').val('');
+        $(form).find('[id^="hidden-"][type="text"], [id^="hidden-"][type="date"], #hidden-no-of-bales, #hidden-bundle-count, #hidden-lab-no, #hidden-fitting-charge, #hidden-tinting-cost').val('');
+        $('#hidden-warranty-specs-json').val('{}');
+        const defaultAutoWarranty = !!window.warrantyDefaultAutoCreate;
+        $('#hidden-create-warranty').val(defaultAutoWarranty ? '1' : '0');
+        $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + (defaultAutoWarranty ? '1' : '0') + '"]').addClass('active');
         $('#drawer-paid-amount, #hidden-paid-amount').val(0);
         $('#hidden-shipping-cost, #hidden-order-discount, #drawer-shipping-cost, #drawer-order-discount').val(0);
         $('#input-paying-method, #drawer-paying-method').val('Credit'); $('[data-mode]').removeClass('active').filter('[data-mode="Credit"]').addClass('active');
@@ -390,12 +400,27 @@
     $(document).on('command-center-loaded', (event, doc) => {
         $(document).trigger('command-center-reset');
         if (config.shared) $reason.prop('hidden', false).find('input').prop('required', true);
-        for (const field of ['bale_no', 'no_of_bales', 'bundle_count', 'vehicle_number', 'lr_no', 'lr_date', 'station_to', 'order_no', 'credit_days', 'end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no']) {
+        for (const field of ['bale_no', 'no_of_bales', 'bundle_count', 'vehicle_number', 'lr_no', 'lr_date', 'station_to', 'order_no', 'credit_days', 'end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no', 'lab_no']) {
             const value = doc[field] || doc.attributes_json?.[field] || '';
-            $('#hidden-' + field.replaceAll('_', '-') + ', #drawer-' + field.replaceAll('_', '-')).val(field.endsWith('date') ? String(value).slice(0, 10) : value);
+            const slug = field.replaceAll('_', '-');
+            $('#hidden-' + slug + ', #drawer-' + slug + ', #inline-' + slug).val(field.endsWith('date') ? String(value).slice(0, 10) : value);
         }
         $('#hidden-transporter-name, #drawer-transporter-name').val(doc.attributes_json?.transport_name ?? doc.transport_name ?? '');
         $('#hidden-note, #drawer-note').val(doc[purchase ? 'note' : 'sale_note'] || '');
+        if ($('#hidden-create-warranty').length && doc.attributes_json && doc.attributes_json.create_warranty_on_sale !== undefined) {
+            const cw = doc.attributes_json.create_warranty_on_sale ? '1' : '0';
+            $('#hidden-create-warranty').val(cw);
+            $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + cw + '"]').addClass('active');
+        }
+        const loadedSpecs = doc.attributes_json?.warranty_specs || doc.attributes_json?.warranty_specs_json || null;
+        if (loadedSpecs && $('.inline-warranty-spec-input').length) {
+            const specMap = typeof loadedSpecs === 'string' ? (() => { try { return JSON.parse(loadedSpecs); } catch { return {}; } })() : loadedSpecs;
+            $('.inline-warranty-spec-input').each(function () {
+                const k = $(this).data('spec-key');
+                $(this).val(k && specMap && specMap[k] !== undefined ? specMap[k] : '');
+            });
+            $('#hidden-warranty-specs-json').val(JSON.stringify(specMap || {}));
+        }
         for (const name of ['shipping_cost', 'order_discount']) $('#hidden-' + name.replaceAll('_', '-') + ', #drawer-' + name.replaceAll('_', '-')).val(doc[name] || 0);
         $('#drawer-paid-amount, #hidden-paid-amount').val(doc.paid_amount || 0);
         if (Number(doc.paid_amount) > 0) {

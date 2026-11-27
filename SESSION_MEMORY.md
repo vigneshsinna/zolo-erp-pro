@@ -1,5 +1,24 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Sales Bill Header Field Customizer, Inline Warranty Fields & Workspace Cleanup — 2026-11-27 (`ui` & `main`)
+
+- **Changes Implemented:**
+  1. **Removed `DRAFTS` Title Badge (`resources/views/backend/partials/document-draft-tabs.blade.php`):**
+     - Removed `.document-tabs-lead` (`DRAFTS` pill) so the draft strip displays open draft tabs (`Draft 1`, `Draft 2`, `+ New Draft`, tab counter, status) cleanly without redundant title chrome.
+  2. **Removed Transport & Remarks Clutter (`resources/views/backend/sale/index.blade.php`):**
+     - Removed `+ Transport & Remarks →` (`#btn-quick-logistics`), `+ Optical/End-User & Warranty →` (`#btn-quick-optical`), bottom-bar `#btn-bottom-charges` (`Charges & remarks`), `#remarks-summary-preview` (`Remarks: Add transport, LR and bale details`), and modal tab `#tab-optical` / `#pane-optical` (keeping hidden `#charges-drawer` / `#hidden-*` inputs intact for API/DC compatibility).
+  3. **Brought Warranty & End-User Fields Directly Onto Sales Page (`resources/views/backend/sale/index.blade.php`, `public/js/command-center-form.js`):**
+     - Added Row 3 (`.doc-row-c`) inside `.doc-primary-fields` above the product table with `End-User Name`, `End-User Phone`, `End-User Email`, `End-User Address`, `Customer Order No`, dynamic `Job / Lab No.` (with `Auto` button), `Issue Warranty` segmented toggle, configured `warrantyCustomSpecs`, and optical `Fitting Charge` / `Tinting Cost`.
+     - Synced bi-directionally to `#hidden-*`, `command-center-form.js` (`payload()`, `command-center-reset`, `command-center-loaded`), `loadSaleToForm()`, and `resetFormToNew()`.
+  4. **Top-Menu Expandable Bill Field Visibility Card (`command-center-nav.blade.php`, `sale/index.blade.php`, `command-center.css`, `commercial-workspace.css`, `document-workspace.js`):**
+     - Added `#btn-toggle-bill-fields` in `command-center-nav` and `#btn-navbar-bill-fields` in `@section('navbar-center')` that expand `#bill-fields-toggle-card` with checkboxes for every header field above the product table (`Document & Party`, `Billing & Tax`, `Warranty & End-User`, with `Party *` locked required).
+     - Selections persist permanently in `localStorage` (`zolo_sale_bill_fields_v1_c<companyId>`), hidden rows collapse with zero vertical gap, `#bill-fields-toggle-card` is ignored by draft dirty-tracking in `document-workspace.js`, and all CSS uses `zolo-tokens.css` variables (`DesignTokensTest` 100% compliant).
+- **Verification:**
+  - `php -l`, `node --check` (external JS + extracted inline `<script>`), `php artisan view:cache; php artisan view:clear` passed with 0 errors.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/SalesBillFieldCustomizationTest.php tests/Feature/WarrantyModuleTest.php tests/Feature/ProductUpdateFlowTest.php tests/Feature/CommercialUiWiringTest.php tests/Feature/OpticalProfileIsolationAndProductBoxesTest.php`: **OK (33 tests, 264 assertions)**.
+
+---
+
 ## Warranty Workspace Layout CSS Fix & Main/UI Clean Sync — 2026-11-27 (`ui` & `main`)
 
 - **Issue Fixed (`/warranties` stacked KPI cards & unstyled header bar):**

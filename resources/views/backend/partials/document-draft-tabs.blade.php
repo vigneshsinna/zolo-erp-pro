@@ -5,10 +5,6 @@
     @endpush
 @endonce
 <div id="document-tabs" class="document-tabs" hidden>
-    <div class="document-tabs-lead" title="Multi-draft workspace">
-        <i class="fa fa-clone" aria-hidden="true"></i>
-        <span class="document-tabs-title">DRAFTS</span>
-    </div>
     <div id="document-tab-list" class="document-tab-list" role="tablist" aria-label="Open {{ $draftLabel }} drafts"></div>
     <button type="button" id="document-tab-add" class="document-tab-add" title="New draft{{ !empty($draftKey) ? ' ('.$draftKey.')' : '' }}" aria-label="New draft">
         <i class="fa fa-plus mr-1" aria-hidden="true"></i><span>New Draft</span>
