@@ -1,39 +1,29 @@
+<?php
+$general_setting ??= DB::table('general_settings')->latest()->first();
+$isLandlord = (bool) config('database.connections.zoloerp_landlord');
+$assetPrefix = $isLandlord ? '../../' : '';
+$authCssPath = public_path('css/auth.css');
+$authCssVer = file_exists($authCssPath) ? filemtime($authCssPath) : time();
+$siteTitle = $general_setting->site_title ?? 'zoloERP Pro';
+$siteLogo = $general_setting->site_logo ?? 'zolo_erp_logo.png';
+?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <title>{{$general_setting->site_title}} — Sign In</title>
-    <meta name="description" content="Sign in to your zoloERP enterprise account">
+    <title>{{ $siteTitle }} — {{ __('db.LogIn') }}</title>
+    <meta name="description" content="Sign in to your zoloERP workspace">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="all,follow">
-    <link rel="manifest" href="{{url('manifest.json')}}">
-    @if(!config('database.connections.zoloerp_landlord'))
-    <link rel="icon" type="image/png" href="{{url('logo', $general_setting->site_logo)}}" />
-    <!-- Bootstrap CSS-->
-    <link rel="stylesheet" href="<?php echo asset('vendor/bootstrap/css/bootstrap.min.css') ?>" type="text/css">
-    <!-- Font Awesome CSS-->
-    <link rel="preload" href="<?php echo asset('vendor/font-awesome/css/font-awesome.min.css') ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link href="<?php echo asset('vendor/font-awesome/css/font-awesome.min.css') ?>" rel="stylesheet"></noscript>
-    <!-- Modern Auth Stylesheet with dynamic cache-busting -->
-    <?php 
-      $authCssPath = public_path('css/auth.css');
-      $authCssVer = file_exists($authCssPath) ? filemtime($authCssPath) : time();
-    ?>
-    <link rel="stylesheet" href="<?php echo asset('css/auth.css') . '?v=' . $authCssVer ?>" id="theme-stylesheet" type="text/css">
-    @else
-    <link rel="icon" type="image/png" href="{{url('../../logo', $general_setting->site_logo)}}" />
-    <!-- Bootstrap CSS-->
-    <link rel="stylesheet" href="<?php echo asset('../../vendor/bootstrap/css/bootstrap.min.css') ?>" type="text/css">
-    <!-- Font Awesome CSS-->
-    <link rel="preload" href="<?php echo asset('../../vendor/font-awesome/css/font-awesome.min.css') ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link href="<?php echo asset('../../vendor/font-awesome/css/font-awesome.min.css') ?>" rel="stylesheet"></noscript>
-    <!-- login stylesheet-->
-    <link rel="stylesheet" href="<?php echo asset('../../css/auth.css') ?>" id="theme-stylesheet" type="text/css">
-    @endif
+    <link rel="manifest" href="{{ url('manifest.json') }}">
+    <link rel="icon" type="image/png" href="{{ $isLandlord ? url('../../logo', $siteLogo) : url('logo', $siteLogo) }}" />
+    <link rel="stylesheet" href="{{ asset($assetPrefix . 'vendor/bootstrap/css/bootstrap.min.css') }}" type="text/css">
+    <link rel="preload" href="{{ asset($assetPrefix . 'vendor/font-awesome/css/font-awesome.min.css') }}" as="style" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link href="{{ asset($assetPrefix . 'vendor/font-awesome/css/font-awesome.min.css') }}" rel="stylesheet"></noscript>
+    <link rel="stylesheet" href="{{ asset($assetPrefix . 'css/auth.css') . '?v=' . $authCssVer }}" id="theme-stylesheet" type="text/css">
 
-    <!-- Google fonts -->
-    @if($general_setting->font_css)
+    @if(!empty($general_setting->font_css))
       {!! $general_setting->font_css !!}
     @else
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,223 +31,277 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     @endif
 
-    <!-- Custom CSS from general settings -->
-    {!! $general_setting->auth_css !!}
-  </head>
-  <body>
-    <div class="page login-page">
-      <div class="container">
-        <div class="form-outer">
-          <div class="form-inner">
-            <!-- Brand Logo & Header -->
-            <div class="zolo-auth-logo">
-              <a href="{{ url('/') }}" class="zolo-brand-identity" title="{{ $general_setting->site_title ?? 'zolo ERP' }}">
-                <img src="{{ asset('logo/zolo_erp_logo_dark.png') }}?v={{ $authCssVer }}" 
-                     alt="{{ $general_setting->site_title ?? 'zolo ERP' }}" 
-                     class="zolo-auth-brand-image" 
-                     height="54">
-              </a>
-              <p class="zolo-auth-tagline">BUSINESS MADE SIMPLE</p>
-            </div>
-
-            <!-- Flash Session Alerts -->
-            @if(session()->has('delete_message'))
-              <div class="auth-alert auth-alert-danger alert-dismissible fade show" role="alert">
-                <div class="auth-alert-icon"><i class="fa fa-trash"></i></div>
-                <div class="auth-alert-content">
-                  <div class="auth-alert-message">{{ session()->get('delete_message') }}</div>
-                </div>
-                <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-            @endif
-
-            @if(session()->has('message'))
-              <div class="auth-alert auth-alert-success alert-dismissible fade show" role="alert">
-                <div class="auth-alert-icon"><i class="fa fa-check-circle"></i></div>
-                <div class="auth-alert-content">
-                  <div class="auth-alert-message">{!! session()->get('message') !!}</div>
-                </div>
-                <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-            @endif
-
-            @if(session()->has('not_permitted'))
-              <div class="auth-alert auth-alert-danger alert-dismissible fade show" role="alert">
-                <div class="auth-alert-icon"><i class="fa fa-ban"></i></div>
-                <div class="auth-alert-content">
-                  <div class="auth-alert-message">{{ session()->get('not_permitted') }}</div>
-                </div>
-                <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-            @endif
-
-            @if(session()->has('error'))
-              <div class="auth-alert auth-alert-danger alert-dismissible fade show" role="alert">
-                <div class="auth-alert-icon"><i class="fa fa-exclamation-triangle"></i></div>
-                <div class="auth-alert-content">
-                  <div class="auth-alert-title">Sign In Failed</div>
-                  <div class="auth-alert-message">{{ session()->get('error') }}</div>
-                </div>
-                <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-            @endif
-
-            <!-- Sign In Form -->
-            <form method="POST" action="{{ route('login') }}" id="login-form">
-              @csrf
-              <div class="form-group-modern">
-                <label for="login-username" class="modern-label">{{__('db.UserName')}} or Email</label>
-                <div class="input-icon-wrapper">
-                  <i class="fa fa-user input-icon"></i>
-                  <input id="login-username" type="text" name="name" required class="form-control modern-input" placeholder="e.g. admin or admin@gmail.com" value="{{ old('name') }}" autocomplete="username" autofocus>
-                </div>
-              </div>
-
-              <div class="form-group-modern">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <label for="login-password" class="modern-label mb-0">{{__('db.Password')}}</label>
-                  @if($general_setting->disable_forgot_password == 0)
-                  <a href="{{ route('password.request') }}" class="forgot-pass-inline">{{__('db.Forgot Password?')}}</a>
-                  @endif
-                </div>
-                <div class="input-icon-wrapper">
-                  <i class="fa fa-lock input-icon"></i>
-                  <input id="login-password" type="password" name="password" required class="form-control modern-input" placeholder="••••••••" autocomplete="current-password">
-                  <span id="togglePassword" class="password-toggle-btn" title="Toggle password visibility">
-                    <i class="fa fa-eye-slash"></i>
-                  </span>
-                </div>
-              </div>
-
-              <button type="submit" class="btn btn-primary btn-block btn-modern-submit" id="login-submit-btn">
-                <span>{{__('db.LogIn')}}</span>
-                <i class="fa fa-arrow-right ml-2"></i>
-              </button>
-            </form>
-
-            @if($general_setting->disable_signup == 0)
-            <p class="register-section">
-              {{__('db.Do not have an account?')}}
-              <a href="{{url('register')}}" class="signup">{{__('db.Register')}}</a>
-            </p>
-            @endif
-          </div>
-
-          <!-- Centered Footer & Security Badge -->
-          <div class="copyrights text-center">
-            <div class="auth-security-badge">
-              <span class="security-dot"></span>
-              <i class="fa fa-shield mr-1"></i> 256-Bit SSL Encrypted · Enterprise Ready
-            </div>
-            <p>&copy; {{ date('Y') }} Animazon's <span class="external">zoloERP Pro</span>. All Rights Reserved.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Demo Access Bar -->
-      @if(!config('app.user_verified') && !config('database.connections.zoloerp_landlord'))
-      <div class="switch-theme" id="switch-theme">
-        <div class="d-flex align-items-center justify-content-between flex-wrap">
-          <div class="demo-label mb-1 mb-sm-0">
-            <i class="fa fa-key mr-1"></i> Quick Fill Credentials:
-          </div>
-          <div class="d-flex align-items-center flex-wrap">
-            <button data-page="back_admin" data-env=".env" class="btn btn-sm demo-btn demo-btn-admin" title="Default username: admin, password: admin">Admin (admin/admin)</button>
-            <button data-page="back_staff" data-env=".env" class="btn btn-sm demo-btn demo-btn-staff">Staff</button>
-            <button data-page="back_customer" data-env=".env" class="btn btn-sm demo-btn demo-btn-customer">Customer</button>
-          </div>
-        </div>
-      </div>
-      @endif
-    </div>
-
-    @if(!config('database.connections.zoloerp_landlord'))
-    <script type="text/javascript" src="<?php echo asset('vendor/jquery/jquery.min.js') ?>"></script>
-    <script type="text/javascript" src="<?php echo asset('vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
-    @else
-    <script type="text/javascript" src="<?php echo asset('../../vendor/jquery/jquery.min.js') ?>"></script>
-    <script type="text/javascript" src="<?php echo asset('../../vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
+    @if(!empty($general_setting->auth_css))
+      {!! $general_setting->auth_css !!}
     @endif
+  </head>
+  <body class="zolo-auth-body">
+    <main class="auth-viewport login-page">
+      <div class="auth-shell">
+        <aside class="auth-rail" aria-label="Workspace overview">
+          <div>
+            <a href="{{ url('/') }}" class="auth-rail-brand" title="{{ $siteTitle }}">
+              <img src="{{ asset('logo/zolo_erp_logo_dark.png') }}?v={{ $authCssVer }}"
+                   alt="{{ $siteTitle }}"
+                   class="auth-rail-logo"
+                   height="44">
+            </a>
+            <p class="auth-rail-tagline">BUSINESS MADE SIMPLE</p>
+
+            <div class="auth-rail-summary">
+              <h2 class="auth-rail-heading">Enterprise Operations &amp; Accounting</h2>
+              <p class="auth-rail-copy">Unified multi-company workspace for billing, inventory movement, manufacturing, and GST compliance.</p>
+
+              <ul class="auth-rail-list">
+                <li>
+                  <span class="auth-rail-list-icon"><i class="fa fa-building-o" aria-hidden="true"></i></span>
+                  <div>
+                    <strong>Company &amp; Branch Isolation</strong>
+                    <span>Role-scoped access across every entity and warehouse</span>
+                  </div>
+                </li>
+                <li>
+                  <span class="auth-rail-list-icon"><i class="fa fa-file-text-o" aria-hidden="true"></i></span>
+                  <div>
+                    <strong>Commercial &amp; GST Ledgers</strong>
+                    <span>Double-entry vouchers, ageing, and A4 tax documents</span>
+                  </div>
+                </li>
+                <li>
+                  <span class="auth-rail-list-icon"><i class="fa fa-cubes" aria-hidden="true"></i></span>
+                  <div>
+                    <strong>Inventory, Job Work &amp; Production</strong>
+                    <span>Live stock valuation, lot tracking, and dispatch control</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="auth-rail-footer">
+            &copy; {{ date('Y') }} <strong>{{ $general_setting->developed_by ?? 'zoloERP Pro' }}</strong>. All rights reserved.
+          </div>
+        </aside>
+
+        <section class="auth-workspace">
+          <div class="auth-mobile-brand">
+            <a href="{{ url('/') }}" class="auth-rail-brand" title="{{ $siteTitle }}">
+              <img src="{{ asset('logo/zolo_erp_logo.png') }}?v={{ $authCssVer }}"
+                   alt="{{ $siteTitle }}"
+                   class="auth-mobile-logo"
+                   height="36">
+            </a>
+            <span class="auth-mobile-tag">BUSINESS MADE SIMPLE</span>
+          </div>
+
+          <div class="auth-form-head">
+            <div>
+              <h1 class="auth-title">{{ __('db.LogIn') }}</h1>
+              <p class="auth-subtitle">Enter your username or email to access your workspace.</p>
+            </div>
+            @if(($general_setting->disable_signup ?? 0) == 0)
+              <a href="{{ url('register') }}" class="auth-switch-link">
+                <span>{{ __('db.Register') }}</span>
+                <i class="fa fa-arrow-right" aria-hidden="true"></i>
+              </a>
+            @endif
+          </div>
+
+          @if(session()->has('delete_message'))
+            <div class="auth-alert auth-alert-danger alert-dismissible fade show" role="alert">
+              <div class="auth-alert-icon"><i class="fa fa-trash" aria-hidden="true"></i></div>
+              <div class="auth-alert-content">
+                <div class="auth-alert-message">{{ session()->get('delete_message') }}</div>
+              </div>
+              <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </div>
+          @endif
+
+          @if(session()->has('message'))
+            <div class="auth-alert auth-alert-success alert-dismissible fade show" role="alert">
+              <div class="auth-alert-icon"><i class="fa fa-check-circle" aria-hidden="true"></i></div>
+              <div class="auth-alert-content">
+                <div class="auth-alert-message">{!! session()->get('message') !!}</div>
+              </div>
+              <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </div>
+          @endif
+
+          @if(session()->has('not_permitted'))
+            <div class="auth-alert auth-alert-danger alert-dismissible fade show" role="alert">
+              <div class="auth-alert-icon"><i class="fa fa-ban" aria-hidden="true"></i></div>
+              <div class="auth-alert-content">
+                <div class="auth-alert-message">{{ session()->get('not_permitted') }}</div>
+              </div>
+              <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </div>
+          @endif
+
+          @if(session()->has('error'))
+            <div class="auth-alert auth-alert-danger alert-dismissible fade show" role="alert">
+              <div class="auth-alert-icon"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i></div>
+              <div class="auth-alert-content">
+                <div class="auth-alert-title">Sign In Failed</div>
+                <div class="auth-alert-message">{{ session()->get('error') }}</div>
+              </div>
+              <button type="button" class="close auth-alert-close" data-dismiss="alert" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </div>
+          @endif
+
+          <form method="POST" action="{{ route('login') }}" id="login-form">
+            @csrf
+            <div class="form-group-modern">
+              <label for="login-username" class="modern-label">{{ __('db.UserName') }} or {{ __('db.Email') }}</label>
+              <div class="input-icon-wrapper">
+                <i class="fa fa-user input-icon" aria-hidden="true"></i>
+                <input id="login-username"
+                       type="text"
+                       name="name"
+                       required
+                       class="form-control modern-input {{ $errors->has('name') ? 'is-invalid' : '' }}"
+                       placeholder="e.g. admin or admin@admin.com"
+                       value="{{ old('name') }}"
+                       autocomplete="username"
+                       autofocus>
+              </div>
+              @if ($errors->has('name'))
+                <span class="auth-field-error">{{ $errors->first('name') }}</span>
+              @endif
+            </div>
+
+            <div class="form-group-modern">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="login-password" class="modern-label mb-0">{{ __('db.Password') }}</label>
+                @if(($general_setting->disable_forgot_password ?? 0) == 0)
+                  <a href="{{ route('password.request') }}" class="forgot-pass-inline">{{ __('db.Forgot Password?') }}</a>
+                @endif
+              </div>
+              <div class="input-icon-wrapper input-icon-wrapper--password">
+                <i class="fa fa-lock input-icon" aria-hidden="true"></i>
+                <input id="login-password"
+                       type="password"
+                       name="password"
+                       required
+                       class="form-control modern-input {{ $errors->has('password') ? 'is-invalid' : '' }}"
+                       placeholder="Enter your password"
+                       autocomplete="current-password">
+                <button type="button" id="togglePassword" class="password-toggle-btn" aria-label="Toggle password visibility" title="Toggle password visibility">
+                  <i class="fa fa-eye-slash" aria-hidden="true"></i>
+                </button>
+              </div>
+              @if ($errors->has('password'))
+                <span class="auth-field-error">{{ $errors->first('password') }}</span>
+              @endif
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block btn-modern-submit" id="login-submit-btn">
+              <span>{{ __('db.LogIn') }}</span>
+              <i class="fa fa-arrow-right" aria-hidden="true"></i>
+            </button>
+          </form>
+
+          @if(($general_setting->disable_signup ?? 0) == 0)
+            <p class="register-section">
+              {{ __('db.Do not have an account?') }}
+              <a href="{{ url('register') }}" class="signup">{{ __('db.Register') }}</a>
+            </p>
+          @endif
+
+          @if(!config('app.user_verified') && !$isLandlord)
+            <div class="auth-demo-dock switch-theme" id="switch-theme">
+              <div class="demo-label">
+                <i class="fa fa-key mr-1" aria-hidden="true"></i> Quick Fill Credentials
+              </div>
+              <div class="demo-buttons">
+                <button type="button" data-page="back_admin" data-env=".env" class="btn btn-sm demo-btn demo-btn-admin" title="Default username: admin, password: admin">Admin</button>
+                <button type="button" data-page="back_staff" data-env=".env" class="btn btn-sm demo-btn demo-btn-staff">Staff</button>
+                <button type="button" data-page="back_customer" data-env=".env" class="btn btn-sm demo-btn demo-btn-customer">Customer</button>
+              </div>
+            </div>
+          @endif
+
+          <div class="auth-mobile-footer">
+            &copy; {{ date('Y') }} {{ $general_setting->developed_by ?? 'zoloERP Pro' }}. All rights reserved.
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="text/javascript" src="{{ asset($assetPrefix . 'vendor/jquery/jquery.min.js') }}"></script>
+    <script type="text/javascript" src="{{ asset($assetPrefix . 'vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
     <script>
-        @if(config('database.connections.zoloerp_landlord'))
-            if(localStorage.getItem("message")) {
-                alert(localStorage.getItem("message"));
-                localStorage.removeItem("message");
-            }
-            numberOfUserAccount = <?php echo json_encode($numberOfUserAccount)?>;
-            $.ajax({
-                type: 'GET',
-                async: false,
-                url: '{{route("package.fetchData", $general_setting->package_id)}}',
-                success: function(data) {
-                    if(data['number_of_user_account'] > 0 && data['number_of_user_account'] <= numberOfUserAccount) {
-                        $(".register-section").addClass('d-none');
-                    }
-                }
-            });
-        @endif
-
-        // Auto dismiss flash alerts
-        $("div.auth-alert").delay(5000).slideUp(600);
-
-        // Toggle password visibility
-        $('#togglePassword').on('click', function() {
-            var passwordField = $("#login-password");
-            var icon = $(this).find("i");
-
-            if (passwordField.attr("type") === "password") {
-                passwordField.attr("type", "text");
-                icon.removeClass("fa-eye-slash").addClass("fa-eye");
-            } else {
-                passwordField.attr("type", "password");
-                icon.removeClass("fa-eye").addClass("fa-eye-slash");
-            }
-        });
-
-        function setEnvCookie(cookieValue) {
-            var cookieName = "env_name";
-            var expireDays = 1;
-            var date = new Date();
-            date.setTime(date.getTime() + (expireDays * 24 * 60 * 60 * 1000));
-            var expires = "; expires=" + date.toUTCString();
-            document.cookie = cookieName + "=" + cookieValue + expires + "; path=/";
+      @if($isLandlord)
+        if (localStorage.getItem("message")) {
+          alert(localStorage.getItem("message"));
+          localStorage.removeItem("message");
         }
-
-        // Quick demo fill buttons
-        $('.demo-btn').on('click', function(e) {
-            e.preventDefault();
-            setEnvCookie($(this).data('env'));
-            if ($(this).data('env') == '.env.ecom' && $(this).data('page') == 'ecom_front') {
-                window.open("{{ url('/') }}", "_blank");
+        numberOfUserAccount = <?php echo json_encode($numberOfUserAccount ?? 0) ?>;
+        $.ajax({
+          type: 'GET',
+          async: false,
+          url: '{{ route("package.fetchData", $general_setting->package_id) }}',
+          success: function(data) {
+            if (data['number_of_user_account'] > 0 && data['number_of_user_account'] <= numberOfUserAccount) {
+              $(".register-section, .auth-switch-link").addClass('d-none');
             }
-            else {
-                if ($(this).data('page') == 'back_staff') {
-                    $("input[name='name']").val('staff');
-                    $("input[name='password']").val('staff');
-                }
-                else if ($(this).data('page') == 'back_customer') {
-                    $("input[name='name']").val('james');
-                    $("input[name='password']").val('james');
-                }
-                else {
-                    $("input[name='name']").val('admin');
-                    $("input[name='password']").val('admin');
-                }
-                let form = $('#login-form');
-                if ($(this).attr('href')) {
-                    form.attr('action', $(this).attr('href'));
-                }
-                form.submit();
-            }
+          }
         });
+      @endif
+
+      $("div.auth-alert-success").delay(5000).slideUp(400);
+
+      $('#togglePassword').on('click', function() {
+        var passwordField = $("#login-password");
+        var icon = $(this).find("i");
+        if (passwordField.attr("type") === "password") {
+          passwordField.attr("type", "text");
+          icon.removeClass("fa-eye-slash").addClass("fa-eye");
+        } else {
+          passwordField.attr("type", "password");
+          icon.removeClass("fa-eye").addClass("fa-eye-slash");
+        }
+      });
+
+      function setEnvCookie(cookieValue) {
+        var cookieName = "env_name";
+        var expireDays = 1;
+        var date = new Date();
+        date.setTime(date.getTime() + (expireDays * 24 * 60 * 60 * 1000));
+        var expires = "; expires=" + date.toUTCString();
+        document.cookie = cookieName + "=" + cookieValue + expires + "; path=/";
+      }
+
+      $('.demo-btn').on('click', function(e) {
+        e.preventDefault();
+        setEnvCookie($(this).data('env'));
+        if ($(this).data('env') === '.env.ecom' && $(this).data('page') === 'ecom_front') {
+          window.open("{{ url('/') }}", "_blank");
+          return;
+        }
+        if ($(this).data('page') === 'back_staff') {
+          $("input[name='name']").val('staff');
+          $("input[name='password']").val('staff');
+        } else if ($(this).data('page') === 'back_customer') {
+          $("input[name='name']").val('james');
+          $("input[name='password']").val('james');
+        } else {
+          $("input[name='name']").val('admin');
+          $("input[name='password']").val('admin');
+        }
+        var form = $('#login-form');
+        if ($(this).attr('href')) {
+          form.attr('action', $(this).attr('href'));
+        }
+        form.submit();
+      });
     </script>
   </body>
 </html>

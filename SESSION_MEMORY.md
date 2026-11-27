@@ -1,5 +1,18 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Auth & Registration UI Redesign + Developer Portal Account Reset — 2026-11-27 (`ui` & `main`)
+
+- **Enterprise Split-Workspace Auth & Registration UI (`public/css/auth.css`, `login.blade.php`, `register.blade.php`, `passwords/email.blade.php`):**
+  - Replaced dark neon glassmorphism ("AI default UI" gradients) and legacy broken `.form-group-material` / `.input-material` controls with a cohesive split-workspace authentication UI grounded in `public/css/zolo-tokens.css` (`#022051` / `#021840` navy architectural brand rail + `#7d287e` primary plum CTAs + crisp light `#ffffff` / `#f8fafc` form surfaces).
+  - Upgraded `resources/views/backend/auth/register.blade.php` to a responsive 2-column grid with consistent custom-styled `<select>` controls (`Role`, `Biller`, `Warehouse`, `Customer Group`), grouped Customer Profile panel, `old()` input preservation across validation errors, inline `.invalid-feedback` messages, initial role-visibility sync on page load, accessible eye toggles on both password fields, `for="password"` label fix, and cache-busted assets.
+  - Updated `resources/views/backend/auth/login.blade.php` (embedding the local quick-fill dock inside the workspace so footer text is never overlapped) and `resources/views/backend/auth/passwords/email.blade.php` (`ucfirst(__('db.submit'))`, crisp alerts, unified styling).
+- **Developer Login Provisioning & Reset (Active Local `salepro_db`):**
+  - Verified active `.env` database (`salepro_db`) had no `is_developer = 1` user row; provisioned developer account via `php artisan erp:developer developer@zoloerp.com --name=developer` (attached to all companies and active branches) and verified sign-in redirects directly to `/developer`.
+- **Verification:**
+  - `php artisan view:cache && view:clear`, `route:cache && route:clear`, `DesignTokensTest` (4/4), HTTP `GET /login`, `/register`, `/password/reset` (all HTTP 200, `node --check` exit 0), and headless Edge Playwright verification across desktop/mobile + staff/customer role states + live `developer` sign-in to `/developer` (0 console errors, 0 failed assets).
+
+---
+
 ## Global Reports, Header Space Reflow, Inline Barcode, Action Menu Fix & Bulk Print / Lab Addons — 2026-11-27 (`ui` & `main`)
 
 - **Global Report Print & Export Standardization (`GlobalReportExportService`, `global-print.blade.php`, `global-pdf.blade.php`, `table-exports.js`):**

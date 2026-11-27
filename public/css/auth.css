@@ -1,430 +1,594 @@
 /* ====================================================================
-   zoloERP Pro Next-Gen Authentication Design System
-   Enterprise-Grade SaaS Aesthetics, Glassmorphism & High-Contrast Dark Mode
+   zoloERP Pro Authentication Interface
+   Grounded directly in zolo-tokens.css (#022051 Navy + #7d287e Plum)
    ==================================================================== */
 
 :root {
-  --zolo-auth-bg: #050811;
-  --zolo-auth-bg-gradient: radial-gradient(ellipse at 50% 50%, rgba(5, 8, 17, 0.45) 0%, rgba(5, 8, 17, 0.88) 100%),
-                           url('../images/erp-login-bg.jpg');
-  --zolo-auth-surface: rgba(13, 19, 33, 0.82);
-  --zolo-auth-surface-border: rgba(255, 255, 255, 0.09);
-  --zolo-auth-border-glow: rgba(125, 40, 126, 0.45);
-  --zolo-auth-input-bg: rgba(10, 15, 28, 0.88);
-  --zolo-auth-input-border: rgba(255, 255, 255, 0.12);
-  --zolo-auth-input-focus: #a855f7;
-  --zolo-auth-text: #f8fafc;
-  --zolo-auth-text-muted: #94a3b8;
-  --zolo-auth-text-dim: #64748b;
+  --zolo-auth-bg: #f1f5f9;
+  --zolo-auth-surface: #ffffff;
+  --zolo-auth-surface-subtle: #f8fafc;
+  --zolo-auth-border: #e2e8f0;
+  --zolo-auth-border-strong: #cbd5e1;
+
+  --zolo-auth-navy: #022051;
+  --zolo-auth-navy-deep: #021840;
+  --zolo-auth-navy-ink: #0f172a;
+
   --zolo-auth-primary: #7d287e;
-  --zolo-auth-primary-hover: #9333ea;
-  --zolo-auth-primary-gradient: linear-gradient(135deg, #7d287e 0%, #9333ea 50%, #6366f1 100%);
-  --zolo-auth-primary-glow: 0 8px 26px -4px rgba(125, 40, 126, 0.55);
-  --zolo-radius-lg: 22px;
-  --zolo-radius-md: 12px;
-  --zolo-radius-sm: 8px;
+  --zolo-auth-primary-hover: #631f64;
+  --zolo-auth-primary-active: #4a174b;
+  --zolo-auth-primary-soft: #fbf4fb;
+  --zolo-auth-primary-border: #ebcdeb;
+  --zolo-auth-focus-ring: 0 0 0 3px rgba(125, 40, 126, 0.16);
+
+  --zolo-auth-text: #0f172a;
+  --zolo-auth-text-2: #334155;
+  --zolo-auth-text-muted: #64748b;
+  --zolo-auth-placeholder: #94a3b8;
+
+  --zolo-auth-danger: #dc2626;
+  --zolo-auth-danger-bg: #fef2f2;
+  --zolo-auth-danger-border: #fecaca;
+  --zolo-auth-danger-text: #991b1b;
+
+  --zolo-auth-success: #059669;
+  --zolo-auth-success-bg: #ecfdf5;
+  --zolo-auth-success-border: #a7f3d0;
+  --zolo-auth-success-text: #065f46;
+
+  --zolo-auth-radius-frame: 14px;
+  --zolo-auth-radius-md: 8px;
+  --zolo-auth-radius-sm: 6px;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
+  min-height: 100%;
+}
+
+body.zolo-auth-body {
   margin: 0;
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--zolo-auth-bg);
-  background-image: var(--zolo-auth-bg-gradient);
-  background-size: cover;
-  background-position: center center;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(2, 32, 81, 0.05) 0, transparent 48%),
+    radial-gradient(at 100% 100%, rgba(125, 40, 126, 0.05) 0, transparent 48%);
   color: var(--zolo-auth-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  min-height: 100vh;
 }
 
-/* Ambient backdrop depth and purple glow matching zolo brand */
-.login-page::before,
-.register-page::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: 
-    radial-gradient(circle at 50% 38%, rgba(125, 40, 126, 0.18) 0%, transparent 60%),
-    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: auto, 32px 32px;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.login-page,
-.register-page {
-  position: relative;
+/* Viewport Shell */
+.auth-viewport {
   min-height: 100vh;
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 16px 80px;
+  padding: 28px 18px;
+}
+
+/* Main Split Workspace Frame */
+.auth-shell {
+  width: 100%;
+  max-width: 980px;
+  background: var(--zolo-auth-surface);
+  border: 1px solid var(--zolo-auth-border);
+  border-radius: var(--zolo-auth-radius-frame);
+  box-shadow:
+    0 24px 48px -20px rgba(2, 24, 64, 0.16),
+    0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  overflow: hidden;
+}
+
+.auth-shell.auth-shell--wide {
+  max-width: 1120px;
+  grid-template-columns: 330px 1fr;
+}
+
+/* Left Brand Anchor Rail (Matches Sidebar Navy #021840 / #022051) */
+.auth-rail {
+  position: relative;
+  background: linear-gradient(180deg, var(--zolo-auth-navy) 0%, var(--zolo-auth-navy-deep) 100%);
+  color: #ffffff;
+  padding: 36px 32px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.auth-rail::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 36px 36px;
+  pointer-events: none;
+}
+
+.auth-rail > * {
+  position: relative;
   z-index: 1;
 }
 
-.login-page .container,
-.register-page .container {
-  max-width: 480px;
-  width: 100%;
-  margin: 0 auto;
-  position: relative;
-  z-index: 2;
-}
-
-/* Outer layout must be a vertical column */
-.login-page .form-outer,
-.register-page .form-outer {
-  width: 100%;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  margin: 0 auto;
-}
-
-/* Glassmorphic Auth Card */
-.login-page .form-inner,
-.register-page .form-inner {
-  width: 100%;
-  background: var(--zolo-auth-surface);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--zolo-auth-surface-border);
-  border-radius: var(--zolo-radius-lg);
-  padding: 44px 38px 36px;
-  box-shadow: 
-    0 25px 60px -15px rgba(0, 0, 0, 0.8),
-    0 0 0 1px rgba(255, 255, 255, 0.05),
-    0 0 40px -10px rgba(99, 102, 241, 0.12);
-  text-align: center;
-  position: relative;
-  overflow: hidden;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* Sleek Neon Glow Top Bar */
-.login-page .form-inner::before,
-.register-page .form-inner::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #4f46e5 0%, #818cf8 35%, #06b6d4 70%, #38bdf8 100%);
-  box-shadow: 0 0 16px rgba(99, 102, 241, 0.6);
-}
-
-/* Brand Logo & Presentation */
-.zolo-auth-logo {
-  margin-bottom: 24px;
-  text-align: center;
-}
-
-.zolo-brand-identity {
+.auth-rail-brand {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   text-decoration: none;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), filter 0.25s ease;
 }
 
-.zolo-brand-identity:hover {
-  transform: translateY(-2px) scale(1.02);
-}
-
-.zolo-auth-brand-image {
-  height: 52px;
+.auth-rail-logo {
+  height: 44px;
   width: auto;
-  max-width: 250px;
+  max-width: 210px;
   object-fit: contain;
   display: block;
-  margin: 0 auto;
-  filter: drop-shadow(0 6px 20px rgba(125, 40, 126, 0.45));
 }
 
-.zolo-auth-tagline {
+.auth-rail-tagline {
+  margin: 12px 0 0;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 3.5px;
+  letter-spacing: 2.2px;
   text-transform: uppercase;
-  color: #94a3b8;
-  margin: 14px 0 0;
-  display: block;
-  opacity: 0.9;
+  color: #b5c8e6;
 }
 
-.zolo-brand-container {
+.auth-rail-summary {
+  margin: 34px 0 24px;
+}
+
+.auth-rail-heading {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  margin: 0 0 10px;
+}
+
+.auth-rail-copy {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #cbd5e1;
+  margin: 0 0 24px;
+}
+
+.auth-rail-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.auth-rail-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.auth-rail-list-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(195, 122, 196, 0.18);
+  border: 1px solid rgba(195, 122, 196, 0.35);
+  color: #f5e6f5;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-}
-
-.zolo-brand-mark {
-  width: 46px;
-  height: 46px;
-  border-radius: 13px;
-  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #06b6d4 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.45);
-  color: #ffffff;
+  font-size: 12px;
   flex-shrink: 0;
+  margin-top: 1px;
 }
 
-.zolo-brand-badge {
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.6px;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.zolo-accent {
-  background: linear-gradient(135deg, #818cf8, #38bdf8);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.zolo-pro-pill {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  padding: 2px 7px;
-  border-radius: 6px;
-  margin-left: 8px;
-  display: inline-block;
-  vertical-align: middle;
-}
-
-.zolo-auth-tagline {
+.auth-rail-list strong {
+  display: block;
   font-size: 13px;
-  color: var(--zolo-auth-text-muted);
-  margin-top: 8px;
-  margin-bottom: 0;
-  font-weight: 500;
-  letter-spacing: -0.1px;
+  font-weight: 600;
+  color: #ffffff;
 }
 
-/* Modern Form Group & Labels */
-.form-group-modern {
+.auth-rail-list span {
+  display: block;
+  font-size: 12px;
+  color: #94a3b8;
+  margin-top: 1px;
+}
+
+.auth-rail-footer {
+  padding-top: 16px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.auth-rail-footer strong {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+/* Mobile Header (Shown < 992px when Rail collapses) */
+.auth-mobile-brand {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 20px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--zolo-auth-border);
+}
+
+.auth-mobile-logo {
+  height: 36px;
+  width: auto;
+  max-width: 180px;
+  object-fit: contain;
+  display: block;
+}
+
+.auth-mobile-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--zolo-auth-text-muted);
+}
+
+/* Right Form Workspace */
+.auth-workspace {
+  padding: 40px 44px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--zolo-auth-surface);
+}
+
+.auth-shell--wide .auth-workspace {
+  padding: 34px 40px 32px;
+}
+
+.auth-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.auth-shell--wide .auth-form-head {
   margin-bottom: 20px;
+}
+
+.auth-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--zolo-auth-navy-ink);
+  margin: 0 0 4px;
+  line-height: 1.25;
+}
+
+.auth-subtitle {
+  font-size: 13.5px;
+  color: var(--zolo-auth-text-muted);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.auth-switch-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--zolo-auth-primary);
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 7px 12px;
+  border-radius: var(--zolo-auth-radius-md);
+  border: 1px solid var(--zolo-auth-primary-border);
+  background: var(--zolo-auth-primary-soft);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.auth-switch-link:hover {
+  background: #f5e6f5;
+  border-color: #dba7dc;
+  color: var(--zolo-auth-primary-hover);
+  text-decoration: none;
+}
+
+/* Form Section Dividers inside Multi-Column Registration */
+.auth-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--zolo-auth-navy);
+  margin: 4px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--zolo-auth-border);
+}
+
+/* Form Controls */
+.form-group-modern {
+  margin-bottom: 16px;
   text-align: left;
 }
 
 .modern-label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--zolo-auth-text-muted);
-  margin-bottom: 7px;
+  color: var(--zolo-auth-text-2);
+  margin-bottom: 6px;
+  line-height: 1.3;
 }
 
-/* Input Wrapper with Crisp Left Icon */
+.modern-label .req {
+  color: var(--zolo-auth-danger);
+  margin-left: 2px;
+}
+
 .input-icon-wrapper {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
 }
 
 .input-icon-wrapper .input-icon {
   position: absolute;
-  left: 15px;
-  color: #64748b;
+  left: 13px;
+  color: var(--zolo-auth-placeholder);
   font-size: 14px;
   pointer-events: none;
-  transition: color 0.2s ease;
+  transition: color 0.15s ease;
   z-index: 3;
 }
 
 .input-icon-wrapper:focus-within .input-icon {
-  color: #818cf8;
+  color: var(--zolo-auth-primary);
 }
 
-.modern-input {
+.modern-input,
+.modern-select {
   width: 100% !important;
-  height: 46px !important;
-  background: var(--zolo-auth-input-bg) !important;
-  border: 1px solid var(--zolo-auth-input-border) !important;
-  border-radius: var(--zolo-radius-md) !important;
-  padding: 10px 16px 10px 42px !important;
+  height: 42px !important;
+  background-color: var(--zolo-auth-surface) !important;
+  border: 1px solid var(--zolo-auth-border-strong) !important;
+  border-radius: var(--zolo-auth-radius-md) !important;
+  padding: 8px 13px !important;
   color: var(--zolo-auth-text) !important;
+  font-family: inherit !important;
   font-size: 14px !important;
   font-weight: 450 !important;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  line-height: 1.4 !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
   outline: none !important;
-  box-shadow: none !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+}
+
+.input-icon-wrapper .modern-input {
+  padding-left: 38px !important;
+}
+
+.input-icon-wrapper--password .modern-input {
+  padding-right: 40px !important;
+}
+
+.modern-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 36px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2364748b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+.input-icon-wrapper .modern-select {
+  padding-left: 38px !important;
 }
 
 .modern-input::placeholder {
-  color: #475569 !important;
-  font-size: 13px !important;
+  color: var(--zolo-auth-placeholder) !important;
+  font-size: 13.5px !important;
   font-weight: 400 !important;
 }
 
-.modern-input:focus {
-  background: rgba(17, 24, 39, 0.95) !important;
-  border-color: var(--zolo-auth-input-focus) !important;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25), 0 4px 12px rgba(0, 0, 0, 0.2) !important;
-  color: #ffffff !important;
+.modern-input:hover:not(:focus),
+.modern-select:hover:not(:focus) {
+  border-color: #94a3b8 !important;
 }
 
-/* CRITICAL: Overriding Chrome / Safari / Edge Ugly White Autofill */
+.modern-input:focus,
+.modern-select:focus {
+  border-color: var(--zolo-auth-primary) !important;
+  box-shadow: var(--zolo-auth-focus-ring) !important;
+  background-color: var(--zolo-auth-surface) !important;
+}
+
+.modern-input.is-invalid,
+.modern-select.is-invalid {
+  border-color: var(--zolo-auth-danger) !important;
+}
+
+.modern-input.is-invalid:focus,
+.modern-select.is-invalid:focus {
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14) !important;
+}
+
+.auth-field-error {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--zolo-auth-danger);
+}
+
+/* Prevent Chrome/Edge dark or yellow autofill clash */
 input:-webkit-autofill,
-input:-webkit-autofill:hover, 
+input:-webkit-autofill:hover,
 input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
-  -webkit-text-fill-color: #f8fafc !important;
-  -webkit-box-shadow: 0 0 0px 1000px #0e1526 inset !important;
+  -webkit-text-fill-color: var(--zolo-auth-text) !important;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
   transition: background-color 5000s ease-in-out 0s !important;
-  border-color: rgba(99, 102, 241, 0.5) !important;
-  color: #f8fafc !important;
+  caret-color: var(--zolo-auth-text);
 }
 
-/* Password Toggle Eye */
+/* Password Visibility Toggle */
 .password-toggle-btn {
   position: absolute;
-  right: 12px;
-  color: #64748b;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--zolo-auth-text-muted);
   cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 6px;
-  display: flex;
+  border-radius: var(--zolo-auth-radius-sm);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: color 0.15s ease, background-color 0.15s ease;
   z-index: 4;
 }
 
 .password-toggle-btn:hover {
-  color: #cbd5e1;
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--zolo-auth-text);
+  background: #f1f5f9;
 }
 
-/* Modern Submit Button */
+.password-toggle-btn:focus-visible {
+  outline: 2px solid var(--zolo-auth-primary);
+  outline-offset: 1px;
+}
+
+/* Conditional Customer Inset Panel on Register */
+.auth-inset-panel {
+  background: var(--zolo-auth-surface-subtle);
+  border: 1px solid var(--zolo-auth-border);
+  border-radius: var(--zolo-auth-radius-md);
+  padding: 16px 16px 4px;
+  margin-bottom: 18px;
+}
+
+.auth-inset-panel-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--zolo-auth-navy);
+  margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Primary Submit Button (Solid Brand Plum from zolo-tokens.css) */
 .btn-modern-submit {
   width: 100%;
-  height: 48px;
-  background: var(--zolo-auth-primary-gradient) !important;
-  border: none !important;
-  border-radius: var(--zolo-radius-md) !important;
-  padding: 0 24px !important;
-  font-size: 15px !important;
+  height: 44px;
+  background: var(--zolo-auth-primary) !important;
+  border: 1px solid var(--zolo-auth-primary) !important;
+  border-radius: var(--zolo-auth-radius-md) !important;
+  padding: 0 20px !important;
+  font-family: inherit !important;
+  font-size: 14.5px !important;
   font-weight: 600 !important;
-  letter-spacing: 0.3px !important;
+  letter-spacing: 0.1px !important;
   color: #ffffff !important;
-  box-shadow: var(--zolo-auth-primary-glow) !important;
-  display: flex !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
+  display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+  gap: 8px !important;
   cursor: pointer !important;
-  margin-top: 18px !important;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  margin-top: 6px !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease !important;
 }
 
 .btn-modern-submit:hover {
-  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 50%, #2563eb 100%) !important;
-  box-shadow: 0 10px 30px -4px rgba(99, 102, 241, 0.65) !important;
-  transform: translateY(-1px);
+  background: var(--zolo-auth-primary-hover) !important;
+  border-color: var(--zolo-auth-primary-hover) !important;
+  box-shadow: 0 4px 12px -2px rgba(125, 40, 126, 0.28) !important;
 }
 
 .btn-modern-submit:active {
-  transform: translateY(0);
-  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.4) !important;
+  background: var(--zolo-auth-primary-active) !important;
+  border-color: var(--zolo-auth-primary-active) !important;
 }
 
-.btn-modern-submit i {
-  transition: transform 0.2s ease;
+.btn-modern-submit:focus-visible {
+  box-shadow: var(--zolo-auth-focus-ring) !important;
 }
 
-.btn-modern-submit:hover i {
-  transform: translateX(3px);
-}
-
-/* Inline Forgot Password Link */
 .forgot-pass-inline {
-  color: #818cf8;
-  font-size: 11.5px;
-  font-weight: 500;
+  color: var(--zolo-auth-primary);
+  font-size: 12.5px;
+  font-weight: 600;
   text-decoration: none;
-  transition: color 0.2s ease;
 }
 
 .forgot-pass-inline:hover {
-  color: #a5b4fc;
+  color: var(--zolo-auth-primary-hover);
   text-decoration: underline;
 }
 
-/* Polished High-Contrast Alert Banners */
+/* High-Contrast Alert Banners */
 .auth-alert {
   display: flex !important;
-  align-items: center !important;
-  padding: 12px 16px !important;
-  border-radius: var(--zolo-radius-md) !important;
-  margin-bottom: 20px !important;
-  position: relative !important;
-  text-align: left !important;
+  align-items: flex-start !important;
+  gap: 11px !important;
+  padding: 12px 14px !important;
+  border-radius: var(--zolo-auth-radius-md) !important;
+  margin-bottom: 18px !important;
   border: 1px solid transparent !important;
-  animation: authAlertSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
-}
-
-@keyframes authAlertSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  text-align: left !important;
 }
 
 .auth-alert-danger {
-  background: rgba(239, 68, 68, 0.14) !important;
-  border-color: rgba(239, 68, 68, 0.32) !important;
-  color: #fecaca !important;
+  background: var(--zolo-auth-danger-bg) !important;
+  border-color: var(--zolo-auth-danger-border) !important;
+  color: var(--zolo-auth-danger-text) !important;
 }
 
 .auth-alert-danger .auth-alert-icon {
-  color: #f87171 !important;
+  color: var(--zolo-auth-danger) !important;
 }
 
 .auth-alert-success {
-  background: rgba(16, 185, 129, 0.14) !important;
-  border-color: rgba(16, 185, 129, 0.32) !important;
-  color: #a7f3d0 !important;
+  background: var(--zolo-auth-success-bg) !important;
+  border-color: var(--zolo-auth-success-border) !important;
+  color: var(--zolo-auth-success-text) !important;
 }
 
 .auth-alert-success .auth-alert-icon {
-  color: #34d399 !important;
+  color: var(--zolo-auth-success) !important;
 }
 
 .auth-alert-icon {
-  font-size: 18px !important;
-  line-height: 1 !important;
-  margin-right: 12px !important;
+  font-size: 16px !important;
+  line-height: 1.3 !important;
   flex-shrink: 0 !important;
+  margin-top: 1px !important;
 }
 
 .auth-alert-content {
@@ -434,27 +598,20 @@ input:-webkit-autofill:active {
 .auth-alert-title {
   font-size: 13px !important;
   font-weight: 700 !important;
-  letter-spacing: -0.1px !important;
   line-height: 1.3 !important;
   margin-bottom: 2px !important;
 }
 
 .auth-alert-message {
-  font-size: 12px !important;
-  opacity: 0.95 !important;
-  line-height: 1.4 !important;
-  color: #fca5a5 !important;
-}
-
-.auth-alert-success .auth-alert-message {
-  color: #a7f3d0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
 }
 
 .auth-alert .close.auth-alert-close {
   position: static !important;
-  padding: 0 0 0 10px !important;
+  padding: 0 2px !important;
   color: inherit !important;
-  opacity: 0.7 !important;
+  opacity: 0.65 !important;
   font-size: 18px !important;
   line-height: 1 !important;
   cursor: pointer !important;
@@ -467,157 +624,130 @@ input:-webkit-autofill:active {
   opacity: 1 !important;
 }
 
-/* Secondary Actions / Register */
+/* Footer Meta & Account Switch Link */
 .register-section {
   font-size: 13px;
   color: var(--zolo-auth-text-muted);
-  margin-top: 22px;
-  margin-bottom: 0;
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--zolo-auth-border);
+  text-align: center;
 }
 
 .register-section a.signup {
-  color: #38bdf8;
+  color: var(--zolo-auth-primary);
   font-weight: 600;
   text-decoration: none;
-  margin-left: 5px;
-  transition: color 0.2s ease;
+  margin-left: 4px;
 }
 
 .register-section a.signup:hover {
-  color: #7dd3fc;
+  color: var(--zolo-auth-primary-hover);
   text-decoration: underline;
 }
 
-/* Security Badge & Centered Footer */
-.copyrights {
-  margin-top: 26px;
-  text-align: center;
-  width: 100%;
-}
-
-.auth-security-badge {
-  display: inline-flex;
+/* Quick Demo Fill Dock (Clean Embedded Strip, Zero Floating Overlap) */
+.auth-demo-dock {
+  margin-top: 18px;
+  padding: 12px 14px;
+  background: var(--zolo-auth-surface-subtle);
+  border: 1px solid var(--zolo-auth-border);
+  border-radius: var(--zolo-auth-radius-md);
+  display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 500;
-  color: #64748b;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  padding: 5px 12px;
-  border-radius: 20px;
-  margin-bottom: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.security-dot {
-  width: 6px;
-  height: 6px;
-  background-color: #10b981;
-  border-radius: 50%;
-  margin-right: 7px;
-  box-shadow: 0 0 8px #10b981;
-}
-
-.copyrights p {
-  font-size: 12px;
-  color: #64748b;
-  margin: 0;
-}
-
-.copyrights .external {
-  color: #94a3b8;
+.auth-demo-dock .demo-label {
+  font-size: 11.5px;
   font-weight: 600;
+  color: var(--zolo-auth-text-2);
 }
 
-/* Quick Demo Access Bar (Floating Glass Pill) */
-.switch-theme {
-  background: rgba(15, 23, 42, 0.92) !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  border-radius: 18px;
-  padding: 10px 20px !important;
-  position: fixed;
-  bottom: 20px !important;
-  left: 50% !important;
-  transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 580px;
-  z-index: 99;
-  box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05);
+.auth-demo-dock .demo-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.switch-theme .demo-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: #94a3b8;
-  font-weight: 600;
-}
-
-.switch-theme .demo-btn {
-  border-radius: 8px;
+.auth-demo-dock .demo-btn {
+  border-radius: var(--zolo-auth-radius-sm);
   font-size: 12px;
   font-weight: 600;
-  padding: 5px 13px;
-  margin: 2px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  color: #f1f5f9;
+  padding: 5px 11px;
+  background: var(--zolo-auth-surface);
+  border: 1px solid var(--zolo-auth-border-strong);
+  color: var(--zolo-auth-text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
-.switch-theme .demo-btn-admin {
-  background: rgba(99, 102, 241, 0.2);
-  border-color: rgba(99, 102, 241, 0.4);
-  color: #c7d2fe;
+.auth-demo-dock .demo-btn:hover {
+  background: var(--zolo-auth-primary-soft);
+  border-color: var(--zolo-auth-primary-border);
+  color: var(--zolo-auth-primary);
 }
 
-.switch-theme .demo-btn-admin:hover {
-  background: rgba(99, 102, 241, 0.35);
-  color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+.auth-mobile-footer {
+  display: none;
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--zolo-auth-text-muted);
 }
 
-.switch-theme .demo-btn-staff {
-  background: rgba(6, 182, 212, 0.15);
-  border-color: rgba(6, 182, 212, 0.35);
-  color: #a5f3fc;
-}
-
-.switch-theme .demo-btn-staff:hover {
-  background: rgba(6, 182, 212, 0.28);
-  color: #ffffff;
-  transform: translateY(-1px);
-}
-
-.switch-theme .demo-btn-customer {
-  background: rgba(148, 163, 184, 0.15);
-  border-color: rgba(148, 163, 184, 0.3);
-  color: #cbd5e1;
-}
-
-.switch-theme .demo-btn-customer:hover {
-  background: rgba(148, 163, 184, 0.28);
-  color: #ffffff;
-  transform: translateY(-1px);
-}
-
-/* Responsive Overrides */
-@media (max-width: 576px) {
-  .login-page,
-  .register-page {
-    padding: 24px 12px 100px;
+/* Responsive Breakpoints */
+@media (max-width: 991.98px) {
+  .auth-shell,
+  .auth-shell.auth-shell--wide {
+    grid-template-columns: 1fr;
+    max-width: 620px;
   }
 
-  .login-page .form-inner,
-  .register-page .form-inner {
-    padding: 32px 22px 28px;
-    border-radius: 18px;
+  .auth-rail {
+    display: none;
   }
 
-  .switch-theme {
-    bottom: 12px !important;
-    padding: 8px 14px !important;
+  .auth-mobile-brand {
+    display: flex;
+  }
+
+  .auth-mobile-footer {
+    display: block;
+  }
+
+  .auth-workspace,
+  .auth-shell--wide .auth-workspace {
+    padding: 28px 26px 26px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .auth-viewport {
+    padding: 16px 12px;
+    align-items: flex-start;
+  }
+
+  .auth-workspace,
+  .auth-shell--wide .auth-workspace {
+    padding: 22px 18px 22px;
+  }
+
+  .auth-form-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }
