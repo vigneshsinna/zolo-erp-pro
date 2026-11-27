@@ -1,5 +1,26 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Global Reports, Header Space Reflow, Inline Barcode, Action Menu Fix & Bulk Print / Lab Addons — 2026-11-27 (`ui` & `main`)
+
+- **Global Report Print & Export Standardization (`GlobalReportExportService`, `global-print.blade.php`, `global-pdf.blade.php`, `table-exports.js`):**
+  - Standardized all PDF, Excel (`.xlsx`), CSV, and Print outputs across registers and reports (`ReportController`, `WarrantyReportController`, `InventoryLotReportController`, `customer_group_summary_print`, `periodic_billing_print`, `warranty_register`, `warranty_claims`, `periodic_billing`, `stock-by-lot`, `command-center-form.js`) onto one global letterhead/title/filter/auto-width layout (`<Company>_<Report>_<Date>`) with zero right-edge PDF clipping (`fit` landscape/portrait auto-selection) and frozen OpenXML panes.
+- **Universal Bill Fields Customizer & Intelligent Header Reflow (`bill-fields-customizer.js`, `bill-fields-toggle-card.blade.php`, `commercial-workspace.css`, `document-entry-layout.css`):**
+  - Expanded customizable header fields to Purchase, Returns, Delivery Challan, GRN, and Classic workspaces alongside Sales.
+  - Changed `.doc-primary-fields.has-field-customization > .fields-compact-row` and `.entry-fields-card.has-field-customization > .row` to `display: contents !important` inside a single flex-wrap row with bounded `max-width` per field so hiding fields collapses rows upward and expands `.items-container`.
+- **Inline Compact Barcode Search Next to `ITEMS` (`sale/index.blade.php`, `purchase/index.blade.php`, `delivery_challan/index.blade.php`, `goods_received_note/index.blade.php`):**
+  - Moved `#table-search-row` (`#lims_productcodeSearch`, `Alt+I`) / `.search-box-inline` directly inside `.items-section-header` / `.items-toolbar` right next to `ITEMS 0 line(s)`, reclaiming a full horizontal row for item lines.
+- **Action Dropdown Bug Fix, Left Alignment & Parity (`SaleController::saleData`, `PurchaseController::purchaseData`, `commercial-workspace.css`):**
+  - Fixed unescaped Non-GST `$nestedData['reference_no']` HTML attribute leaks (`return-sale/create?reference_no=...`, `data-reference_no="..."`) and normalized `.dropdown-menu.edit-options` to left-aligned Dripicons items with zero horizontal overflow.
+  - Added gated **Lab Receipt**, **Packing / Shipping Label**, and **Address Label** actions to `SaleController::saleData()` matching the side bill cards.
+- **Bulk Printing & Lab Receipt Numbering Addons (LenzBreeze Parity — Company-Scoped):**
+  - Added `2026_11_27_000006_add_bulk_print_enabled_to_company_warranty_settings.php`, `CompanyWarrantySetting::$casts['bulk_print_enabled']`, and backward-compatible `WarrantySettingsService` guards + Company Profile & Fulfillment Settings toggles.
+  - Added `GET sales/bulk-invoices` (`SaleController::bulkInvoices` + `bulk_invoices_print.blade.php`), `GET sales/bulk-lab-receipts` (`SaleController::bulkLabReceipts` + `bulk_lab_receipts.blade.php`), DataTable + Split-View selection-order bulk print toolbars, `lab_no` search/sort/badge column in `SaleController::saleData()`, side-card Lab pill, and `#quick-edit-lab-no-modal` (`Save`, `Auto`, `Save & Print`).
+- **Verification:**
+  - `php -l`, `node --check` (external JS + inline script VM checks), `view:cache`, `route:cache` passed cleanly.
+  - PHPUnit verified across `DesignTokensTest`, `GlobalReportExportTest` (4 tests), `SalesBillFieldCustomizationTest` (7 tests), `LabReceiptAndShippingLabelsTest` (3 tests), `DeveloperLicensingPortalTest`, `WarrantyModuleTest`, `WarrantyReportsTest`, `ProductUpdateFlowTest`, `CommercialUiWiringTest`, and `OpticalProfileIsolationAndProductBoxesTest`: all green (`task-16514` 52/53 pre-fixture fix + `task-16551` 7/7 tests, 67 assertions on `DesignTokensTest` + `LabReceiptAndShippingLabelsTest`).
+
+---
+
 ## Sales Bill Header Field Customizer, Inline Warranty Fields & Workspace Cleanup — 2026-11-27 (`ui` & `main`)
 
 - **Changes Implemented:**

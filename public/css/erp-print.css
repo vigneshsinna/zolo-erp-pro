@@ -704,4 +704,41 @@
         font-size: 8pt !important;
         color: #334155 !important;
     }
+
+    .erp-report-screen-actions {
+        display: none !important;
+    }
+}
+
+.erp-report-screen-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--z-border, #e2e8f0);
+}
+
+.erp-report-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid var(--z-border-strong, #cbd5e1);
+}
+
+.erp-report-btn-primary {
+    background: var(--z-primary, #0f172a);
+    border-color: var(--z-primary, #0f172a);
+    color: var(--z-primary-contrast, #ffffff);
+}
+
+.erp-report-btn-secondary {
+    background: var(--z-surface-2, #f8fafc);
+    color: var(--z-text, #0f172a);
 }

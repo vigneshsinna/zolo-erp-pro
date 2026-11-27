@@ -76,6 +76,7 @@ class LabReceiptAndShippingLabelsTest extends CompanyContextTestCase
         (require database_path('migrations/2026_11_27_000003_create_warranty_claim_events_table.php'))->up();
         (require database_path('migrations/2026_11_27_000004_add_warranty_and_lab_columns_to_erp_tables.php'))->up();
         (require database_path('migrations/2026_11_27_000005_add_lab_print_on_create_to_warranty_settings.php'))->up();
+        (require database_path('migrations/2026_11_27_000006_add_bulk_print_enabled_to_company_warranty_settings.php'))->up();
 
         app(SchemaCache::class)->flush();
 
@@ -274,5 +275,153 @@ class LabReceiptAndShippingLabelsTest extends CompanyContextTestCase
         $crossReq->attributes->set(CompanyContext::class, $ctxB);
         $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
         $controller->bySale($crossReq, $sale1->id);
+    }
+
+    public function test_bulk_print_and_lab_numbering_addons_work_with_order_preservation_and_company_gating(): void
+    {
+        if (!Schema::hasTable('print_profiles')) {
+            Schema::create('print_profiles', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedBigInteger('company_id');
+                $table->string('document_type')->nullable();
+                $table->string('format')->default('a4');
+                $table->integer('paper_width')->default(210);
+                $table->integer('height_lines')->default(68);
+                $table->text('settings_json')->nullable();
+                $table->text('copies_json')->nullable();
+                $table->timestamps();
+            });
+        }
+        if (!Schema::hasTable('units')) {
+            Schema::create('units', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('unit_code')->default('Pc');
+                $table->string('unit_name')->default('Piece');
+            });
+            DB::table('units')->insert(['id' => 1, 'unit_code' => 'Pc', 'unit_name' => 'Piece']);
+        }
+        if (!Schema::hasTable('party_tax_profiles')) {
+            Schema::create('party_tax_profiles', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedBigInteger('company_id');
+                $table->string('party_type');
+                $table->unsignedBigInteger('party_id');
+                $table->string('state_code')->nullable();
+                $table->string('gstin')->nullable();
+            });
+        }
+
+        if (!Schema::hasTable('currencies')) {
+            Schema::create('currencies', function (Blueprint $table) {
+                $table->increments('id');
+                $table->string('code')->default('INR');
+                $table->string('name')->default('Indian Rupee');
+            });
+            DB::table('currencies')->insert(['id' => 1, 'code' => 'INR', 'name' => 'Indian Rupee']);
+        }
+        if (!Schema::hasTable('tax_registrations')) {
+            Schema::create('tax_registrations', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedBigInteger('company_id');
+                $table->string('gstin')->nullable();
+                $table->string('trade_name')->nullable();
+            });
+        }
+        if (!Schema::hasTable('product_batches')) {
+            Schema::create('product_batches', function (Blueprint $table) {
+                $table->increments('id');
+                $table->unsignedBigInteger('product_id');
+                $table->string('batch_no')->nullable();
+            });
+        }
+        Schema::table('companies', function (Blueprint $table) {
+            foreach (['trade_name', 'state_code', 'address', 'city', 'postal_code', 'phone', 'email', 'website', 'pan', 'logo', 'settings_json'] as $col) {
+                if (!Schema::hasColumn('companies', $col)) {
+                    $table->text($col)->nullable();
+                }
+            }
+            if (!Schema::hasColumn('companies', 'base_currency_id')) {
+                $table->unsignedInteger('base_currency_id')->default(1);
+            }
+        });
+        Schema::table('customers', function (Blueprint $table) {
+            if (!Schema::hasColumn('customers', 'company_name')) $table->string('company_name')->nullable();
+            if (!Schema::hasColumn('customers', 'email')) $table->string('email')->nullable();
+        });
+        Schema::table('products', function (Blueprint $table) {
+            if (!Schema::hasColumn('products', 'hsn_code')) $table->string('hsn_code')->nullable();
+        });
+
+        (require database_path('migrations/2026_11_27_000006_add_bulk_print_enabled_to_company_warranty_settings.php'))->up();
+        app(SchemaCache::class)->flush();
+
+        $ctxA = $this->resolver->resolve(1, $this->company->id, $this->branch->id, $this->year->id);
+        $settingsSvc = app(WarrantySettingsService::class);
+        $settingsSvc->saveForCompany($ctxA, [
+            'lab_no_enabled' => true,
+            'lab_no_prefix' => 'T-',
+            'lab_no_next' => 10,
+            'lab_no_padding' => 2,
+            'shipping_labels_enabled' => true,
+            'bulk_print_enabled' => false,
+        ]);
+
+        $prod = Product::forceCreate(['company_id' => $this->company->id, 'name' => 'Addon Lens', 'code' => 'LNS-1']);
+        $sale1 = Sale::forceCreate([
+            'company_id' => $this->company->id, 'reference_no' => 'MJ-101', 'customer_id' => 11,
+            'warehouse_id' => 1, 'biller_id' => 1, 'user_id' => 1, 'item' => 1, 'total_qty' => 1,
+            'total_discount' => 0, 'total_tax' => 0, 'total_price' => 100, 'grand_total' => 100,
+            'sale_status' => 1, 'payment_status' => 2,
+        ]);
+        $sale2 = Sale::forceCreate([
+            'company_id' => $this->company->id, 'reference_no' => 'MJ-102', 'customer_id' => 11,
+            'warehouse_id' => 1, 'biller_id' => 1, 'user_id' => 1, 'item' => 1, 'total_qty' => 1,
+            'total_discount' => 0, 'total_tax' => 0, 'total_price' => 200, 'grand_total' => 200,
+            'sale_status' => 1, 'payment_status' => 2,
+        ]);
+        Product_Sale::forceCreate(['company_id' => $this->company->id, 'sale_id' => $sale1->id, 'product_id' => $prod->id, 'qty' => 1, 'sale_unit_id' => 1, 'net_unit_price' => 100, 'discount' => 0, 'tax_rate' => 0, 'tax' => 0, 'total' => 100]);
+        Product_Sale::forceCreate(['company_id' => $this->company->id, 'sale_id' => $sale2->id, 'product_id' => $prod->id, 'qty' => 1, 'sale_unit_id' => 1, 'net_unit_price' => 200, 'discount' => 0, 'tax_rate' => 0, 'tax' => 0, 'total' => 200]);
+
+        $this->actingAs(User::findOrFail(1));
+        $saleCtrl = app(\App\Http\Controllers\SaleController::class);
+
+        // When bulk_print_enabled is OFF, bulk print endpoints reject access (addon gating)
+        $blockedReq = Request::create('/sales/bulk-invoices', 'GET', ['sale_ids' => $sale2->id . ',' . $sale1->id]);
+        $blockedReq->attributes->set(CompanyContext::class, $ctxA);
+        $blockedReq->setUserResolver(fn () => User::findOrFail(1));
+        try {
+            $saleCtrl->bulkInvoices($blockedReq);
+            $this->fail('Expected 403 when bulk_print_enabled is false.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+
+        // Turn ON Bulk Print addon and test both Bulk Invoices and Bulk Lab Receipts preserving selection order
+        $settingsSvc->saveForCompany($ctxA, ['bulk_print_enabled' => true]);
+        $this->assertTrue($settingsSvc->isBulkPrintEnabled($ctxA));
+
+        $invReq = Request::create('/sales/bulk-invoices', 'GET', ['sale_ids' => $sale2->id . ',' . $sale1->id]);
+        $invReq->attributes->set(CompanyContext::class, $ctxA);
+        $invReq->setUserResolver(fn () => User::findOrFail(1));
+        $invHtml = $saleCtrl->bulkInvoices($invReq)->render();
+        $this->assertStringContainsString('MJ-102', $invHtml);
+        $this->assertStringContainsString('MJ-101', $invHtml);
+        $this->assertLessThan(strpos($invHtml, 'MJ-101'), strpos($invHtml, 'MJ-102'), 'Selection order must be preserved.');
+
+        $labReq = Request::create('/sales/bulk-lab-receipts', 'GET', ['sale_ids' => $sale2->id . ',' . $sale1->id]);
+        $labReq->attributes->set(CompanyContext::class, $ctxA);
+        $labReq->setUserResolver(fn () => User::findOrFail(1));
+        $labHtml = $saleCtrl->bulkLabReceipts($labReq)->render();
+        $this->assertStringContainsString('T-10', $labHtml);
+        $this->assertStringContainsString('T-11', $labHtml);
+        $this->assertStringContainsString('width: 320px !important;', $labHtml);
+
+        // Verify SaleController source escapes Non-GST reference_no safely and exposes Lab/Shipping menu items
+        $ctrlSrc = file_get_contents(app_path('Http/Controllers/SaleController.php'));
+        $this->assertStringNotContainsString("data-reference_no=\"'.\$nestedData['reference_no']", $ctrlSrc);
+        $this->assertStringNotContainsString("return-sale/create?reference_no='.\$nestedData['reference_no']", $ctrlSrc);
+        $this->assertStringContainsString('Packing / Shipping Label', $ctrlSrc);
+        $this->assertStringContainsString('Address Label', $ctrlSrc);
+        $this->assertStringContainsString("route('sale.lab_receipt'", $ctrlSrc);
     }
 }

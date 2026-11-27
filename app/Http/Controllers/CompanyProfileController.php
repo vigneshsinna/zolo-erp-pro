@@ -77,6 +77,7 @@ class CompanyProfileController extends Controller
                 'warranty_enabled' => $request->boolean('warranty_enabled'),
                 'lab_no_enabled' => $request->boolean('lab_no_enabled'),
                 'shipping_labels_enabled' => $request->boolean('shipping_labels_enabled'),
+                'bulk_print_enabled' => $request->boolean('bulk_print_enabled'),
             ]);
         }
         return redirect()->route('settings.company')->with('message', 'Company profile saved. New bills print these details; posted bills keep the details they were posted with.');

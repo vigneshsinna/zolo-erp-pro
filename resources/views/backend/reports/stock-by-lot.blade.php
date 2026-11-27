@@ -35,7 +35,9 @@
             <div class="filter-field"><label for="lot-search" title="Filter by Product Lifecycle Code (PLC) / Handle, series code, SKU, or party">Search / Lifecycle Code (PLC)</label><input id="lot-search" type="text" name="search" class="form-control f-pick" value="{{ $filters['search'] ?? '' }}" placeholder="e.g. 5IM, Z58, Cotton..."></div>
             <div class="filter-actions d-flex u-gap-6px">
                 <button type="submit" class="btn btn-primary"><i class="dripicons-experiment"></i> Apply</button>
-                <button type="submit" name="export" value="csv" class="btn btn-outline-primary"><i class="dripicons-export"></i> Export CSV</button>
+                <button type="submit" name="export" value="excel" class="btn btn-outline-primary"><i class="dripicons-document"></i> Excel</button>
+                <button type="submit" name="export" value="pdf" class="btn btn-outline-primary"><i class="dripicons-print"></i> PDF</button>
+                <button type="submit" name="export" value="csv" class="btn btn-outline-secondary"><i class="dripicons-export"></i> CSV</button>
                 <a href="{{ route('inventory-reports.lifecycle', ['plc' => $filters['search'] ?? '']) }}" class="btn btn-outline-primary" title="Open Dedicated Product Lifecycle & Conversion Tree"><i class="dripicons-network mr-1"></i> Product Lifecycle</a>
                 <a href="{{ route('inventory-reports.timeline', ['product_id' => $filters['product_id'] ?? '']) }}" class="btn btn-outline-secondary" title="View step-by-step visual lifecycle timeline"><i class="dripicons-time-reverse"></i> Visual Timeline</a>
             </div>

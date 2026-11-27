@@ -1791,6 +1791,7 @@ $activeYear = $companyContext ? \Illuminate\Support\Facades\DB::table('fiscal_ye
   <script type="text/javascript" src="<?php echo versioned_asset('js/app-shell.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('js/field-help.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('js/error-help.js') ?>" data-base="{{ url('/') }}"></script>
+  <script type="text/javascript" src="<?php echo versioned_asset('js/bill-fields-customizer.js') ?>" data-company-id="{{ $activeCompany->id ?? 0 }}"></script>
 </body>
 
 </html>

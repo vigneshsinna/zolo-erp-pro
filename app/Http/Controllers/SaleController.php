@@ -302,6 +302,13 @@ class SaleController extends Controller
 
     public function saleData(Request $request)
     {
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $warrantySettings = app(\App\Services\Warranty\WarrantySettingsService::class)->forCompany($context);
+        $labReceiptEnabled = (bool) ($warrantySettings->lab_no_enabled ?? false);
+        $shippingLabelsEnabled = (bool) ($warrantySettings->shipping_labels_enabled ?? true);
+        $labLabel = trim((string) ($warrantySettings->lab_no_label ?? '')) ?: 'Lab';
+        $hasLabCol = app(\App\Services\Fulfillment\LabNumberService::class)->hasSalesColumn();
         $general_setting = GeneralSetting::select('modules')->first();
         // 1. Column mapping for DataTables
         $columns = array(
@@ -329,9 +336,25 @@ class SaleController extends Controller
         $start = $request->input('start');
         $limit = $request->input('length') != -1 ? $request->input('length') : null;
         $orderColumnIndex = $request->input('order.0.column');
+        $orderColumnData = $orderColumnIndex !== null ? $request->input("columns.{$orderColumnIndex}.data") : null;
+        $orderMap = [
+            'date' => 'created_at',
+            'reference_no' => 'reference_no',
+            'lab_no' => ($labReceiptEnabled && $hasLabCol) ? 'lab_no' : 'created_at',
+            'customer' => 'customer_id',
+            'warehouse_name' => 'warehouse_id',
+            'sale_status' => 'sale_status',
+            'payment_status' => 'payment_status',
+            'grand_total' => 'grand_total',
+            'paid_amount' => 'paid_amount',
+            'due' => 'due',
+        ];
         // Default to 'created_at' if index is missing or outside array bounds
-        $orderColumn = $columns[$orderColumnIndex] ?? 'created_at';
-        $dir = $request->input('order.0.dir');
+        $orderColumn = $orderMap[$orderColumnData] ?? ($columns[$orderColumnIndex] ?? 'created_at');
+        $dir = $request->input('order.0.dir', 'desc');
+        if (!in_array(strtolower((string) $dir), ['asc', 'desc'], true)) {
+            $dir = 'desc';
+        }
 
         // Fetch custom fields data
         $custom_fields = CustomField::where([
@@ -485,7 +508,7 @@ class SaleController extends Controller
             }
 
             // ✅ SAFE SEARCH GROUP (NO FILTER ESCAPE)
-            $q->where(function ($query) use ($search, $field_names) {
+            $q->where(function ($query) use ($search, $field_names, $labReceiptEnabled, $hasLabCol) {
 
                 // Date detection
                 $date = date('Y-m-d', strtotime(str_replace('/', '-', $search)));
@@ -500,6 +523,10 @@ class SaleController extends Controller
                     ->orWhere('billers.name', 'LIKE', "%{$search}%")
                     ->orWhere('product_sales.imei_number', 'LIKE', "%{$search}%")
                     ->orWhere('products.name', 'LIKE', "%{$search}%");
+
+                if ($labReceiptEnabled && $hasLabCol) {
+                    $query->orWhere('sales.lab_no', 'LIKE', "%{$search}%");
+                }
 
                 // Custom fields
                 foreach ($field_names as $field_name) {
@@ -560,7 +587,28 @@ class SaleController extends Controller
                     || !empty($sale->attributes_json['is_non_gst'])
                     || (!empty($sale->tax_snapshot_json['is_non_gst']))
                     || (($sale->attributes_json['bill_type'] ?? '') === 'non_gst');
-                $nestedData['reference_no'] = e($sale->reference_no) . ($isNonGst ? ' <span class="badge badge-info" style="background:#0284c7;color:#fff;font-size:10px;">Non-GST</span>' : '');
+                $nestedData['reference_no'] = e($sale->reference_no) . ($isNonGst ? ' <span class="badge badge-info">Non-GST</span>' : '');
+                $nestedData['customer_id'] = $sale->customer_id;
+                $nestedData['customer_name'] = $sale->customer->name ?? '';
+                if ($labReceiptEnabled) {
+                    $rawLabNo = trim((string) ($sale->lab_no ?? ''));
+                    $escapedLabNo = e($rawLabNo);
+                    $escapedRef = e((string) $sale->reference_no);
+                    if ($rawLabNo !== '') {
+                        $nestedData['lab_no'] = '<div class="lab-no-cell-actions">'
+                            . '<span class="badge badge-dark lab-no-badge">' . $escapedLabNo . '</span>'
+                            . '<button type="button" class="btn btn-link btn-sm p-0 text-primary edit-lab-no-btn" title="Edit ' . e($labLabel) . ' No." data-id="' . $sale->id . '" data-order-no="' . $escapedRef . '" data-lab-no="' . $escapedLabNo . '"><i class="dripicons-document-edit"></i></button>'
+                            . '<a target="_blank" href="' . route('sale.lab_receipt', $sale->id) . '" class="btn btn-link btn-sm p-0 text-secondary" title="Print ' . e($labLabel) . ' Receipt"><i class="dripicons-print"></i></a>'
+                            . '</div>';
+                    } else {
+                        $nestedData['lab_no'] = '<div class="lab-no-cell-actions">'
+                            . '<span class="text-muted lab-no-badge">—</span>'
+                            . '<button type="button" class="btn btn-link btn-sm p-0 text-secondary edit-lab-no-btn" title="Assign ' . e($labLabel) . ' No." data-id="' . $sale->id . '" data-order-no="' . $escapedRef . '" data-lab-no=""><i class="dripicons-plus"></i></button>'
+                            . '</div>';
+                    }
+                } else {
+                    $nestedData['lab_no'] = '';
+                }
                 $nestedData['bale_no'] = e($sale->attributes_json['bale_no'] ?? $sale->bale_no ?? '');
                 $nestedData['transport_name'] = e($sale->attributes_json['transport_name'] ?? $sale->transport_name ?? '');
                 $nestedData['created_by'] = $user->name;
@@ -651,22 +699,34 @@ class SaleController extends Controller
                 // ... (The long string for $nestedData['options']) ...
 
                 $nestedData['options'] = '<div class="btn-group">
-                    <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">'.__("db.action").'
+                    <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" data-boundary="window" aria-haspopup="true" aria-expanded="false">'.__("db.action").'
                     <span class="caret"></span>
                     <span class="sr-only">Toggle Dropdown</span>
                     </button>
                     <ul class="dropdown-menu edit-options dropdown-menu-right dropdown-default" user="menu">
-                        <li><a href="'.route('sale.invoice', $sale->id).'" class="btn btn-link gen-invoice"><i class="fa fa-copy"></i> '.__('db.Generate Invoice').'</a></li>
+                        <li><a href="'.route('sale.invoice', $sale->id).'" target="_blank" class="btn btn-link gen-invoice"><i class="dripicons-print"></i> '.__('db.Generate Invoice').'</a></li>
                         <li>
-                            <button type="button" class="btn btn-link view btn-table-view" data-id="'.$sale->id.'"><i class="fa fa-eye"></i> '.__('db.View').'</button>
+                            <button type="button" class="btn btn-link view btn-table-view" data-id="'.$sale->id.'"><i class="dripicons-preview"></i> '.__('db.View').'</button>
                         </li>';
+                if($labReceiptEnabled)
+                    $nestedData['options'] .= '<li>
+                        <a href="'.route('sale.lab_receipt', $sale->id).'" target="_blank" class="btn btn-link"><i class="dripicons-article"></i> '.e($labLabel).' Receipt</a>
+                    </li>';
+                if($shippingLabelsEnabled) {
+                    $nestedData['options'] .= '<li>
+                        <a href="'.route('packingSlip.bySale', $sale->id).'" target="_blank" class="btn btn-link"><i class="dripicons-box"></i> Packing / Shipping Label</a>
+                    </li>';
+                    $nestedData['options'] .= '<li>
+                        <a href="'.route('sale.address_print', $sale->id).'" target="_blank" class="btn btn-link"><i class="dripicons-location"></i> Address Label</a>
+                    </li>';
+                }
                 if($isNonGst && !$sale->reversed_at)
                     $nestedData['options'] .= '<li>
-                        <button type="button" class="btn btn-link btn-convert-to-gst" data-id="'.$sale->id.'" data-kind="sale" data-ref="'.e($sale->reference_no).'"><i class="fa fa-refresh text-success"></i> Convert to GST Bill</button>
+                        <button type="button" class="btn btn-link btn-convert-to-gst" data-id="'.$sale->id.'" data-kind="sale" data-ref="'.e($sale->reference_no).'"><i class="dripicons-clockwise text-success"></i> Convert to GST Bill</button>
                     </li>';
                 if(in_array("sales-add", $request['all_permission']))
                     $nestedData['options'] .= '<li>
-                        <button type="button" class="btn btn-link duplicate btn-table-duplicate" data-id="'.$sale->id.'"><i class="fa fa-copy"></i> '.__('db.Duplicate').'</button>
+                        <button type="button" class="btn btn-link duplicate btn-table-duplicate" data-id="'.$sale->id.'"><i class="dripicons-copy"></i> '.__('db.Duplicate').'</button>
                         </li>';
                 if(in_array("sales-edit", $request['all_permission'])){
                     if($sale->sale_status != 3)
@@ -680,19 +740,19 @@ class SaleController extends Controller
                 }
                 if ($lims_installment_plan_data) {
                     $nestedData['options'] .= '<li>
-                        <a href="'.route('installmentplan.show', $lims_installment_plan_data->id).'" class="btn btn-link"><i class="fa fa-info-circle"></i> '.__('db.Installment Plan').'</a>
+                        <a href="'.route('installmentplan.show', $lims_installment_plan_data->id).'" class="btn btn-link"><i class="dripicons-information"></i> '.__('db.Installment Plan').'</a>
                     </li>';
                 }
                 if(config('is_packing_slip') && in_array("packing_slip_challan", $request['all_permission']) && ($sale->sale_status == 2 || $sale->sale_status == 5) ) {
                     $nestedData['options'] .=
                     '<li>
-                        <button type="button" class="create-packing-slip-btn btn btn-link" data-id = "'.$sale->id.'" data-toggle="modal" data-target="#packing-slip-modal"><i class="dripicons-box"></i> '.__('db.Create Packing Slip').'</button>
+                        <button type="button" class="create-packing-slip-btn btn btn-link" data-id="'.$sale->id.'" data-toggle="modal" data-target="#packing-slip-modal"><i class="dripicons-box"></i> '.__('db.Create Packing Slip').'</button>
                     </li>';
                 }
                 if(in_array("sale-payment-index", $request['all_permission']))
                     $nestedData['options'] .=
                             '<li>
-                                <button type="button" class="get-payment btn btn-link" data-id = "'.$sale->id.'"><i class="fa fa-money"></i> '.__('db.View Payment').'</button>
+                                <button type="button" class="get-payment btn btn-link" data-id="'.$sale->id.'"><i class="dripicons-card"></i> '.__('db.View Payment').'</button>
                             </li>';
                 if(in_array("sale-payment-add", $request['all_permission']) && ($sale->payment_status != 4) && ($sale->sale_status != 3)) {
                     $currency_code_name = $sale->currency->code ?? 'USD';
@@ -713,37 +773,47 @@ class SaleController extends Controller
                                     data-exchange_rate="'.$sale->exchange_rate.'"
                                     data-toggle="modal"
                                     data-target="#add-payment">
-                                    <i class="fa fa-plus"></i> '.__('db.Add Payment').'
+                                    <i class="dripicons-plus"></i> '.__('db.Add Payment').'
                                 </button>
                             </li>';
                     }
                 }
-                if($sale->sale_status !== 4)
-                    $nestedData['options'] .=
-                        '<li>
-                            <a href="return-sale/create?reference_no='.$nestedData['reference_no'].'" class="add-payment btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
-                        </li>';
+                if($sale->sale_status !== 4) {
+                    if (config('commercial.enabled') && config('compliance.enabled')) {
+                        if ($sale->posted_at && !$sale->reversed_at) {
+                            $nestedData['options'] .=
+                                '<li>
+                                    <a href="'.e(route('sales.index', ['returns' => 1, 'bill' => $sale->id])).'" class="btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
+                                </li>';
+                        }
+                    } else {
+                        $nestedData['options'] .=
+                            '<li>
+                                <a href="'.url('return-sale/create').'?reference_no='.urlencode((string) $sale->reference_no).'" class="add-payment btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
+                            </li>';
+                    }
+                }
 
                 $nestedData['options'] .=
                 '<li>
-                    <button type="button" class="send-sms btn btn-link" data-id = "'.$sale->id.'" data-customer_id="'.$sale->customer_id.'" data-reference_no="'.$nestedData['reference_no'].'" data-sale_status="'.$sale->sale_status.'" data-payment_status="'.$sale->payment_status.'"  data-toggle="modal" data-target="#send-sms"><i class="fa fa-envelope"></i> '.__('db.Send SMS').'</button>
+                    <button type="button" class="send-sms btn btn-link" data-id="'.$sale->id.'" data-customer_id="'.$sale->customer_id.'" data-reference_no="'.e((string) $sale->reference_no).'" data-sale_status="'.$sale->sale_status.'" data-payment_status="'.$sale->payment_status.'" data-toggle="modal" data-target="#send-sms"><i class="dripicons-message"></i> '.__('db.Send SMS').'</button>
                 </li>';
 
                 $nestedData['options'] .=
                 '<li>
-                    <form action="'.route('sale.wappnotification').'" method="POST" style="display:inline;">
+                    <form action="'.route('sale.wappnotification').'" method="POST">
                       '.csrf_field().'
                         <input type="hidden" name="customer_id" value="'.$sale->customer_id.'">
                         <input type="hidden" name="sale_id" value="'.$sale->id.'">
                         <button type="submit" class="btn btn-link">
-                            <i class="fa fa-whatsapp"></i> '.__('db.Invoice to Whatsapp').'
+                            <i class="dripicons-forward"></i> '.__('db.Invoice to Whatsapp').'
                         </button>
                     </form>
                 </li>';
 
                 $nestedData['options'] .=
                     '<li>
-                        <button type="button" class="add-delivery btn btn-link" data-id = "'.$sale->id.'"><i class="fa fa-truck"></i> '.__('db.Add Delivery').'</button>
+                        <button type="button" class="add-delivery btn btn-link" data-id="'.$sale->id.'"><i class="dripicons-direction"></i> '.__('db.Add Delivery').'</button>
                     </li>';
                 if(in_array("sales-delete", $request['all_permission'])) {
                     if ($sale->reversed_at) {
@@ -3814,6 +3884,142 @@ class SaleController extends Controller
     public function packingSlip($id)
     {
         return app(PackingSlipController::class)->bySale(request(), (int) $id);
+    }
+
+    public function bulkLabReceipts(Request $request)
+    {
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+
+        $settingsSvc = app(\App\Services\Warranty\WarrantySettingsService::class);
+        abort_unless($settingsSvc->isBulkPrintEnabled($context), 403, 'Bulk Printing add-on is not enabled for this company.');
+        abort_unless($settingsSvc->isLabNoEnabled($context), 403, 'Lab Receipt Numbering add-on is not enabled for this company.');
+
+        $rawIds = $request->input('sale_ids', $request->input('bill_ids', ''));
+        $idList = is_array($rawIds) ? $rawIds : explode(',', (string) $rawIds);
+        $ids = collect($idList)->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0)->unique()->take(200)->values()->all();
+
+        if (empty($ids)) {
+            return redirect()->back()->with('not_permitted', 'Select one or more sales bills to print lab receipts.');
+        }
+
+        $orderMap = array_flip($ids);
+        $sales = Sale::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->whereNull('deleted_at')
+            ->whereIn('id', $ids)
+            ->with(['customer', 'warehouse', 'biller'])
+            ->get()
+            ->sortBy(fn ($s) => $orderMap[$s->id] ?? PHP_INT_MAX)
+            ->values();
+
+        if ($sales->isEmpty()) {
+            return redirect()->back()->with('not_permitted', 'No matching company sales found for bulk lab receipts.');
+        }
+
+        $labService = app(\App\Services\Fulfillment\LabNumberService::class);
+        $warrantySvc = app(\App\Services\Warranty\WarrantyService::class);
+        $eligibilitySvc = app(\App\Services\Warranty\WarrantyEligibilityService::class);
+        $company = \App\Models\Company::find($context->companyId);
+        $general_setting = cache()->get('general_setting')
+            ?? (\Illuminate\Support\Facades\Schema::hasTable('general_settings') ? GeneralSetting::latest()->first() : null);
+        $labSettings = $labService->getSettings($context);
+
+        $receiptEntries = [];
+        foreach ($sales as $sale) {
+            $labService->ensureForPrint($sale, $context);
+            $items = Product_Sale::with('product.category', 'product.productType')
+                ->where('sale_id', $sale->id)
+                ->get();
+            $warrantiesByLine = \Illuminate\Support\Facades\Schema::hasTable('warranties')
+                ? \App\Models\Warranty::withoutGlobalScopes()
+                    ->where('company_id', $context->companyId)
+                    ->where('sale_id', $sale->id)
+                    ->get()
+                    ->keyBy('product_sale_id')
+                : collect();
+
+            $receiptEntries[] = [
+                'sale' => $sale,
+                'items' => $items,
+                'customer' => $sale->customer,
+                'warrantiesByLine' => $warrantiesByLine,
+            ];
+        }
+
+        $autoPrint = $request->boolean('autoprint');
+
+        return view('backend.sale.bulk_lab_receipts', compact(
+            'receiptEntries',
+            'company',
+            'general_setting',
+            'labSettings',
+            'warrantySvc',
+            'eligibilitySvc',
+            'context',
+            'autoPrint'
+        ));
+    }
+
+    public function bulkInvoices(Request $request)
+    {
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+
+        $settingsSvc = app(\App\Services\Warranty\WarrantySettingsService::class);
+        abort_unless($settingsSvc->isBulkPrintEnabled($context), 403, 'Bulk Printing add-on is not enabled for this company.');
+
+        $rawIds = $request->input('sale_ids', $request->input('bill_ids', ''));
+        $idList = is_array($rawIds) ? $rawIds : explode(',', (string) $rawIds);
+        $ids = collect($idList)->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0)->unique()->take(200)->values()->all();
+
+        if (empty($ids)) {
+            return redirect()->back()->with('not_permitted', 'Select one or more sales bills to print invoices.');
+        }
+
+        $orderMap = array_flip($ids);
+        $sales = Sale::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->whereNull('deleted_at')
+            ->whereIn('id', $ids)
+            ->get()
+            ->sortBy(fn ($s) => $orderMap[$s->id] ?? PHP_INT_MAX)
+            ->values();
+
+        if ($sales->isEmpty()) {
+            return redirect()->back()->with('not_permitted', 'No matching company sales found for bulk invoice printing.');
+        }
+
+        $renderer = app(\App\Services\Documents\DocumentRenderingService::class);
+        $profile = $renderer->profile('sale', $context, $request->integer('profile_id') ?: null, 'a4');
+        $company = \App\Models\Company::find($context->companyId);
+        $renderedInvoices = [];
+
+        foreach ($sales as $sale) {
+            $document = ($sale->posted_at && !empty($sale->document_snapshot_json))
+                ? $renderer->dto('sale', (int) $sale->id, $context)
+                : ($renderer->capture($sale, 'sale', $context) + ['reversed_at' => $sale->reversed_at?->toDateString()]);
+            $html = $renderer->html($document, $profile);
+            if (preg_match('#<body\b[^>]*>(.*?)</body>#is', $html, $m)) {
+                $bodyHtml = $m[1];
+            } else {
+                $bodyHtml = $html;
+            }
+            $renderedInvoices[] = [
+                'id' => $sale->id,
+                'reference_no' => $sale->reference_no,
+                'body_html' => $bodyHtml,
+            ];
+        }
+
+        $autoPrint = $request->boolean('autoprint');
+
+        return view('backend.sale.bulk_invoices_print', compact(
+            'renderedInvoices',
+            'company',
+            'context',
+            'autoPrint'
+        ));
     }
 
     public function genInvoice($id)

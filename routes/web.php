@@ -540,6 +540,8 @@ Route::group(['middleware' => ['common', 'auth', 'active', 'legacy.company']], f
         Route::get('sales/paypalPaymentSuccess/{id}', 'paypalPaymentSuccess');
         Route::get('sales/gen_invoice/{id}', 'genInvoice')->name('sale.invoice');
         Route::get('sales/lab_receipt/{id}', 'genLabReceipt')->name('sale.lab_receipt');
+        Route::get('sales/bulk-lab-receipts', 'bulkLabReceipts')->name('sale.bulk_lab_receipts');
+        Route::get('sales/bulk-invoices', 'bulkInvoices')->name('sale.bulk_invoices');
         Route::get('sales/next-lab-no', 'nextLabNo')->name('sale.lab_no.next');
         Route::post('sales/update-lab-no/{id}', 'updateLabNo')->name('sale.lab_no.update');
         Route::get('sales/address-print/{id}', 'addressPrint')->name('sale.address_print');

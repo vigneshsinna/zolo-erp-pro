@@ -39,6 +39,13 @@
                     </select>
                     <small class="form-text text-muted">Controls default layout when opening Packing Slips, Combined Labels, or Bulk Courier Prints. Users can switch paper modes live inside preview.</small>
                 </div>
+
+                <div class="border-top pt-3 mt-1 warranty-check-stack">
+                    <label class="warranty-check-item font-weight-bold">
+                        <input type="checkbox" name="bulk_print_enabled" value="1" @checked((bool) ($config->bulk_print_enabled ?? false))>
+                        <span>Enable Bulk Printing Add-on (select multiple bills/orders in Sales Register &amp; side panel to print Invoices, Lab Receipts, Shipping Labels, or Multi-Order Slips)</span>
+                    </label>
+                </div>
             </div>
 
             <!-- City / PIN Logistics Hub Routing -->

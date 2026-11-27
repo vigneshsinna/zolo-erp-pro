@@ -40,6 +40,7 @@ class CompanyWarrantySetting extends Model
         'lab_no_font_size',
         'lab_no_color',
         'shipping_labels_enabled',
+        'bulk_print_enabled',
         'default_shipping_format',
         'shipping_logistics_hubs_json',
     ];
@@ -63,6 +64,7 @@ class CompanyWarrantySetting extends Model
         'lab_no_auto_on_print' => 'boolean',
         'lab_no_font_size' => 'integer',
         'shipping_labels_enabled' => 'boolean',
+        'bulk_print_enabled' => 'boolean',
         'shipping_logistics_hubs_json' => 'array',
     ];
 

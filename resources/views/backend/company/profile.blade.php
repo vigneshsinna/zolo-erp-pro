@@ -122,6 +122,10 @@
                     <input type="checkbox" name="shipping_labels_enabled" value="1" @checked((bool) ($warrantySettings->shipping_labels_enabled ?? true))>
                     Enable Multi-Format Shipping Labels &amp; Address Stickers
                 </label>
+                <label class="cpf-check font-weight-bold mb-1">
+                    <input type="checkbox" name="bulk_print_enabled" value="1" @checked((bool) ($warrantySettings->bulk_print_enabled ?? false))>
+                    Enable Bulk Printing Add-on (Bulk Invoices, Lab Receipts &amp; Courier Labels)
+                </label>
                 <p class="cpf-muted mb-0">
                     Common across all company profiles when enabled:
                     <a href="{{ route('warranty.settings') }}">Warranty Settings</a> &bull;

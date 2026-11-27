@@ -974,21 +974,21 @@ class PurchaseController extends Controller
                     $nestedData[$field_name] = $purchase->$field_name;
                 }
                 $nestedData['options'] = '<div class="btn-group">
-                            <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">'.__("db.action").'
+                            <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" data-boundary="window" aria-haspopup="true" aria-expanded="false">'.__("db.action").'
                               <span class="caret"></span>
                               <span class="sr-only">Toggle Dropdown</span>
                             </button>
                             <ul class="dropdown-menu edit-options dropdown-menu-right dropdown-default" user="menu">
                                 <li>
-                                    <button type="button" class="btn btn-link view btn-table-view" data-id="'.$purchase->id.'"><i class="fa fa-eye"></i> '.__('db.View').'</button>
+                                    <button type="button" class="btn btn-link view btn-table-view" data-id="'.$purchase->id.'"><i class="dripicons-preview"></i> '.__('db.View').'</button>
                                 </li>';
                 if($isNonGst && !$purchase->reversed_at)
                     $nestedData['options'] .= '<li>
-                        <button type="button" class="btn btn-link btn-convert-to-gst" data-id="'.$purchase->id.'" data-kind="purchase" data-ref="'.e($purchase->reference_no).'"><i class="fa fa-refresh text-success"></i> Convert to GST Bill</button>
+                        <button type="button" class="btn btn-link btn-convert-to-gst" data-id="'.$purchase->id.'" data-kind="purchase" data-ref="'.e($purchase->reference_no).'"><i class="dripicons-clockwise text-success"></i> Convert to GST Bill</button>
                     </li>';
                 if(in_array("purchases-add", $request['all_permission']))
                     $nestedData['options'] .= '<li>
-                        <button type="button" class="btn btn-link duplicate btn-table-duplicate" data-id="'.$purchase->id.'"><i class="fa fa-copy"></i> '.__('db.Duplicate').'</button>
+                        <button type="button" class="btn btn-link duplicate btn-table-duplicate" data-id="'.$purchase->id.'"><i class="dripicons-copy"></i> '.__('db.Duplicate').'</button>
                         </li>';
                 if(in_array("purchases-edit", $request['all_permission']))
                     $nestedData['options'] .= '<li>
@@ -997,7 +997,7 @@ class PurchaseController extends Controller
                 if(in_array("purchase-payment-index", $request['all_permission']))
                     $nestedData['options'] .=
                         '<li>
-                            <button type="button" class="get-payment btn btn-link" data-id = "'.$purchase->id.'"><i class="fa fa-money"></i> '.__('db.View Payment').'</button>
+                            <button type="button" class="get-payment btn btn-link" data-id = "'.$purchase->id.'"><i class="dripicons-card"></i> '.__('db.View Payment').'</button>
                         </li>';
 
                 if(in_array("purchase-payment-add", $request['all_permission'])) {
@@ -1019,7 +1019,7 @@ class PurchaseController extends Controller
                                 data-exchange_rate="'.$purchase->exchange_rate.'"
                                 data-toggle="modal"
                                 data-target="#add-payment">
-                                <i class="fa fa-plus"></i> '.__('db.Add Payment').'
+                                <i class="dripicons-plus"></i> '.__('db.Add Payment').'
                             </button>
                         </li>';
                     }
@@ -2572,12 +2572,12 @@ class PurchaseController extends Controller
                 if($sale->sale_status !== 4)
                     $nestedData['options'] .=
                     '<li>
-                        <a href="return-sale/create?reference_no='.$nestedData['reference_no'].'" class="add-payment btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
+                        <a href="return-sale/create?reference_no='.urlencode((string) $sale->reference_no).'" class="add-payment btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
                     </li>';
 
                 $nestedData['options'] .=
                 '<li>
-                    <button type="button" class="send-sms btn btn-link" data-id = "'.$sale->id.'" data-customer_id="'.$sale->customer_id.'" data-reference_no="'.$nestedData['reference_no'].'" data-sale_status="'.$sale->sale_status.'" data-payment_status="'.$sale->payment_status.'"  data-toggle="modal" data-target="#send-sms"><i class="fa fa-envelope"></i> '.__('db.Send SMS').'</button>
+                    <button type="button" class="send-sms btn btn-link" data-id="'.$sale->id.'" data-customer_id="'.$sale->customer_id.'" data-reference_no="'.e((string) $sale->reference_no).'" data-sale_status="'.$sale->sale_status.'" data-payment_status="'.$sale->payment_status.'" data-toggle="modal" data-target="#send-sms"><i class="dripicons-message"></i> '.__('db.Send SMS').'</button>
                 </li>';
 
                 $nestedData['options'] .=

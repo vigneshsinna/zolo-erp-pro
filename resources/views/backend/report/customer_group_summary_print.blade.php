@@ -1,44 +1,29 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <title>Customer Group Summary - {{ $groupName }}</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #0f172a; padding: 20px; }
-        .no-print { margin-bottom: 12px; display: flex; justify-content: space-between; }
-        .btn { padding: 7px 14px; border-radius: 5px; border: none; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 12px; }
-        .btn-back { background: #475569; color: #fff; }
-        .btn-print { background: #0f766e; color: #fff; }
-        h1 { font-size: 18px; margin-bottom: 4px; }
-        .sub { color: #475569; font-size: 11.5px; margin-bottom: 12px; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
-        th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; text-align: left; }
-        .text-right { text-align: right; }
-        tfoot th { background: #e2e8f0; font-weight: 800; }
-        @media print { .no-print { display: none; } body { padding: 0; } @page { size: A4 portrait; margin: 12mm; } }
-    </style>
-</head>
-<body>
-    <div class="no-print">
-        <a href="{{ route('report.customer_group') }}" class="btn btn-back">&larr; Back</a>
-        <button type="button" onclick="window.print()" class="btn btn-print">Print Summary</button>
-    </div>
+@extends('backend.reports.layouts.global-print')
 
-    <h1>{{ $company?->trade_name ?: ($company?->legal_name ?? 'Customer Group Summary') }}</h1>
-    <div class="sub">Group: <strong>{{ $groupName }}</strong> &bull; Period: {{ $startingDate }} to {{ $endingDate }}</div>
+@section('title', 'Customer Group Summary - ' . $groupName)
+@section('report_title', 'Customer Group Summary')
+@section('report_meta')
+    <span><b>Group:</b> {{ $groupName }}</span>
+    <span><b>Period:</b> {{ $startingDate }} to {{ $endingDate }}</span>
+@endsection
 
-    <table>
+@section('actions')
+    <a href="{{ route('report.customer_group') }}" class="erp-report-btn erp-report-btn-secondary">&larr; Back</a>
+    <a href="{{ route('report.customerGroupExcel', request()->only(['customer_group_id', 'starting_date', 'ending_date'])) }}" class="erp-report-btn erp-report-btn-secondary">Export Excel</a>
+    <button type="button" onclick="window.print()" class="erp-report-btn erp-report-btn-primary">Print Summary</button>
+@endsection
+
+@section('content')
+    <table class="erp-print-table">
         <thead>
             <tr>
                 <th>Customer / Party</th>
                 <th>Phone</th>
-                <th class="text-right">Bills</th>
-                <th class="text-right">Sales Total</th>
-                <th class="text-right">Paid</th>
-                <th class="text-right">Returns</th>
-                <th class="text-right">Net Balance Due</th>
+                <th class="num">Bills</th>
+                <th class="num">Sales Total</th>
+                <th class="num">Paid</th>
+                <th class="num">Returns</th>
+                <th class="num">Net Balance Due</th>
             </tr>
         </thead>
         <tbody>
@@ -46,26 +31,29 @@
                 <tr>
                     <td><strong>{{ $row['name'] }}</strong></td>
                     <td>{{ $row['phone'] ?: '—' }}</td>
-                    <td class="text-right">{{ $row['bill_count'] }}</td>
-                    <td class="text-right">{{ number_format($row['sales_total'], 2) }}</td>
-                    <td class="text-right">{{ number_format($row['paid_total'], 2) }}</td>
-                    <td class="text-right">{{ number_format($row['returns_total'], 2) }}</td>
-                    <td class="text-right"><strong>{{ number_format($row['balance_due'], 2) }}</strong></td>
+                    <td class="num">{{ $row['bill_count'] }}</td>
+                    <td class="num">{{ number_format($row['sales_total'], 2) }}</td>
+                    <td class="num">{{ number_format($row['paid_total'], 2) }}</td>
+                    <td class="num">{{ number_format($row['returns_total'], 2) }}</td>
+                    <td class="num"><strong>{{ number_format($row['balance_due'], 2) }}</strong></td>
                 </tr>
             @empty
-                <tr><td colspan="7" class="text-center">No customer activity matched the selected period.</td></tr>
+                <tr><td colspan="7" class="erp-print-empty">No customer activity matched the selected period.</td></tr>
             @endforelse
         </tbody>
         <tfoot>
             <tr>
-                <th colspan="2">Grand Totals</th>
-                <th class="text-right">{{ $totals['bill_count'] }}</th>
-                <th class="text-right">{{ number_format($totals['sales_total'], 2) }}</th>
-                <th class="text-right">{{ number_format($totals['paid_total'], 2) }}</th>
-                <th class="text-right">{{ number_format($totals['returns_total'], 2) }}</th>
-                <th class="text-right">{{ number_format($totals['balance_due'], 2) }}</th>
+                <td colspan="2">Grand Totals</td>
+                <td class="num">{{ $totals['bill_count'] }}</td>
+                <td class="num">{{ number_format($totals['sales_total'], 2) }}</td>
+                <td class="num">{{ number_format($totals['paid_total'], 2) }}</td>
+                <td class="num">{{ number_format($totals['returns_total'], 2) }}</td>
+                <td class="num">{{ number_format($totals['balance_due'], 2) }}</td>
             </tr>
         </tfoot>
     </table>
-</body>
-</html>
+@endsection
+
+@section('end_note')
+    <div class="erp-print-end"><span>{{ count($rows) }} {{ count($rows) === 1 ? 'record' : 'records' }}</span><span>— End of report —</span></div>
+@endsection

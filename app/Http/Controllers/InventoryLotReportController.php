@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\{Product, Warehouse};
 use App\Services\Industry\{IndustryStockQueries, SimplifiedStockService};
 use App\Services\Platform\{CompanyContext, CompanyContextResolver};
+use App\Services\Reports\GlobalReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -22,7 +23,7 @@ class InventoryLotReportController extends Controller
             'warehouse_id' => 'nullable|integer|min:1',
             'lot' => 'nullable|string|max:100',
             'page' => 'nullable|integer|min:1',
-            'export' => 'nullable|in:csv',
+            'export' => 'nullable|in:csv,excel,xlsx,pdf',
             'group_by' => 'nullable|in:simplified,product,lot',
             'search' => 'nullable|string|max:100',
         ]);
@@ -67,6 +68,28 @@ class InventoryLotReportController extends Controller
                     }
                     fclose($file);
                 }, 'simplified-stock-report.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+            }
+            if (in_array($filters['export'] ?? null, ['excel', 'xlsx', 'pdf'], true)) {
+                $exporter = app(GlobalReportExportService::class);
+                $headers = ['Product', 'Code', 'Lot', 'Unit', 'Purchased Inward', 'Given to Job Work', 'Returned after Job Work', 'In Godown', 'In Quarantine', 'At Processors (WIP)', 'Final Total Stock'];
+                $body = array_map(fn ($row) => [
+                    $row->product,
+                    $row->product_code,
+                    $row->lot ?: '—',
+                    $row->base_unit,
+                    $row->purchased_qty,
+                    $row->given_to_job_work_qty,
+                    $row->returned_after_job_work_qty,
+                    $row->in_godown_qty,
+                    $row->in_quarantine_qty,
+                    $row->at_job_workers_qty,
+                    $row->final_stock_qty,
+                ], $allRows);
+                $metaFilters = array_filter(['From' => $filters['from'], 'To' => $filters['to'], 'View' => 'Simplified Flow']);
+
+                return ($filters['export'] ?? '') === 'pdf'
+                    ? $exporter->downloadPdf('Simplified Stock Report', $headers, $body, null, $metaFilters, $context)
+                    : $exporter->downloadExcel('Simplified Stock Report', $headers, $body, null, $metaFilters, $context);
             }
 
             $page = (int) ($filters['page'] ?? 1);
@@ -137,6 +160,30 @@ class InventoryLotReportController extends Controller
                 }
                 fclose($file);
             }, 'stock-by-lot.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+        if (in_array($filters['export'] ?? null, ['excel', 'xlsx', 'pdf'], true)) {
+            $exporter = app(GlobalReportExportService::class);
+            $headers = ['Product', 'Code', 'Lot', 'Warehouse', 'Unit', 'Opening', 'Inward', 'Outward', 'Closing', 'Warehouse Now'];
+            $body = [];
+            foreach ($query->cursor() as $row) {
+                $body[] = [
+                    $row->product,
+                    $row->product_code,
+                    $row->lot ?: 'Unbatched',
+                    $row->warehouse,
+                    $row->base_unit,
+                    $row->opening_qty,
+                    $row->inward_qty,
+                    $row->outward_qty,
+                    $row->closing_qty,
+                    $row->current_qty,
+                ];
+            }
+            $metaFilters = array_filter(['From' => $filters['from'], 'To' => $filters['to'], 'View' => ucfirst((string) $filters['group_by'])]);
+
+            return ($filters['export'] ?? '') === 'pdf'
+                ? $exporter->downloadPdf('Stock by Lot & Balance Report', $headers, $body, null, $metaFilters, $context)
+                : $exporter->downloadExcel('Stock by Lot & Balance Report', $headers, $body, null, $metaFilters, $context);
         }
 
         $rows = $query->paginate(50)->withQueryString();

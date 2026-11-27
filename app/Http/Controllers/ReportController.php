@@ -4402,6 +4402,9 @@ class ReportController extends Controller
     public function customerGroupSummaryPrint(Request $request)
     {
         [$rows, $totals, $groupName, $startingDate, $endingDate, $company] = $this->buildCustomerGroupSummaryData($request);
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $letterhead = app(\App\Services\Reports\GlobalReportExportService::class)->letterhead($context, $company);
 
         return view('backend.report.customer_group_summary_print', compact(
             'rows',
@@ -4409,52 +4412,52 @@ class ReportController extends Controller
             'groupName',
             'startingDate',
             'endingDate',
-            'company'
+            'company',
+            'letterhead'
         ));
     }
 
     public function customerGroupExcel(Request $request)
     {
-        [$rows, $totals, $groupName, $startingDate, $endingDate] = $this->buildCustomerGroupSummaryData($request);
+        [$rows, $totals, $groupName, $startingDate, $endingDate, $company] = $this->buildCustomerGroupSummaryData($request);
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $exporter = app(\App\Services\Reports\GlobalReportExportService::class);
 
-        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Customer Group Summary');
-        $sheet->fromArray([
-            ['Group', $groupName, 'Period', $startingDate . ' to ' . $endingDate],
-            [],
-            ['Customer', 'Phone', 'Bills', 'Sales Total', 'Paid', 'Returns', 'Net Balance Due'],
-        ], null, 'A1');
-
-        $rIndex = 4;
-        foreach ($rows as $row) {
-            $sheet->fromArray([
-                $row['name'],
-                $row['phone'],
-                $row['bill_count'],
-                round($row['sales_total'], 2),
-                round($row['paid_total'], 2),
-                round($row['returns_total'], 2),
-                round($row['balance_due'], 2),
-            ], null, 'A' . $rIndex++);
-        }
-
-        $sheet->fromArray([
+        $headers = ['Customer / Party', 'Phone', 'Bills', 'Sales Total', 'Paid', 'Returns', 'Net Balance Due'];
+        $body = array_map(fn ($row) => [
+            $row['name'],
+            $row['phone'] ?: '—',
+            $row['bill_count'],
+            number_format((float) $row['sales_total'], 2, '.', ''),
+            number_format((float) $row['paid_total'], 2, '.', ''),
+            number_format((float) $row['returns_total'], 2, '.', ''),
+            number_format((float) $row['balance_due'], 2, '.', ''),
+        ], $rows);
+        $footer = [
             'TOTALS',
             '',
             $totals['bill_count'],
-            round($totals['sales_total'], 2),
-            round($totals['paid_total'], 2),
-            round($totals['returns_total'], 2),
-            round($totals['balance_due'], 2),
-        ], null, 'A' . $rIndex);
+            number_format((float) $totals['sales_total'], 2, '.', ''),
+            number_format((float) $totals['paid_total'], 2, '.', ''),
+            number_format((float) $totals['returns_total'], 2, '.', ''),
+            number_format((float) $totals['balance_due'], 2, '.', ''),
+        ];
+        $filters = ['Group' => $groupName, 'Period' => $startingDate . ' to ' . $endingDate];
 
-        return response()->streamDownload(function () use ($spreadsheet) {
-            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-            $writer->save('php://output');
-        }, 'customer-group-summary-' . date('Ymd') . '.xlsx', [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        ]);
+        if ($request->input('format') === 'pdf') {
+            return $exporter->downloadPdf('Customer Group Summary', $headers, $body, $footer, $filters, $context, $company);
+        }
+
+        return $exporter->downloadExcel(
+            'Customer Group Summary',
+            $headers,
+            $body,
+            $footer,
+            $filters,
+            $context,
+            $company
+        );
     }
 
     private function buildCustomerGroupSummaryData(Request $request): array

@@ -60,7 +60,7 @@
 <div id="comm-progress-bar"></div>
 
 <section class="commercial-workspace-view">
-@include('backend.partials.command-center-nav', ['kind' => 'sale', 'showFieldCustomizer' => request('returns') != 1 && request('orders') != 1 && request('view') !== 'orders'])
+@include('backend.partials.command-center-nav', ['kind' => 'sale', 'showFieldCustomizer' => request('orders') != 1 && request('view') !== 'orders'])
     <!-- 2-Column Command Center Grid: Main Entry Workspace + Side Bill List Panel -->
     @php
         // Returns tab (debit / credit note against a posted bill) lives in this workspace when shared commercial + compliance are on.
@@ -81,8 +81,9 @@
             ? app(\App\Services\Warranty\WarrantySettingsService::class)->forCompany($reqContext)
             : null;
         $warrantyEnabled = (bool) ($warrantySettings->warranty_enabled ?? false);
-        $labReceiptEnabled = (bool) ($warrantySettings->lab_no_enabled ?? false) || !empty($isOpticalProfile);
+        $labReceiptEnabled = (bool) ($warrantySettings->lab_no_enabled ?? false);
         $shippingLabelsEnabled = (bool) ($warrantySettings->shipping_labels_enabled ?? true);
+        $bulkPrintEnabled = (bool) ($warrantySettings->bulk_print_enabled ?? false);
         $labNoLabel = trim((string) ($warrantySettings->lab_no_label ?? '')) ?: 'Job / Lab No.';
         $warrantyCustomSpecs = is_array($warrantySettings->custom_spec_schema_json ?? null) ? $warrantySettings->custom_spec_schema_json : [];
     @endphp
@@ -108,27 +109,15 @@
                 <input type="hidden" name="paid_amount" id="hidden-paid-amount" value="0">
                 @if(config('commercial.enabled'))<input type="hidden" name="idempotency_key" value="{{ (string) Illuminate\Support\Str::uuid() }}">@endif
 
-                <!-- Expandable Top-Menu Card: Bill Header Field Visibility Customizer -->
-                <div class="desk-filter-card bill-fields-toggle-card d-print-none" id="bill-fields-toggle-card" hidden data-company-id="{{ $reqContext->companyId ?? 0 }}">
-                    <div class="bill-fields-card-head">
-                        <div class="bill-fields-card-title-group">
-                            <span class="z-icon-tile z-tone-primary bill-fields-icon-tile"><i class="dripicons-toggles" aria-hidden="true"></i></span>
-                            <div>
-                                <div class="bill-fields-card-title">Customize Bill Header Fields</div>
-                                <div class="bill-fields-card-sub">Only selected fields remain visible in the bill view. Unselected fields stay hidden across sessions.</div>
-                            </div>
-                        </div>
-                        <div class="bill-fields-card-actions">
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-bill-fields-all">Select All</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-bill-fields-reset">Reset Default</button>
-                            <button type="button" class="btn btn-sm btn-primary" id="btn-bill-fields-close">Done</button>
-                        </div>
-                    </div>
-                    <div class="bill-fields-groups" id="bill-fields-checkbox-grid"></div>
-                </div>
+                @include('backend.partials.bill-fields-toggle-card', [
+                    'scope' => 'sale',
+                    'id' => 'bill-fields-toggle-card',
+                    'title' => 'Customize Bill Header Fields',
+                    'companyId' => $reqContext->companyId ?? 0,
+                ])
 
                 <!-- 2. Primary Document Fields (Customizable Header Rows + Inline Warranty & End-User Capture) -->
-                <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1">
+                <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1" data-bill-fields-container="sale">
                     <!-- Compact Row 1: Bill No, Customer PO, Dates, Party & Inline Info -->
                     <div class="fields-compact-row doc-row-a">
                         <div class="field-compact-item u-w-140px u-shrink-0" data-bill-field="reference_no" data-bill-field-label="Our Bill No" data-bill-group="Document & Party">
@@ -326,9 +315,18 @@
                 <!-- 3. ITEMS Section (Expanded to Fill All Available Viewport Space) -->
                 <div class="desk-card items-container mb-1 u-r-6px u-p-0 u-ov-hidden u-flex-1-1-auto u-d-flex u-dir-column u-minh-0">
                     <div class="items-section-header">
-                        <div class="items-counter-group u-d-flex u-items-center u-gap-6px">
-                            <span class="items-title u-fw-700 u-fs-11_5px u-c-text">ITEMS</span>
-                            <span class="items-meta-badge text-muted u-fs-10_5px" id="items-meta-count">0 line(s)</span>
+                        <div class="items-header-left">
+                            <div class="items-counter-group u-d-flex u-items-center u-gap-6px">
+                                <span class="items-title u-fw-700 u-fs-11_5px u-c-text">ITEMS</span>
+                                <span class="items-meta-badge text-muted u-fs-10_5px" id="items-meta-count">0 line(s)</span>
+                            </div>
+                            <div class="table-search-strip table-search-inline" id="table-search-row">
+                                <div class="table-search-input-wrap">
+                                    <i class="dripicons-search table-search-icon" aria-hidden="true"></i>
+                                    <input type="text" id="lims_productcodeSearch" class="form-control" placeholder="Scan barcode / item..." title="Scan barcode or enter item code / name (Alt+I)" autocomplete="off">
+                                    <span class="table-search-f2-badge">Alt+I</span>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="items-controls-group">
@@ -349,22 +347,6 @@
                         </div>
                     </div>
 
-                                        <!-- Sleek Item Search Strip (Positioned Above Items Table) -->
-                    <div class="table-search-strip" id="table-search-row">
-                        <div class="table-search-strip-inner">
-                            <span class="table-search-barcode-icon" title="Scan Barcode (Alt+I)">
-                                <i class="fa fa-barcode"></i>
-                            </span>
-                            <div class="table-search-input-wrap">
-                                <i class="fa fa-search table-search-icon"></i>
-                                <input type="text" id="lims_productcodeSearch" class="form-control" placeholder="Scan barcode or enter item code / name... (Alt+I)" autocomplete="off">
-                                <span class="table-search-f2-badge">Alt+I</span>
-                            </div>
-                            <div class="table-search-hint">
-                                <span class="d-none d-md-inline">&larr; Scan barcode or type above to add item to voucher. Press Enter to add.</span>
-                            </div>
-                        </div>
-                    </div>
                     <!-- Items Grid Table (Expands to bottom summary bar) -->
                     <div class="table-responsive u-flex-1-1-auto u-ovy-auto u-minh-200px u-h-100pct u-m-0">
                         <table class="desk-grid-table cozy table table-sm mb-0 u-w-100pct" id="order-table">
@@ -591,6 +573,32 @@
                 </div>
 
                 <!-- Recent Sales List -->
+                @if($bulkPrintEnabled)
+                <div class="side-bulk-toolbar d-none" id="side-bulk-toolbar">
+                    <span class="u-fs-11px u-fw-700 u-c-text"><span id="side-bulk-count">0</span> selected</span>
+                    <div class="side-bulk-actions">
+                        <button type="button" class="btn btn-outline-primary btn-bulk-action" data-bulk-target="invoices" data-source="side" title="Print selected invoices">
+                            <i class="dripicons-print"></i> Invoices
+                        </button>
+                        @if($labReceiptEnabled)
+                        <button type="button" class="btn btn-outline-secondary btn-bulk-action" data-bulk-target="lab" data-source="side" title="Print selected {{ $labNoLabel }} receipts">
+                            <i class="dripicons-article"></i> Lab
+                        </button>
+                        @endif
+                        @if($shippingLabelsEnabled)
+                        <button type="button" class="btn btn-outline-info btn-bulk-action" data-bulk-target="labels" data-source="side" title="Bulk print courier shipping labels">
+                            <i class="dripicons-box"></i> Labels
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-bulk-action" data-bulk-target="combined" data-source="side" title="Combine selected orders of same customer">
+                            <i class="dripicons-stack"></i> Combo
+                        </button>
+                        @endif
+                        <button type="button" class="btn btn-link btn-sm p-0 text-muted ml-1" id="side-bulk-clear" title="Clear selection">
+                            <i class="dripicons-cross"></i>
+                        </button>
+                    </div>
+                </div>
+                @endif
                 <div class="side-list-container" id="side-bill-list">
                     @php
                         // The server checks again on the reversal form; this only hides a link the user cannot use.
@@ -617,10 +625,21 @@
                             $registerBale = $bill->attributes_json['bale_no'] ?? $bill->bale_no ?? '';
                             $registerTransport = $bill->attributes_json['transport_name'] ?? $bill->transport_name ?? '';
                         @endphp
-                        <div class="side-bill-card" data-reversed="{{ $bill->reversed_at ? 1 : 0 }}" data-bill-id="{{ $bill->id }}" data-ref="{{ strtolower($bill->reference_no ?? '') }}" data-party="{{ strtolower($customerName) }}" data-status="{{ strtolower($statusLabel) }}" data-status-id="{{ $bill->sale_status }}" data-payment-status-id="{{ $bill->payment_status }}" data-warehouse-id="{{ $bill->warehouse_id }}" data-date="{{ substr($bill->created_at ?? '', 0, 10) }}">
+                        <div class="side-bill-card" data-reversed="{{ $bill->reversed_at ? 1 : 0 }}" data-bill-id="{{ $bill->id }}" data-ref="{{ strtolower($bill->reference_no ?? '') }}" data-party="{{ strtolower($customerName) }}" data-customer-id="{{ $bill->customer_id }}" data-status="{{ strtolower($statusLabel) }}" data-status-id="{{ $bill->sale_status }}" data-payment-status-id="{{ $bill->payment_status }}" data-warehouse-id="{{ $bill->warehouse_id }}" data-date="{{ substr($bill->created_at ?? '', 0, 10) }}">
                             <span hidden class="side-card-transport" data-bale-no="{{ $registerBale }}" data-transporter="{{ $registerTransport }}"></span>
                             <div class="side-card-top">
-                                <strong class="side-card-ref">{{ $bill->reference_no ?? ('#'.$bill->id) }}</strong>
+                                <div class="side-card-top-left">
+                                    @if($bulkPrintEnabled)
+                                    <input type="checkbox" class="side-bill-select-chk" value="{{ $bill->id }}" data-customer-name="{{ $customerName }}" aria-label="Select {{ $bill->reference_no ?? ('#'.$bill->id) }} for bulk print">
+                                    @endif
+                                    <strong class="side-card-ref">{{ $bill->reference_no ?? ('#'.$bill->id) }}</strong>
+                                    @if($labReceiptEnabled)
+                                    <button type="button" class="side-lab-no-pill edit-lab-no-btn" data-id="{{ $bill->id }}" data-order-no="{{ $bill->reference_no ?? ('#'.$bill->id) }}" data-lab-no="{{ $bill->lab_no ?? '' }}" title="Assign / Edit {{ $labNoLabel }}">
+                                        <i class="dripicons-article"></i>
+                                        <span class="side-lab-no-val">{{ !empty($bill->lab_no) ? $bill->lab_no : 'Lab #' }}</span>
+                                    </button>
+                                    @endif
+                                </div>
                                 <span class="side-card-amount">₹ {{ number_format($bill->grand_total ?? 0, 2) }}</span>
                             </div>
                             <div class="side-card-party">
@@ -650,9 +669,11 @@
                                     <i class="dripicons-article"></i> Lab
                                 </a>
                                 @endif
-                                <a href="{{ route('sale.packing_slip', $bill->id) }}" target="_blank" class="side-action-btn print" title="Print Dispatch Packing Slip">
+                                @if($shippingLabelsEnabled)
+                                <a href="{{ route('sale.packing_slip', $bill->id) }}" target="_blank" class="side-action-btn print" title="Print Dispatch Packing / Shipping Label">
                                     <i class="dripicons-box"></i> Pack
                                 </a>
+                                @endif
                                 @if($returnsTab && $bill->posted_at && !$bill->reversed_at)
                                 <a href="javascript:void(0)" class="side-action-btn edit btn-side-return" data-id="{{ $bill->id }}" title="Return goods or adjust value: make a credit note against this bill">
                                     <i class="dripicons-return"></i> Return
@@ -828,6 +849,9 @@
                             <th class="not-exported">{{__('db.action')}}</th>
                             <th>{{__('db.date')}}</th>
                             <th>{{__('db.reference')}}</th>
+                            @if($labReceiptEnabled)
+                                <th>{{ $labNoLabel }}</th>
+                            @endif
                             <th>{{__('db.Created By')}}</th>
                             <th>{{__('db.customer')}}</th>
                             <th>{{__('db.Warehouse')}}</th>
@@ -856,6 +880,9 @@
                         <th>{{__('db.Total')}}</th>
                         <th></th>
                         <th></th>
+                        @if($labReceiptEnabled)
+                            <th></th>
+                        @endif
                         <th></th>
                         <th></th>
                         <th></th>
@@ -999,6 +1026,53 @@
         </div>
     </div>
 </div>
+
+@if($labReceiptEnabled)
+<!-- QUICK EDIT / AUTO-ASSIGN LAB NO. MODAL -->
+<div class="modal fade text-left" id="quick-edit-lab-no-modal" tabindex="-1" role="dialog" aria-labelledby="quickEditLabModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm" role="document">
+        <div class="modal-content">
+            <div class="modal-header py-2 px-3">
+                <h5 class="modal-title font-weight-bold u-fs-13px" id="quickEditLabModalLabel">
+                    <i class="dripicons-article text-primary mr-1"></i> Update {{ $labNoLabel }}
+                </h5>
+                <button type="button" class="close u-fs-18px" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <form id="quick-edit-lab-no-form">
+                <div class="modal-body py-3 px-3">
+                    <input type="hidden" id="quick-lab-sale-id">
+                    <div class="small text-muted mb-2">
+                        Bill / Order: <strong class="text-dark" id="quick-lab-order-no">—</strong>
+                    </div>
+                    <div class="form-group mb-2">
+                        <label for="quick-lab-no-input" class="small font-weight-bold mb-1">{{ $labNoLabel }}</label>
+                        <div class="input-group input-group-sm">
+                            <input type="text" id="quick-lab-no-input" class="form-control" maxlength="64" placeholder="Enter number or click Auto" autocomplete="off">
+                            <div class="input-group-append">
+                                <button type="button" id="quick-lab-auto-btn" class="btn btn-outline-info" title="Assign next sequential number">
+                                    <i class="dripicons-clockwise"></i> Auto
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="quick-lab-error" class="text-danger small font-weight-bold d-none"></div>
+                </div>
+                <div class="modal-footer py-2 px-3 d-flex justify-content-between">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-dismiss="modal">Close</button>
+                    <div class="d-flex u-gap-4px">
+                        <button type="submit" id="quick-lab-save-btn" class="btn btn-sm btn-primary">Save</button>
+                        <button type="button" id="quick-lab-save-print-btn" class="btn btn-sm btn-success" title="Save & Open Lab Receipt Sticker">
+                            <i class="dripicons-print"></i> Save &amp; Print
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
 
 <!-- Slide-Over Drawer: Charges, Transport & Remarks Modal -->
 <div class="modal fade right" id="charges-drawer" tabindex="-1" role="dialog" aria-labelledby="chargesDrawerLabel" aria-hidden="true">
@@ -4144,17 +4218,71 @@
 
         var all_permission = @json($all_permission ?? []);
         var show_products_details = {{ $general_setting->show_products_details_in_sales_table ?? 0 }};
+        var labReceiptEnabled = @json($labReceiptEnabled);
+        var shippingLabelsEnabled = @json($shippingLabelsEnabled);
+        var bulkPrintEnabled = @json($bulkPrintEnabled);
+        var labNoLabel = @json($labNoLabel);
         var decimal_places = {{ $general_setting->decimal ?? 2 }};
+        var saleSelectionOrder = [];
+
+        $(document).off('change.zoloBulkSel').on('change.zoloBulkSel', '#sale-table tbody input.dt-checkboxes, #sale-table tbody input[type="checkbox"]', function() {
+            var $chk = $(this);
+            var $row = $chk.closest('tr');
+            var sid = parseInt($chk.val() || $chk.attr('data-sale-id') || $row.attr('data-sale-id') || $row.attr('data-id'), 10);
+            if (sid > 0) {
+                if ($chk.is(':checked')) {
+                    if (saleSelectionOrder.indexOf(sid) === -1) saleSelectionOrder.push(sid);
+                } else {
+                    var idx = saleSelectionOrder.indexOf(sid);
+                    if (idx !== -1) saleSelectionOrder.splice(idx, 1);
+                }
+            }
+        });
+
+        function getSelectedRegisterSalesData() {
+            var checkedMap = {};
+            var customerMap = {};
+            $('#sale-table tbody input.dt-checkboxes:checked, #sale-table tbody input[type="checkbox"]:checked').each(function() {
+                var $chk = $(this);
+                var $row = $chk.closest('tr');
+                var sid = parseInt($chk.val() || $chk.attr('data-sale-id') || $row.attr('data-sale-id') || $row.attr('data-id'), 10);
+                if (sid > 0) {
+                    checkedMap[sid] = true;
+                    var cust = ($row.attr('data-customer-name') || '').trim();
+                    if (cust) customerMap[sid] = cust;
+                }
+            });
+            var ids = [];
+            var customers = [];
+            function pushId(sid) {
+                if (checkedMap[sid] && ids.indexOf(sid) === -1) {
+                    ids.push(sid);
+                    var cust = customerMap[sid];
+                    if (cust && customers.indexOf(cust) === -1) customers.push(cust);
+                }
+            }
+            $.each(saleSelectionOrder, function(_i, sid) { pushId(sid); });
+            $('#sale-table tbody input.dt-checkboxes:checked, #sale-table tbody input[type="checkbox"]:checked').each(function() {
+                var $chk = $(this);
+                var $row = $chk.closest('tr');
+                var sid = parseInt($chk.val() || $chk.attr('data-sale-id') || $row.attr('data-sale-id') || $row.attr('data-id'), 10);
+                if (sid > 0) pushId(sid);
+            });
+            return { ids: ids, customers: customers };
+        }
 
         var columns = [
             {"data": "key"},
             {"data": "options"},
             {"data": "date"},
-            {"data": "reference_no"},
-            {"data": "created_by"},
-            {"data": "customer"},
-            {"data": "warehouse_name"}
+            {"data": "reference_no"}
         ];
+        if (labReceiptEnabled) {
+            columns.push({"data": "lab_no", "orderable": true, "defaultContent": ""});
+        }
+        columns.push({"data": "created_by"});
+        columns.push({"data": "customer"});
+        columns.push({"data": "warehouse_name"});
         if (show_products_details == 1) {
             columns.push({"data": "products"});
             columns.push({"data": "qty"});
@@ -4229,6 +4357,53 @@
             }
         ];
 
+        if (bulkPrintEnabled) {
+            buttons.push({
+                text: '<i class="dripicons-print"></i> Bulk Invoices',
+                className: 'buttons-bulk-print',
+                action: function () {
+                    var data = getSelectedRegisterSalesData();
+                    if (!data.ids.length) { alert('Please select at least one bill using the checkboxes.'); return; }
+                    window.open(@json(route('sale.bulk_invoices')) + '?sale_ids=' + encodeURIComponent(data.ids.join(',')), '_blank');
+                }
+            });
+            if (labReceiptEnabled) {
+                buttons.push({
+                    text: '<i class="dripicons-article"></i> Bulk Lab Receipts',
+                    className: 'buttons-bulk-print',
+                    action: function () {
+                        var data = getSelectedRegisterSalesData();
+                        if (!data.ids.length) { alert('Please select at least one bill using the checkboxes.'); return; }
+                        window.open(@json(route('sale.bulk_lab_receipts')) + '?sale_ids=' + encodeURIComponent(data.ids.join(',')), '_blank');
+                    }
+                });
+            }
+            if (shippingLabelsEnabled) {
+                buttons.push({
+                    text: '<i class="dripicons-box"></i> Bulk Labels',
+                    className: 'buttons-bulk-print',
+                    action: function () {
+                        var data = getSelectedRegisterSalesData();
+                        if (!data.ids.length) { alert('Please select at least one bill using the checkboxes.'); return; }
+                        window.open(@json(route('packingSlip.bulk')) + '?sale_ids=' + encodeURIComponent(data.ids.join(',')), '_blank');
+                    }
+                });
+                buttons.push({
+                    text: '<i class="dripicons-stack"></i> Multi-Order Slip',
+                    className: 'buttons-bulk-print',
+                    action: function () {
+                        var data = getSelectedRegisterSalesData();
+                        if (!data.ids.length) { alert('Please select at least one bill using the checkboxes.'); return; }
+                        if (data.customers.length > 1) {
+                            alert('All selected orders must belong to the same customer for a combined multi-order slip!\n\nSelected:\n- ' + data.customers.join('\n- '));
+                            return;
+                        }
+                        window.open(@json(route('packingSlip.combined')) + '?sale_ids=' + encodeURIComponent(data.ids.join(',')), '_blank');
+                    }
+                });
+            }
+        }
+
         var saleTable = $('#sale-table').DataTable({
             processing: true,
             serverSide: true,
@@ -4246,9 +4421,31 @@
                 }
             },
             createdRow: function(row, data, dataIndex) {
-                $(row).addClass('sale-link').attr('data-sale', data['sale']);
+                $(row).addClass('sale-link').attr('data-sale', data['sale']).attr('data-sale-id', data['id']).attr('data-id', data['id']).attr('data-customer-name', data['customer_name'] || '');
+                $(row).find('input.dt-checkboxes').val(data['id']).attr('data-sale-id', data['id']);
             },
             columns: columns,
+            columnDefs: [
+                {
+                    orderable: false,
+                    targets: [0, 1]
+                },
+                {
+                    targets: [0],
+                    render: function(data, type, row) {
+                        if (type === 'display') {
+                            var sid = (row && row.id) ? row.id : data;
+                            return '<div class="checkbox"><input type="checkbox" class="dt-checkboxes" value="' + sid + '" data-sale-id="' + sid + '"><label></label></div>';
+                        }
+                        return data;
+                    },
+                    checkboxes: {
+                        selectRow: true,
+                        selectAllRender: '<div class="checkbox"><input type="checkbox" class="dt-checkboxes"><label></label></div>'
+                    }
+                }
+            ],
+            select: { style: 'multi', selector: 'td:first-child' },
             order: [['2', 'desc']],
             dom: '<"row align-items-center mb-2"<"col-sm-6 d-flex align-items-center gap-2"lB><"col-sm-6 text-right"f>>rtip',
             buttons: buttons,
@@ -4259,7 +4456,7 @@
         });
 
         function datatable_sum(dt_selector, is_calling_first) {
-            var baseCol = (show_products_details == 1) ? 14 : 12;
+            var baseCol = (show_products_details == 1 ? 14 : 12) + (labReceiptEnabled ? 1 : 0);
             for (var c = baseCol; c <= baseCol + 3; c++) {
                 if ($(dt_selector.column(c).footer()).length) {
                     var total = dt_selector.column(c, {page: 'current'}).data().sum();
@@ -5464,171 +5661,120 @@
         setTimeout(function() { printWindow.close(); }, 500);
     });
 
-    // --- Persistent Top-Menu Bill Header Field Visibility Engine ---
-    function initBillFieldVisibilityCustomizer() {
-        var $card = $('#bill-fields-toggle-card');
-        var $grid = $('#bill-fields-checkbox-grid');
-        var $header = $('.doc-primary-fields.has-field-customization');
-        if (!$card.length || !$grid.length || !$header.length) return;
-
-        var companyId = $card.data('company-id') || 'default';
-        var STORAGE_KEY = 'zolo_sale_bill_fields_v1_c' + companyId;
-        var items = $header.find('[data-bill-field]').toArray();
-        if (!items.length) return;
-
-        function readPrefs() {
-            try {
-                var raw = localStorage.getItem(STORAGE_KEY);
-                return raw ? JSON.parse(raw) : {};
-            } catch (e) {
-                return {};
-            }
-        }
-
-        function writePrefs(prefs) {
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-            } catch (e) {}
-        }
-
-        var prefs = readPrefs();
-
-        function isFieldVisible(el) {
-            if (el.getAttribute('data-bill-required') === '1') return true;
-            var key = el.getAttribute('data-bill-field');
-            return prefs[key] !== false;
-        }
-
-        function targetNodeForItem(el) {
-            if (el.getAttribute('data-bill-field') === 'tax_or_pos') {
-                var gstField = document.getElementById('gst-entry-field');
-                if (gstField) return gstField;
-            }
-            return el;
-        }
-
-        function applyVisibility() {
-            var visibleCount = 0;
-            items.forEach(function(el) {
-                var visible = isFieldVisible(el);
-                if (visible) visibleCount++;
-                var target = targetNodeForItem(el);
-                target.classList.toggle('is-bill-field-hidden', !visible);
-                if (target.id === 'gst-entry-field') {
-                    // Keep placeholder tax_classification slot hidden as gst-entry.js expects
-                    el.style.display = 'none';
-                }
-            });
-
-            $header.find('.fields-compact-row').each(function() {
-                var rowEl = this;
-                var rowItems = $(rowEl).find('[data-bill-field]').toArray();
-                var anyVisible = rowItems.some(function(el) {
-                    return !targetNodeForItem(el).classList.contains('is-bill-field-hidden');
-                });
-                rowEl.classList.toggle('is-bill-row-hidden', !anyVisible);
-            });
-
-            var anyHeaderVisible = $header.find('.fields-compact-row:not(.is-bill-row-hidden)').length > 0;
-            $header.toggleClass('is-bill-header-hidden', !anyHeaderVisible);
-            $('#bill-fields-visible-count').text(visibleCount + '/' + items.length);
-
-            $grid.find('.bill-field-check-pill input[type="checkbox"]').each(function() {
-                var key = this.getAttribute('data-target-field');
-                var required = this.getAttribute('data-required') === '1';
-                var checked = required ? true : (prefs[key] !== false);
-                this.checked = checked;
-                $(this).closest('.bill-field-check-pill').toggleClass('is-checked', checked);
-            });
-        }
-
-        function renderChecklist() {
-            $grid.empty();
-            var groups = new Map();
-            items.forEach(function(el) {
-                var grp = el.getAttribute('data-bill-group') || 'General';
-                if (!groups.has(grp)) groups.set(grp, []);
-                groups.get(grp).push(el);
-            });
-
-            groups.forEach(function(groupItems, groupName) {
-                var $group = $('<div class="bill-fields-group"></div>');
-                $group.append($('<div class="bill-fields-group-title"></div>').text(groupName));
-                var $pills = $('<div class="bill-fields-pills"></div>');
-
-                groupItems.forEach(function(el) {
-                    var key = el.getAttribute('data-bill-field');
-                    var label = el.getAttribute('data-bill-field-label') || key;
-                    var required = el.getAttribute('data-bill-required') === '1';
-                    var checked = isFieldVisible(el);
-
-                    var $pill = $('<label class="bill-field-check-pill"></label>')
-                        .toggleClass('is-checked', checked)
-                        .toggleClass('is-required', required);
-                    var $cb = $('<input type="checkbox">')
-                        .attr('data-target-field', key)
-                        .attr('data-required', required ? '1' : '0')
-                        .prop('checked', checked)
-                        .prop('disabled', required);
-                    var $txt = $('<span></span>').text(label);
-                    $pill.append($cb, $txt);
-                    if (required) {
-                        $pill.append('<span class="bill-field-req-tag">Required</span>');
-                    }
-                    $pills.append($pill);
-                });
-
-                $group.append($pills);
-                $grid.append($group);
-            });
-        }
-
-        function setExpanded(open) {
-            $card.prop('hidden', !open);
-            $('#btn-toggle-bill-fields, #btn-navbar-bill-fields')
-                .attr('aria-expanded', open ? 'true' : 'false')
-                .toggleClass('is-active', open);
-            if (open && $('#fullwidth-register-view').is(':visible')) {
-                switchWorkspaceMode('voucher');
-            }
-        }
-
-        $grid.on('change', 'input[type="checkbox"]', function() {
-            var key = this.getAttribute('data-target-field');
-            if (!key || this.getAttribute('data-required') === '1') return;
-            prefs[key] = !!this.checked;
-            writePrefs(prefs);
-            applyVisibility();
+    // --- Side Bill Bulk Selection & Bulk Print Addon Handlers ---
+    var sideBulkOrder = [];
+    $(document).on('click', '.side-bill-select-chk, .side-lab-no-pill', function(e) {
+        e.stopPropagation();
+    });
+    function refreshSideBulkToolbar() {
+        var $checked = $('.side-bill-select-chk:checked');
+        var checkedMap = {};
+        $checked.each(function() { checkedMap[String($(this).val())] = true; });
+        sideBulkOrder = sideBulkOrder.filter(function(id) { return checkedMap[id]; });
+        $checked.each(function() {
+            var id = String($(this).val());
+            if (sideBulkOrder.indexOf(id) === -1) sideBulkOrder.push(id);
         });
-
-        $('#btn-toggle-bill-fields, #btn-navbar-bill-fields').on('click', function(e) {
-            e.preventDefault();
-            setExpanded($card.prop('hidden'));
-        });
-        $('#btn-bill-fields-close').on('click', function() {
-            setExpanded(false);
-        });
-        $('#btn-bill-fields-all').on('click', function() {
-            items.forEach(function(el) {
-                prefs[el.getAttribute('data-bill-field')] = true;
-            });
-            writePrefs(prefs);
-            applyVisibility();
-        });
-        $('#btn-bill-fields-reset').on('click', function() {
-            prefs = {};
-            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-            applyVisibility();
-        });
-
-        renderChecklist();
-        applyVisibility();
-        // gst-entry.js injects #gst-entry-field synchronously after this script block; re-apply on DOM ready.
-        $(function() { applyVisibility(); });
+        $('#side-bulk-count').text(sideBulkOrder.length);
+        $('#side-bulk-toolbar').toggleClass('d-none', sideBulkOrder.length === 0);
     }
+    $(document).on('change', '.side-bill-select-chk', refreshSideBulkToolbar);
+    $(document).on('click', '#side-bulk-clear', function() {
+        sideBulkOrder = [];
+        $('.side-bill-select-chk').prop('checked', false);
+        refreshSideBulkToolbar();
+    });
+    $(document).on('click', '.btn-bulk-action[data-source="side"]', function() {
+        if (!sideBulkOrder.length) return;
+        var target = $(this).data('bulk-target');
+        if (target === 'combined') {
+            var custs = [];
+            sideBulkOrder.forEach(function(id) {
+                var c = ($('.side-bill-select-chk[value="' + id + '"]').data('customer-name') || '').trim();
+                if (c && custs.indexOf(c) === -1) custs.push(c);
+            });
+            if (custs.length > 1) {
+                alert('All selected orders must belong to the same customer for a combined multi-order slip!\n\nSelected:\n- ' + custs.join('\n- '));
+                return;
+            }
+        }
+        var routes = {
+            invoices: @json(route('sale.bulk_invoices')),
+            lab: @json(route('sale.bulk_lab_receipts')),
+            labels: @json(route('packingSlip.bulk')),
+            combined: @json(route('packingSlip.combined'))
+        };
+        var baseUrl = routes[target];
+        if (baseUrl) {
+            window.open(baseUrl + '?sale_ids=' + encodeURIComponent(sideBulkOrder.join(',')), '_blank');
+        }
+    });
+
+    // --- Quick Lab / Tray No. Edit & Auto-Assign Addon Modal ---
+    var quickLabUpdateTemplate = @json(route('sale.lab_no.update', ['id' => '__ID__']));
+    var quickLabReceiptTemplate = @json(route('sale.lab_receipt', ['id' => '__ID__']));
+    $(document).on('click', '.edit-lab-no-btn', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $btn = $(this);
+        $('#quick-lab-sale-id').val($btn.attr('data-id'));
+        $('#quick-lab-order-no').text($btn.attr('data-order-no') || ('#' + $btn.attr('data-id')));
+        $('#quick-lab-no-input').val($btn.attr('data-lab-no') || '');
+        $('#quick-lab-error').addClass('d-none').text('');
+        $('#quick-edit-lab-no-modal').modal('show');
+    });
+    $('#quick-edit-lab-no-modal').on('shown.bs.modal', function() {
+        $('#quick-lab-no-input').trigger('focus').select();
+    });
+    function submitQuickLabNo(payload, openPrintAfter) {
+        var saleId = $('#quick-lab-sale-id').val();
+        if (!saleId) return;
+        $('#quick-lab-save-btn, #quick-lab-auto-btn, #quick-lab-save-print-btn').prop('disabled', true);
+        $('#quick-lab-error').addClass('d-none').text('');
+        $.ajax({
+            url: quickLabUpdateTemplate.replace('__ID__', saleId),
+            type: 'POST',
+            headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
+            data: payload,
+            success: function(res) {
+                if (res && res.success) {
+                    var newNo = (res.lab_no || '').trim();
+                    var $sidePill = $('.side-bill-card[data-bill-id="' + saleId + '"] .edit-lab-no-btn');
+                    $sidePill.attr('data-lab-no', newNo);
+                    $sidePill.find('.side-lab-no-val').text(newNo || 'Lab #');
+                    $('#quick-edit-lab-no-modal').modal('hide');
+                    if ($.fn.DataTable.isDataTable('#sale-table')) {
+                        $('#sale-table').DataTable().ajax.reload(null, false);
+                    }
+                    if (openPrintAfter) {
+                        window.open(quickLabReceiptTemplate.replace('__ID__', saleId) + '?autoprint=1', '_blank');
+                    }
+                } else {
+                    $('#quick-lab-error').text((res && res.message) || 'Could not update Lab No.').removeClass('d-none');
+                }
+            },
+            error: function(xhr) {
+                var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Error updating Lab No.';
+                $('#quick-lab-error').text(msg).removeClass('d-none');
+            },
+            complete: function() {
+                $('#quick-lab-save-btn, #quick-lab-auto-btn, #quick-lab-save-print-btn').prop('disabled', false);
+            }
+        });
+    }
+    $('#quick-edit-lab-no-form').on('submit', function(e) {
+        e.preventDefault();
+        submitQuickLabNo({ lab_no: $('#quick-lab-no-input').val() }, false);
+    });
+    $('#quick-lab-auto-btn').on('click', function() {
+        submitQuickLabNo({ action: 'auto' }, false);
+    });
+    $('#quick-lab-save-print-btn').on('click', function() {
+        var typed = ($('#quick-lab-no-input').val() || '').trim();
+        submitQuickLabNo(typed ? { lab_no: typed } : { action: 'auto' }, true);
+    });
 
     initPanelState();
-    initBillFieldVisibilityCustomizer();
     window.commandCenterGrid = {addProductRow, applyProductToRow, resetFormToNew, recalcTableSummary, switchWorkspaceMode, products: allProducts};
 })();
 </script>

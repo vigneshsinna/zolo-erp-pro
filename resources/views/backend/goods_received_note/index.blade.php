@@ -27,7 +27,12 @@
             <li><a class="nav-link" href="{{ url('/operations/job-work') }}" title="Material coming back from a job worker is received as a Job Work GRN on its Material DC, not here."><i class="dripicons-network-3"></i> From a job worker? Job Work</a></li>
             @endif
         </ul>
-        <div class="comm-actions">
+        <div class="comm-actions d-flex align-items-center u-gap-6px">
+            <button type="button" class="cc-fields-toggle-btn" data-bill-fields-trigger="grn" aria-expanded="false" title="Choose which fields stay visible above the items table">
+                <i class="dripicons-toggles" aria-hidden="true"></i>
+                <span>Fields</span>
+                <span class="badge badge-light cc-fields-count-badge" data-bill-fields-count></span>
+            </button>
             <button type="button" class="btn btn-primary py-1 px-3 u-bg-primary u-bc-primary u-c-xffffff" id="toggle-drawer-btn" title="Toggle GRN List Panel">
                 <i class="dripicons-view-list"></i> GRN list
             </button>
@@ -64,10 +69,15 @@
                     </div>
                 </div>
 
+                @include('backend.partials.bill-fields-toggle-card', [
+                    'scope' => 'grn',
+                    'title' => 'Customize Supplier GRN Header Fields',
+                ])
+
                 <!-- Primary Fields Form Row -->
-                <div class="entry-fields-card mt-2">
+                <div class="entry-fields-card has-field-customization mt-2" data-bill-fields-container="grn">
                     <div class="row gx-2 gy-2">
-                        <div class="col-md-2 col-sm-6">
+                        <div class="col-md-2 col-sm-6" data-bill-field="grn_no" data-bill-field-label="GRN No" data-bill-group="Document & Supplier">
                             <div class="comm-field">
                                 <label for="grn_no">GRN No <span class="text-danger">*</span></label>
                                 <input type="text" name="grn_no" id="grn_no" class="form-control form-control-sm" placeholder="Auto / GRN-..." value="">
@@ -75,14 +85,14 @@
                             </div>
                         </div>
 
-                        <div class="col-md-2 col-sm-6">
+                        <div class="col-md-2 col-sm-6" data-bill-field="grn_date" data-bill-field-label="GRN Date" data-bill-group="Document & Supplier">
                             <div class="comm-field">
                                 <label for="grn_date">GRN Date <span class="text-danger">*</span></label>
                                 <input type="date" name="grn_date" id="grn_date" class="form-control form-control-sm" value="{{ date('Y-m-d') }}" required>
                             </div>
                         </div>
 
-                        <div class="col-md-3 col-sm-6">
+                        <div class="col-md-3 col-sm-6" data-bill-field="supplier_id" data-bill-field-label="Supplier *" data-bill-group="Document & Supplier" data-bill-required="1">
                             <div class="comm-field">
                                 <div class="d-flex justify-content-between align-items-center">
                                     <label for="supplier_id">Supplier <span class="text-danger">*</span></label>
@@ -97,7 +107,7 @@
                             </div>
                         </div>
 
-                        <div class="col-md-2 col-sm-6">
+                        <div class="col-md-2 col-sm-6" data-bill-field="warehouse_id" data-bill-field-label="{{ \App\Services\Industry\IndustryProfileService::label('warehouse', 'Warehouse') }}" data-bill-group="Document & Supplier">
                             <div class="comm-field">
                                 <label for="warehouse_id">{{ \App\Services\Industry\IndustryProfileService::label('warehouse', 'Warehouse') }} <span class="text-danger">*</span></label>
                                 <select name="warehouse_id" id="warehouse_id" class="form-control form-control-sm" required>
@@ -108,7 +118,7 @@
                             </div>
                         </div>
 
-                        <div class="col-md-3 col-sm-6">
+                        <div class="col-md-3 col-sm-6" data-bill-field="purchase_type_id" data-bill-field-label="Purchase Type" data-bill-group="Logistics & Tax">
                             <div class="comm-field">
                                 <label for="purchase_type_id">Purchase Type</label>
                                 <select name="purchase_type_id" id="purchase_type_id" class="form-control form-control-sm">
@@ -122,7 +132,7 @@
                     </div>
 
                     <div class="row gx-2 gy-2 mt-1">
-                        <div class="col-md-3 col-sm-6">
+                        <div class="col-md-3 col-sm-6" data-bill-field="agent_id" data-bill-field-label="Through Agent" data-bill-group="Logistics & Tax">
                             <div class="comm-field">
                                 <label for="agent_id">Through Agent</label>
                                 <select name="agent_id" id="agent_id" class="form-control form-control-sm">
@@ -134,21 +144,21 @@
                             </div>
                         </div>
 
-                        <div class="col-md-3 col-sm-6">
+                        <div class="col-md-3 col-sm-6" data-bill-field="order_no" data-bill-field-label="Purchase Order No" data-bill-group="Logistics & Tax">
                             <div class="comm-field">
                                 <label for="order_no">Purchase Order No</label>
                                 <input type="text" name="order_no" id="order_no" class="form-control form-control-sm" placeholder="PO-10023 / Reference">
                             </div>
                         </div>
 
-                        <div class="col-md-3 col-sm-6">
+                        <div class="col-md-3 col-sm-6" data-bill-field="transport_name" data-bill-field-label="Transporter" data-bill-group="Logistics & Tax">
                             <div class="comm-field">
                                 <label for="transport_name">Transporter</label>
                                 <input type="text" name="transport_name" id="transport_name" class="form-control form-control-sm" placeholder="e.g. VRL Logistics, Sri Ram">
                             </div>
                         </div>
 
-                        <div class="col-md-3 col-sm-6">
+                        <div class="col-md-3 col-sm-6" data-bill-field="lr_no" data-bill-field-label="LR / Bale No" data-bill-group="Logistics & Tax">
                             <div class="comm-field">
                                 <label for="lr_no">LR / Bale No</label>
                                 <input type="text" name="lr_no" id="lr_no" class="form-control form-control-sm" placeholder="LR No / Consignment No">
@@ -160,9 +170,17 @@
                 <!-- Items Grid Section -->
                 <div class="items-grid-section mt-2">
                     <div class="items-toolbar d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="items-toolbar-left">
                             <span class="items-counter font-weight-bold u-c-text u-fs-12px" id="items-counter">ITEMS 0 line(s)</span>
-                            <div class="density-segmented ml-3">
+                            <div class="search-box-wrapper search-box-inline">
+                                <div class="input-group input-group-sm">
+                                    <div class="input-group-prepend">
+                                        <span class="input-group-text u-bg-surface-2 u-bc-border-strong u-c-text-muted"><i class="dripicons-search"></i></span>
+                                    </div>
+                                    <input type="text" id="lims_productcodeSearch" class="form-control form-control-sm" placeholder="Scan barcode / item... (Alt+I)" autocomplete="off">
+                                </div>
+                            </div>
+                            <div class="density-segmented">
                                 <button type="button" class="density-btn" data-density="compact">Compact</button>
                                 <button type="button" class="density-btn active" data-density="cozy">Cozy</button>
                                 <button type="button" class="density-btn" data-density="large">Large</button>
@@ -178,19 +196,6 @@
                             <button type="button" class="btn btn-sm btn-primary btn-compact u-bg-primary u-bc-primary" id="btn-add-row">
                                 <i class="dripicons-plus"></i> Add row
                             </button>
-                        </div>
-                    </div>
-
-                    <!-- Quick Barcode / Item Search Input -->
-                    <div class="search-box-wrapper mb-2">
-                        <div class="input-group input-group-sm">
-                            <div class="input-group-prepend">
-                                <span class="input-group-text u-bg-surface-2 u-bc-border-strong u-c-text-muted"><i class="dripicons-search"></i></span>
-                            </div>
-                            <input type="text" id="lims_productcodeSearch" class="form-control form-control-sm" placeholder="Scan barcode or type item code / name... (Alt+I to focus)" autocomplete="off">
-                            <div class="input-group-append">
-                                <span class="input-group-text text-muted u-bg-surface-2 u-bc-border-strong u-fs-11px">Alt+I Quick Search</span>
-                            </div>
                         </div>
                     </div>
 

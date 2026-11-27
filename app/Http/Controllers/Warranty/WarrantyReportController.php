@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Warranty;
 use App\Services\Platform\CompanyContext;
+use App\Services\Reports\GlobalReportExportService;
 use App\Services\Warranty\WarrantySettingsService;
 use App\Support\Database\SchemaCache;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class WarrantyReportController extends Controller
 {
     public function __construct(
         private readonly WarrantySettingsService $settings,
+        private readonly GlobalReportExportService $reportExporter,
     ) {
     }
 
@@ -74,10 +76,38 @@ class WarrantyReportController extends Controller
             $query->where('status', $status);
         }
 
-        if ($request->input('export') === 'csv') {
+        $exportFormat = (string) $request->input('export', '');
+        if ($exportFormat === 'csv') {
             $rows = $query->limit(5000)->get();
 
             return $this->streamRegisterCsv($rows);
+        }
+        if (in_array($exportFormat, ['excel', 'xlsx', 'pdf'], true)) {
+            $exportRows = $query->limit(5000)->get();
+            $headers = ['Serial No', 'Product', 'Category', 'Retailer', 'End User', 'Phone', 'Order Ref', 'Job/Lab No', 'Purchase Date', 'Months', 'Expiry Date', 'Status'];
+            $body = $exportRows->map(fn ($row) => [
+                $row->serial_number,
+                $row->product_name,
+                $row->category?->name ?? '—',
+                $row->retailer_display_name,
+                $row->end_user_name,
+                $row->end_user_phone ?? '—',
+                $row->sale_order_no ?? '—',
+                $row->lab_no ?? '—',
+                $row->purchase_date?->format('Y-m-d') ?? '—',
+                $row->warranty_months,
+                $row->expiry_date?->format('Y-m-d') ?? '—',
+                ucfirst(str_replace('_', ' ', (string) $row->effective_status)),
+            ])->all();
+            $filters = array_filter([
+                'From' => $request->input('date_from'),
+                'To' => $request->input('date_to'),
+                'Status' => $status !== 'all' ? ucfirst(str_replace('_', ' ', $status)) : null,
+            ]);
+
+            return $exportFormat === 'pdf'
+                ? $this->reportExporter->downloadPdf('Warranty Register & Expiry Report', $headers, $body, null, $filters, $context)
+                : $this->reportExporter->downloadExcel('Warranty Register & Expiry Report', $headers, $body, null, $filters, $context);
         }
 
         $rows = $query->paginate(30)->withQueryString();
@@ -159,6 +189,29 @@ class WarrantyReportController extends Controller
         })->values();
 
         $customers = Customer::withoutGlobalScopes()->where('company_id', $context->companyId)->orderBy('name')->get(['id', 'name']);
+
+        $exportFormat = (string) $request->input('export', '');
+        if (in_array($exportFormat, ['excel', 'xlsx', 'pdf'], true)) {
+            $headers = ['Serial No', 'Product', 'Retailer', 'End User', 'Claim Date', 'Status', 'Issue / Notes'];
+            $body = $claims->map(fn ($c) => [
+                $c->serial_number,
+                $c->product_name,
+                $c->retailer_display_name,
+                $c->end_user_name,
+                $c->claim_date?->format('Y-m-d') ?? '—',
+                ucfirst(str_replace('_', ' ', (string) $c->status)),
+                $c->claim_reason ?: ($c->resolution_notes ?? '—'),
+            ])->all();
+            $filters = array_filter([
+                'From' => $request->input('date_from'),
+                'To' => $request->input('date_to'),
+                'Stage' => ($request->filled('status') && $request->input('status') !== 'all') ? ucfirst(str_replace('_', ' ', (string) $request->input('status'))) : null,
+            ]);
+
+            return $exportFormat === 'pdf'
+                ? $this->reportExporter->downloadPdf('Warranty Claims & Turnaround Report', $headers, $body, null, $filters, $context)
+                : $this->reportExporter->downloadExcel('Warranty Claims & Turnaround Report', $headers, $body, null, $filters, $context);
+        }
 
         return view('backend.warranty.reports.warranty_claims', compact('claims', 'metrics', 'productBreakdown', 'customers', 'config'));
     }
@@ -283,9 +336,42 @@ class WarrantyReportController extends Controller
             ? CustomerGroup::where('company_id', $context->companyId)->where('is_active', true)->orderBy('name')->get(['id', 'name'])
             : collect();
 
+        $exportFormat = (string) $request->input('export', '');
+        if (in_array($exportFormat, ['excel', 'xlsx', 'pdf'], true)) {
+            $headers = ['Period', 'GST Bills', 'GST Amount', 'Est / Non-GST', 'Estimate Amount', 'Returns', 'Net Billable', 'Paid'];
+            $body = array_map(fn ($r) => [
+                $r['period'],
+                $r['gst_count'],
+                number_format((float) $r['gst_total'], 2, '.', ''),
+                $r['estimate_count'],
+                number_format((float) $r['estimate_total'], 2, '.', ''),
+                number_format((float) $r['returns_total'], 2, '.', ''),
+                number_format((float) $r['net_total'], 2, '.', ''),
+                number_format((float) $r['paid_total'], 2, '.', ''),
+            ], $rows);
+            $footer = [
+                'Totals (' . $totals['bill_count'] . ' Bills)',
+                '',
+                number_format((float) $totals['gst_total'], 2, '.', ''),
+                '',
+                number_format((float) $totals['estimate_total'], 2, '.', ''),
+                number_format((float) $totals['returns_total'], 2, '.', ''),
+                number_format((float) $totals['net_total'], 2, '.', ''),
+                number_format((float) $totals['paid_total'], 2, '.', ''),
+            ];
+            $filters = ['Mode' => ucfirst($mode), 'Period' => $startDate . ' to ' . $endDate];
+            $title = 'Consolidated ' . ucfirst($mode) . ' Billing Summary';
+
+            return $exportFormat === 'pdf'
+                ? $this->reportExporter->downloadPdf($title, $headers, $body, $footer, $filters, $context, $company)
+                : $this->reportExporter->downloadExcel($title, $headers, $body, $footer, $filters, $context, $company);
+        }
+
         if ($request->boolean('print')) {
+            $letterhead = $this->reportExporter->letterhead($context, $company);
+
             return view('backend.warranty.reports.periodic_billing_print', compact(
-                'rows', 'totals', 'mode', 'startDate', 'endDate', 'company'
+                'rows', 'totals', 'mode', 'startDate', 'endDate', 'company', 'letterhead'
             ));
         }
 

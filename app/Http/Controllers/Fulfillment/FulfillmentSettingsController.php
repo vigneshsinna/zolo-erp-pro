@@ -99,6 +99,7 @@ class FulfillmentSettingsController extends Controller
 
         $this->settings->saveForCompany($context, $validated + [
             'shipping_labels_enabled' => $request->boolean('shipping_labels_enabled'),
+            'bulk_print_enabled' => $request->boolean('bulk_print_enabled'),
             'shipping_logistics_hubs_json' => $request->input('shipping_hubs', []),
         ]);
 

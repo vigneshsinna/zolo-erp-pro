@@ -362,15 +362,39 @@
         });
         return rows;
     };
-    $('#side-export-print, #side-export-pdf').on('click', () => {
+    const registerTitle = (purchase ? 'Purchase' : 'Sales') + ' Register';
+    const registerFooter = (head, body) => {
+        const total = body.reduce((sum, row) => sum + (Number(row[4]) || 0), 0);
+        return head.map((title, i) => i === 0 ? 'Total' : i === 4 ? total.toFixed(2) : '');
+    };
+    $('#side-export-print').on('click', () => {
         const [head, ...body] = registerRows();
         if (!window.ErpPrint) { $('body').addClass('command-center-printing-list'); window.print(); return; }
-        const total = body.reduce((sum, row) => sum + (Number(row[4]) || 0), 0);
-        const footer = head.map((title, i) => i === 0 ? 'Total' : i === 4 ? total.toFixed(2) : '');
-        window.ErpPrint.table(head, body.map(row => row.map(value => String(value ?? ''))), footer, (purchase ? 'Purchase' : 'Sales') + ' Register');
+        window.ErpPrint.table(head, body.map(row => row.map(value => String(value ?? ''))), registerFooter(head, body), registerTitle);
     });
-    $('#side-export-excel, #side-export-csv').on('click', () => {
-        const rows = registerRows();
+    $('#side-export-pdf').on('click', () => {
+        const [head, ...body] = registerRows();
+        if (window.ErpTableExport) {
+            window.ErpTableExport.pdf(head, body, registerFooter(head, body), registerTitle);
+        } else if (window.ErpPrint) {
+            window.ErpPrint.table(head, body.map(row => row.map(value => String(value ?? ''))), registerFooter(head, body), registerTitle);
+        }
+    });
+    $('#side-export-excel').on('click', () => {
+        const [head, ...body] = registerRows();
+        if (window.ErpTableExport) {
+            window.ErpTableExport.excel(head, body, registerFooter(head, body), registerTitle);
+        } else {
+            $('#side-export-csv').trigger('click');
+        }
+    });
+    $('#side-export-csv').on('click', () => {
+        const [head, ...body] = registerRows();
+        if (window.ErpTableExport) {
+            window.ErpTableExport.csv(head, body, registerFooter(head, body), registerTitle);
+            return;
+        }
+        const rows = [head, ...body];
         const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"').join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }));
         const link = document.createElement('a'); link.href = url; link.download = config.kind + '-register.csv'; link.click();

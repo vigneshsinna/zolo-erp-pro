@@ -165,3 +165,122 @@
 @media print {
     .classic-document-workspace .document-lines-row .table-responsive { overflow: visible; }
 }
+
+/* Shared Bill/Document Header Fields Customizer (Material & Classic Workspaces) */
+.cc-fields-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--z-border-strong, #cbd5e1);
+    background: var(--z-surface, #ffffff);
+    color: var(--z-text, #334155);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.3;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.cc-fields-toggle-btn:hover,
+.cc-fields-toggle-btn.is-active {
+    background: var(--zp-50);
+    border-color: var(--zp-300);
+    color: var(--z-primary);
+}
+.cc-fields-count-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border: 1px solid var(--z-border, #e2e8f0);
+}
+.bill-fields-toggle-card {
+    flex-shrink: 0;
+    padding: 10px 14px;
+    margin-bottom: 6px;
+    background: var(--z-surface, #ffffff);
+    border: 1px solid var(--zp-300);
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+.bill-fields-toggle-card[hidden] { display: none !important; }
+.bill-fields-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--z-border, #e2e8f0);
+}
+.bill-fields-card-title-group { display: flex; align-items: center; gap: 8px; }
+.bill-fields-icon-tile { width: 28px; height: 28px; font-size: 13px; }
+.bill-fields-card-title { font-size: 12.5px; font-weight: 700; color: var(--z-text, #0f172a); line-height: 1.2; }
+.bill-fields-card-sub { font-size: 11px; color: var(--z-text-muted, #64748b); line-height: 1.3; }
+.bill-fields-card-actions { display: inline-flex; align-items: center; gap: 6px; }
+.bill-fields-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 14px; }
+.bill-fields-group-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--z-text-muted, #64748b); margin-bottom: 5px; }
+.bill-fields-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.bill-field-check-pill {
+    display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 3px 8px;
+    border-radius: 6px; border: 1px solid var(--z-border, #cbd5e1); background: var(--z-surface-2, #f8fafc);
+    color: var(--z-text-2, #475569); font-size: 11px; font-weight: 600; cursor: pointer; user-select: none;
+}
+.bill-field-check-pill input[type="checkbox"] { margin: 0; cursor: pointer; }
+.bill-field-check-pill.is-checked { background: var(--zp-50); border-color: var(--zp-300); color: var(--z-primary); }
+.bill-field-check-pill.is-required { opacity: 0.85; cursor: default; }
+.bill-field-req-tag { font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 1px 4px; border-radius: 4px; background: var(--z-surface, #ffffff); color: var(--z-text-muted, #64748b); border: 1px solid var(--z-border, #e2e8f0); }
+.material-document-workspace .entry-fields-card.has-field-customization {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: flex-end !important;
+    gap: 8px 10px !important;
+}
+.material-document-workspace .entry-fields-card.has-field-customization > .row {
+    display: contents !important;
+}
+.material-document-workspace .entry-fields-card.has-field-customization [data-bill-field] {
+    flex: 1 1 175px;
+    max-width: 270px;
+    min-width: 140px;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+.material-document-workspace .entry-fields-card.has-field-customization [data-bill-field="customer_id"],
+.material-document-workspace .entry-fields-card.has-field-customization [data-bill-field="supplier_id"] {
+    flex: 1.5 1 220px;
+    max-width: 320px;
+}
+.material-document-workspace .items-toolbar-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.material-document-workspace .search-box-inline {
+    flex: 0 1 225px;
+    width: 225px;
+    max-width: 245px;
+    min-width: 160px;
+    margin-bottom: 0 !important;
+}
+.material-document-workspace .search-box-inline .form-control,
+.material-document-workspace .search-box-inline .input-group-text {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    font-size: 11px !important;
+}
+.has-field-customization .is-bill-field-hidden,
+.has-field-customization .is-bill-row-hidden,
+.has-field-customization.is-bill-header-hidden,
+[data-bill-fields-container].has-field-customization .is-bill-field-hidden,
+[data-bill-fields-container].has-field-customization .is-bill-row-hidden,
+[data-bill-fields-container].has-field-customization.is-bill-header-hidden {
+    display: none !important;
+}

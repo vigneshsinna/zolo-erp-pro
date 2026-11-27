@@ -18,7 +18,9 @@
             <li><a class="nav-link" href="{{ route('warranty.reports.periodic_billing') }}">Periodic Billing</a></li>
         </ul>
         <div class="comm-actions">
-            <a href="{{ request()->fullUrlWithQuery(['export' => 'csv']) }}" class="btn btn-primary btn-action-pill"><i class="dripicons-download"></i> Export CSV</a>
+            <a href="{{ request()->fullUrlWithQuery(['export' => 'csv']) }}" class="btn btn-outline-secondary btn-action-pill"><i class="dripicons-download"></i> CSV</a>
+            <a href="{{ request()->fullUrlWithQuery(['export' => 'excel']) }}" class="btn btn-outline-primary btn-action-pill"><i class="dripicons-document"></i> Excel</a>
+            <a href="{{ request()->fullUrlWithQuery(['export' => 'pdf']) }}" class="btn btn-primary btn-action-pill"><i class="dripicons-export"></i> PDF</a>
             <button type="button" onclick="window.print()" class="btn btn-secondary btn-action-pill"><i class="dripicons-print"></i> Print</button>
         </div>
     </div>

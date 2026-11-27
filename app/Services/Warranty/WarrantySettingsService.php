@@ -59,6 +59,7 @@ class WarrantySettingsService
             'lab_no_font_size' => 18,
             'lab_no_color' => '#000000',
             'shipping_labels_enabled' => true,
+            'bulk_print_enabled' => false,
             'default_shipping_format' => 'a6',
             'shipping_logistics_hubs_json' => [],
         ];
@@ -69,6 +70,25 @@ class WarrantySettingsService
         return app(SchemaCache::class)->hasTable(DB::connection(), 'company_warranty_settings');
     }
 
+    public function hasColumn(string $column): bool
+    {
+        return $this->hasTable()
+            && app(SchemaCache::class)->hasColumn(DB::connection(), 'company_warranty_settings', $column);
+    }
+
+    private function persistedDefaults(): array
+    {
+        $defaults = self::defaults();
+        if (!$this->hasColumn('bulk_print_enabled')) {
+            unset($defaults['bulk_print_enabled']);
+        }
+        if (!$this->hasColumn('lab_no_print_on_create')) {
+            unset($defaults['lab_no_print_on_create']);
+        }
+
+        return $defaults;
+    }
+
     public function companyId(CompanyContext|int $company): int
     {
         return $company instanceof CompanyContext ? $company->companyId : $company;
@@ -77,10 +97,9 @@ class WarrantySettingsService
     public function forCompany(CompanyContext|int $company): CompanyWarrantySetting
     {
         $companyId = $this->companyId($company);
-        $defaults = self::defaults();
 
         if (!$this->hasTable()) {
-            return new CompanyWarrantySetting(['company_id' => $companyId] + $defaults);
+            return new CompanyWarrantySetting(['company_id' => $companyId] + self::defaults());
         }
 
         $record = CompanyWarrantySetting::withoutGlobalScopes()
@@ -90,7 +109,7 @@ class WarrantySettingsService
         if (!$record) {
             return CompanyWarrantySetting::withoutGlobalScopes()->firstOrCreate(
                 ['company_id' => $companyId],
-                $defaults
+                $this->persistedDefaults()
             );
         }
 
@@ -127,6 +146,15 @@ class WarrantySettingsService
         return (bool) $this->forCompany($company)->shipping_labels_enabled;
     }
 
+    public function isBulkPrintEnabled(CompanyContext|int|null $company): bool
+    {
+        if (!$company || !$this->hasTable()) {
+            return false;
+        }
+
+        return (bool) ($this->forCompany($company)->bulk_print_enabled ?? false);
+    }
+
     public function saveForCompany(CompanyContext $context, array $input): CompanyWarrantySetting
     {
         if (!$this->hasTable()) {
@@ -140,7 +168,7 @@ class WarrantySettingsService
                 ->first();
 
             if (!$setting) {
-                $setting = new CompanyWarrantySetting(['company_id' => $context->companyId] + self::defaults());
+                $setting = new CompanyWarrantySetting(['company_id' => $context->companyId] + $this->persistedDefaults());
             }
 
             $payload = [];
@@ -155,8 +183,15 @@ class WarrantySettingsService
                 'lab_no_print_on_create',
                 'lab_no_auto_on_print',
                 'shipping_labels_enabled',
+                'bulk_print_enabled',
             ] as $boolField) {
                 if (array_key_exists($boolField, $input)) {
+                    if ($boolField === 'bulk_print_enabled' && !$this->hasColumn('bulk_print_enabled')) {
+                        continue;
+                    }
+                    if ($boolField === 'lab_no_print_on_create' && !$this->hasColumn('lab_no_print_on_create')) {
+                        continue;
+                    }
                     $payload[$boolField] = (bool) $input[$boolField];
                 }
             }
