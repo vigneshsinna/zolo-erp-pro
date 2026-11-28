@@ -1,3 +1,5 @@
+@extends('backend.developer.layout.main')
+
 @php
     $badgeClass = fn (string $status): string => match ($status) {
         'active', 'unlicensed_legacy' => 'dev-badge-active',
@@ -10,79 +12,16 @@
     $groupedTenants = $tenants->whereNotNull('group_id')->groupBy('group_id');
     $independentTenants = $tenants->whereNull('group_id')->values();
 @endphp
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Developer Portal · SaaS Licensing &amp; Multi-Group Control</title>
-    <link rel="stylesheet" href="{{ versioned_asset('vendor/bootstrap/css/bootstrap.min.css') }}">
-    <link rel="stylesheet" href="{{ versioned_asset('vendor/dripicons/webfont.css') }}">
-    <link rel="stylesheet" href="{{ versioned_asset('vendor/font-awesome/css/font-awesome.min.css') }}">
-    <link rel="stylesheet" href="{{ versioned_asset('css/zolo-tokens.css') }}">
-    <link rel="stylesheet" href="{{ versioned_asset('css/zolo-utilities.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/zolo-erp-neo.css') }}">
-    <link rel="stylesheet" href="{{ versioned_asset('css/zolo-components.css') }}">
-    <link rel="stylesheet" href="{{ versioned_asset('css/pages/developer.css') }}">
-</head>
-<body class="dev-page {{ ($theme ?? 'light') === 'dark' ? 'dark-mode' : '' }}">
-<header class="dev-topbar">
-    <a href="{{ route('developer.index') }}" class="dev-brand">
-        <span class="dev-brand-mark" aria-hidden="true">z</span>
-        <div>
-            <div class="dev-topbar-title">zoloERP Developer Portal</div>
-            <div class="dev-topbar-sub">Multi-Tenant SaaS · Groups, Independent Companies, Licenses &amp; Modules</div>
-        </div>
-    </a>
-    <div class="dev-topbar-actions">
-        <a href="{{ route('company.select') }}" class="btn btn-secondary btn-sm"><i class="dripicons-exit"></i> ERP Workspace</a>
-        <button type="button" class="btn btn-secondary btn-sm" id="dev-theme-toggle" title="Toggle light or dark theme"><i class="dripicons-brightness-max"></i> Theme</button>
-        <span class="dev-user-pill"><i class="dripicons-code" aria-hidden="true"></i> {{ Auth::user()->name }}</span>
-        <form method="POST" action="{{ route('logout') }}">
-            @csrf
-            <button type="submit" class="btn btn-secondary btn-sm">Sign Out</button>
-        </form>
-    </div>
-</header>
 
-@if(session('message'))<div class="alert alert-success dev-flash" role="status">{{ session('message') }}</div>@endif
-@if($errors->any())<div class="alert alert-danger dev-flash" role="alert">{{ $errors->first() }}</div>@endif
-
-<main class="dev-shell">
-    {{-- Platform KPI Strip --}}
-    <div class="dev-kpi-strip">
-        <div class="dev-kpi">
-            <span class="dev-kpi-label">Company Groups</span>
-            <span class="dev-kpi-val">{{ $stats['groups_total'] }}</span>
-            <span class="dev-kpi-sub">{{ $stats['tenants_total'] - $stats['independent_total'] }} grouped companies</span>
-        </div>
-        <div class="dev-kpi">
-            <span class="dev-kpi-label">Independent Companies</span>
-            <span class="dev-kpi-val">{{ $stats['independent_total'] }}</span>
-            <span class="dev-kpi-sub">Single-tenant ungrouped companies</span>
-        </div>
-        <div class="dev-kpi">
-            <span class="dev-kpi-label">License Status</span>
-            <span class="dev-kpi-val">{{ $stats['tenants_active'] }}/{{ $stats['tenants_total'] }}</span>
-            <span class="dev-kpi-sub">{{ $stats['tenants_trial_grace'] }} trial/grace · {{ $stats['tenants_blocked'] }} blocked</span>
-        </div>
-        <div class="dev-kpi">
-            <span class="dev-kpi-label">SaaS Plans</span>
-            <span class="dev-kpi-val">{{ $stats['plans_active'] }}</span>
-            <span class="dev-kpi-sub">{{ $plans->count() }} total templates</span>
-        </div>
-        <div class="dev-kpi">
-            <span class="dev-kpi-label">Module Catalog</span>
-            <span class="dev-kpi-val">{{ $stats['modules_total'] }}</span>
-            <span class="dev-kpi-sub">{{ $stats['modules_total'] - $aiModCount }} ERP · {{ $aiModCount }} AI modules</span>
-        </div>
-    </div>
-
+@section('content')
+<div class="dev-shell">
     {{-- Top Navigation Tabs --}}
     <nav class="dev-tabs" aria-label="Developer Portal Sections">
+        <a href="{{ route('developer.index', ['tab' => 'dashboard', 'company' => $selectedTenant['id'] ?? null, 'group' => $groupFilter]) }}" class="dev-tab {{ $tab === 'dashboard' ? 'is-active' : '' }}">
+            <i class="dripicons-meter" aria-hidden="true"></i> Dashboard
+        </a>
         <a href="{{ route('developer.index', ['tab' => 'tenants', 'company' => $selectedTenant['id'] ?? null, 'group' => $groupFilter]) }}" class="dev-tab {{ $tab === 'tenants' ? 'is-active' : '' }}">
-            <i class="dripicons-store" aria-hidden="true"></i> Groups, Companies &amp; Licensing <span class="dev-tab-count">{{ $allTenants->count() }}</span>
+            <i class="dripicons-store" aria-hidden="true"></i> Subscribers &amp; Licensing <span class="dev-tab-count">{{ $allTenants->count() }}</span>
         </a>
         <a href="{{ route('developer.index', ['tab' => 'plans', 'company' => $selectedTenant['id'] ?? null, 'group' => $groupFilter]) }}" class="dev-tab {{ $tab === 'plans' ? 'is-active' : '' }}">
             <i class="dripicons-tags" aria-hidden="true"></i> SaaS Plans <span class="dev-tab-count">{{ $plans->count() }}</span>
@@ -97,6 +36,11 @@
             <i class="dripicons-document" aria-hidden="true"></i> License Audit Log <span class="dev-tab-count">{{ $audits->count() }}</span>
         </a>
     </nav>
+
+    {{-- TAB 0: EXECUTIVE LICENSING DASHBOARD --}}
+    @if($tab === 'dashboard')
+        @include('backend.developer.dashboard')
+    @endif
 
     {{-- TAB 1: MULTIPLE GROUPS, INDEPENDENT COMPANIES & LICENSING --}}
     @if($tab === 'tenants')
@@ -845,18 +789,12 @@
             </div>
         </div>
     @endif
-</main>
+</div>
+@endsection
 
+@push('scripts')
 <script>
 (function () {
-    var themeBtn = document.getElementById('dev-theme-toggle');
-    if (themeBtn) {
-        themeBtn.addEventListener('click', function () {
-            var isDark = document.body.classList.toggle('dark-mode');
-            document.cookie = 'theme=' + (isDark ? 'dark' : 'light') + '; path=/; max-age=31536000';
-        });
-    }
-
     document.querySelectorAll('[data-section-toggle]').forEach(function (toggle) {
         toggle.addEventListener('change', function () {
             toggle.closest('[data-section]').querySelectorAll('.dev-item input').forEach(function (box) { box.disabled = !toggle.checked; });
@@ -917,5 +855,4 @@
     }
 })();
 </script>
-</body>
-</html>
+@endpush
