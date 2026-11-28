@@ -1,5 +1,13 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Developer & SaaS Licensing Control Plane Architecture Plan — 2026-11-27 (`ui`)
+
+- **Created [`docs/architecture/DEVELOPER_LICENSING_PORTAL_ARCHITECTURE.md`](docs/architecture/DEVELOPER_LICENSING_PORTAL_ARCHITECTURE.md):**
+  - Authored the complete master redesign and multi-axis gating blueprint covering the Left Side Panel navigation shell (5 sections, 11 routes, canonical zoloERP UI tokens per `AGENTS.md` §4.4), 6-KPI Executive Licensing Dashboard, unified Group + Independent Subscribers Master Register (10 telemetry columns, 16-action matrix, 7-tab Subscriber 360° Console), `Subscriber → Company → Vertical → Branch → User` monotonic narrowing model, `EffectiveEntitlementService` + O(1) `entitlement_version` caching, additive schema migrations (`company_branch_capabilities`, branch/user/switch extensions), lifecycle state machine, controller decomposition, and 5-phase implementation roadmap (`LP-01` through `LP-05`).
+  - Verified docs-only change (`git status -sb` shows only `docs/architecture/DEVELOPER_LICENSING_PORTAL_ARCHITECTURE.md` and `SESSION_MEMORY.md`; zero runtime PHP/Blade/CSS modifications).
+
+---
+
 ## Fix 403 "Active user required for company access." Middleware Race & Auth Guards — 2026-11-27 (`ui` & `main`)
 
 - **Root Cause (`erp.samuraibuiness.in`):**
