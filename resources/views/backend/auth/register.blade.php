@@ -1,231 +1,228 @@
-<?php $general_setting = DB::table('general_settings')->find(1); ?>
+@php
+    $siteTitle = $general_setting->site_title ?? 'zoloERP Pro';
+    $siteLogo = $general_setting->site_logo ?? 'logo.png';
+    $authCssPath = public_path('css/auth.css');
+    $authCssVer = file_exists($authCssPath) ? filemtime($authCssPath) : time();
+    $selectedPlanCode = old('saas_plan', request('plan', $plans->first()?->code ?? 'trial'));
+@endphp
 <!DOCTYPE html>
-<html>
-  <head>
+<html lang="en">
+<head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <title>{{$general_setting->site_title}}</title>
-    <meta name="description" content="">
+    <title>{{ $siteTitle }} — Create Business Workspace</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="all,follow">
-    <link rel="icon" type="image/png" href="{{url('logo', $general_setting->site_logo)}}" />
-    @if(!config('database.connections.zoloerp_landlord'))
-    <link rel="icon" type="image/png" href="{{url('logo', $general_setting->site_logo)}}" />
-    <!-- Bootstrap CSS-->
-    <link rel="stylesheet" href="<?php echo asset('vendor/bootstrap/css/bootstrap.min.css') ?>" type="text/css">
-    <!-- login stylesheet-->
-    <link rel="stylesheet" href="<?php echo asset('css/auth.css') ?>" id="theme-stylesheet" type="text/css">
-    <!-- Google fonts - Roboto -->
-    <link rel="preload" href="https://fonts.googleapis.com/css?family=Nunito:400,500,700" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link href="https://fonts.googleapis.com/css?family=Nunito:400,500,700" rel="stylesheet"></noscript>
-    <script type="text/javascript" src="<?php echo asset('vendor/jquery/jquery.min.js') ?>"></script>
-    @else
-    <link rel="icon" type="image/png" href="{{url('../../logo', $general_setting->site_logo)}}" />
-    <!-- Bootstrap CSS-->
-    <link rel="stylesheet" href="<?php echo asset('../../vendor/bootstrap/css/bootstrap.min.css') ?>" type="text/css">
-    <!-- login stylesheet-->
-    <link rel="stylesheet" href="<?php echo asset('../../css/auth.css') ?>" id="theme-stylesheet" type="text/css">
-    <!-- Google fonts - Roboto -->
-    <link rel="preload" href="https://fonts.googleapis.com/css?family=Nunito:400,500,700" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link href="https://fonts.googleapis.com/css?family=Nunito:400,500,700" rel="stylesheet"></noscript>
-    <script type="text/javascript" src="<?php echo asset('../../vendor/jquery/jquery.min.js') ?>"></script>
-    @endif
-  </head>
-  <body>
-    <div class="page login-page">
-      <div class="container">
+    <link rel="icon" type="image/png" href="{{ url('logo', $siteLogo) }}">
+    <link rel="stylesheet" href="{{ asset('vendor/bootstrap/css/bootstrap.min.css') }}" type="text/css">
+    <link rel="stylesheet" href="{{ asset('vendor/font-awesome/css/font-awesome.min.css') }}" type="text/css">
+    <link rel="stylesheet" href="{{ asset('css/auth.css') . '?v=' . $authCssVer }}" type="text/css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+<div class="page register-page">
+    <div class="container register-wide">
         <div class="form-outer">
-          <div class="form-inner">
-            <div class="zolo-auth-logo text-center mb-4">
-              <a href="{{ url('/') }}" class="zolo-brand-identity" title="{{ $general_setting->site_title ?? 'zolo ERP' }}">
-                <img src="{{ asset('logo/zolo_erp_logo_dark.png') }}" 
-                     alt="{{ $general_setting->site_title ?? 'zolo ERP' }}" 
-                     class="zolo-auth-brand-image" 
-                     height="54">
-              </a>
-              <p class="zolo-auth-tagline">BUSINESS MADE SIMPLE</p>
-            </div>
-            <form method="POST" action="{{ route('register') }}">
-                @csrf
-              <div class="form-group-material">
-                <input id="register-username" type="text" name="name" required class="input-material">
-                <label for="register-username" class="label-material">{{__('db.UserName')}} *</label>
-                @if ($errors->has('name'))
-                    <p>
-                        <strong>{{ $errors->first('name') }}</strong>
-                    </p>
-                @endif
-              </div>
-              <div class="form-group-material">
-                <input id="register-email" type="email" name="email" required class="input-material">
-                <label for="register-email" class="label-material">{{__('db.Email')}} *</label>
-                @if ($errors->has('email'))
-                    <p>
-                        <strong>{{ $errors->first('email') }}</strong>
-                    </p>
-                @endif
-              </div>
-              <div class="form-group-material">
-                <input id="register-phone" type="text" name="phone_number" required class="input-material">
-                <label for="register-phone" class="label-material">{{__('db.Phone Number')}} *</label>
-              </div>
-              <div class="form-group-material">
-                <input id="register-company" type="text" name="company_name" class="input-material">
-                <label for="register-company" class="label-material">{{__('db.Company Name')}}</label>
-              </div>
-              <div class="form-group-material">
-                <select required name="role_id" id="role-id" class="form-control">
-                  <option value="">Select Role*</option>
-                  @foreach($lims_role_list as $role)
-                      <option value="{{$role->id}}">{{$role->name}}</option>
-                  @endforeach
-                </select>
-              </div>
-              <div id="customer-section">
-                  <div class="form-group-material">
-                    <input id="customer-name" type="text" name="customer_name" class="input-material customer-field">
-                    <label for="customer-name" class="label-material">{{__('db.name')}} *</label>
-                  </div>
-                  <div class="form-group-material">
-                    <select name="customer_group_id" class="form-control customer-field">
-                      <option value="">Select customer group*</option>
-                      @foreach($lims_customer_group_list as $customer_group)
-                          <option value="{{$customer_group->id}}">{{$customer_group->name}}</option>
-                      @endforeach
-                    </select>
-                  </div>
-                  <div class="form-group-material">
-                    <input id="customer-tax-number" type="text" name="tax_no" class="input-material">
-                    <label for="customer-tax-number" class="label-material">{{__('db.Tax Number')}}</label>
-                  </div>
-                  <div class="form-group-material">
-                    <input id="customer-address" type="text" name="address" class="input-material customer-field">
-                    <label for="customer-address" class="label-material">{{__('db.Address')}} *</label>
-                  </div>
-                  <div class="form-group-material">
-                    <input id="customer-city" type="text" name="city" class="input-material customer-field">
-                    <label for="customer-city" class="label-material">{{__('db.City')}} *</label>
-                  </div>
-                  <div class="form-group-material">
-                    <input id="customer-state" type="text" name="state" class="input-material">
-                    <label for="customer-state" class="label-material">{{__('db.State')}}</label>
-                  </div>
-                  <div class="form-group-material">
-                    <input id="customer-postal" type="text" name="postal_code" class="input-material">
-                    <label for="customer-postal" class="label-material">{{__('db.Postal Code')}}</label>
-                  </div>
-                  <div class="form-group-material">
-                    <input id="customer-country" type="text" name="country" class="input-material">
-                    <label for="customer-country" class="label-material">{{__('db.Country')}}</label>
-                  </div>
-              </div>
-              <div class="form-group-material" id="biller-id">
-                <select name="biller_id" class="form-control">
-                  <option value="">Select Biller*</option>
-                  @foreach($lims_biller_list as $biller)
-                      <option value="{{$biller->id}}">{{$biller->name}} ({{$biller->phone_number}})</option>
-                  @endforeach
-                </select>
-              </div>
-              <div class="form-group-material" id="warehouse-id">
-                <select name="warehouse_id" class="form-control">
-                  <option value="">Select Warehouse*</option>
-                  @foreach($lims_warehouse_list as $warehouse)
-                      <option value="{{$warehouse->id}}">{{$warehouse->name}}</option>
-                  @endforeach
-                </select>
-              </div>
-              <div class="form-group-material">
-                <input id="password" type="password" class="input-material" name="password" required>
-                <label for="passowrd" class="label-material">{{__('db.Password')}} *</label>
-                @if ($errors->has('password'))
-                    <p>
-                        <strong>{{ $errors->first('password') }}</strong>
-                    </p>
-                @endif
-              </div>
-              <div class="form-group-material">
-                <input id="password-confirm" type="password" name="password_confirmation" required class="input-material">
-                <label for="password-confirm" class="label-material">{{__('db.Confirm Password')}} *</label>
-              </div>
-              <input id="register" type="submit" value="Register" class="btn btn-primary">
-            </form><p>{{__('db.Already have an account')}}? </p><a href="{{url('login')}}" class="signup">{{__('db.LogIn')}}</a>
-          </div>
-        </div>
-      </div>
-    </div>
-    <script type="text/javascript">
+            <div class="form-inner register-card">
+                <div class="zolo-auth-logo">
+                    <a href="{{ url('/') }}" class="zolo-brand-identity" title="{{ $siteTitle }}">
+                        <img src="{{ asset('logo/zolo_erp_logo_dark.png') }}?v={{ $authCssVer }}"
+                             alt="{{ $siteTitle }}"
+                             class="zolo-auth-brand-image"
+                             height="54">
+                    </a>
+                    <p class="zolo-auth-tagline">START YOUR TENANT WORKSPACE</p>
+                </div>
 
-      @if(config('database.connections.zoloerp_landlord'))
-        numberOfUserAccount = <?php echo json_encode($numberOfUserAccount)?>;
-        $.ajax({
-            type: 'GET',
-            async: false,
-            url: '{{route("package.fetchData", $general_setting->package_id)}}',
-            success: function(data) {
-                if(data['number_of_user_account'] > 0 && data['number_of_user_account'] <= numberOfUserAccount) {
-                    localStorage.setItem("message", "You don't have permission to create another user account as you already exceed the limit! Subscribe to another package if you wants more!");
-                    location.href = "{{route('user.index')}}";
+                @if($errors->any())
+                    <div class="auth-alert auth-alert-danger" role="alert">
+                        <div class="auth-alert-icon"><i class="fa fa-exclamation-triangle"></i></div>
+                        <div class="auth-alert-content">
+                            <div class="auth-alert-title">Please fix the highlighted fields</div>
+                            <div class="auth-alert-message">{{ $errors->first() }}</div>
+                        </div>
+                    </div>
+                @endif
+
+                <form method="POST" action="{{ route('register') }}" id="saas-register-form">
+                    @csrf
+
+                    <div class="register-section-title">1. Business Profile &amp; Industry Vertical</div>
+                    <div class="register-grid-2">
+                        <div class="form-group-modern">
+                            <label for="reg-legal-name" class="modern-label">Business / Legal Name *</label>
+                            <input id="reg-legal-name" type="text" name="legal_name" class="form-control modern-input" value="{{ old('legal_name') }}" required maxlength="255" placeholder="e.g. Lenzbreeze Opticals Pvt Ltd">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-trade-name" class="modern-label">Trade / Brand Name</label>
+                            <input id="reg-trade-name" type="text" name="trade_name" class="form-control modern-input" value="{{ old('trade_name') }}" maxlength="255" placeholder="e.g. Lenzbreeze">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-industry" class="modern-label">Industry Vertical *</label>
+                            <select id="reg-industry" name="industry" class="form-control modern-input" required>
+                                @foreach($industries as $key => $label)
+                                    <option value="{{ $key }}" @selected(old('industry', 'general_trading') === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-subtype" class="modern-label">Business Type *</label>
+                            <select id="reg-subtype" name="subtype" class="form-control modern-input" required></select>
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-state" class="modern-label">State</label>
+                            <select id="reg-state" name="state_code" class="form-control modern-input">
+                                <option value="">Select State (optional)</option>
+                                @foreach($states as $code => $stateName)
+                                    <option value="{{ $code }}" @selected(old('state_code') === (string) $code)>{{ $code }} — {{ $stateName }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-gstin" class="modern-label">GSTIN (Optional)</label>
+                            <input id="reg-gstin" type="text" name="gstin" class="form-control modern-input" value="{{ old('gstin') }}" maxlength="30" placeholder="e.g. 33AABCU9603R1ZM">
+                        </div>
+                    </div>
+
+                    <div class="register-section-title">2. Admin Login Credentials</div>
+                    <div class="register-grid-2">
+                        <div class="form-group-modern">
+                            <label for="reg-name" class="modern-label">Admin Full Name / Username *</label>
+                            <input id="reg-name" type="text" name="name" class="form-control modern-input" value="{{ old('name') }}" required maxlength="255" placeholder="e.g. Ramesh Kumar">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-email" class="modern-label">Admin Email (Login) *</label>
+                            <input id="reg-email" type="email" name="email" class="form-control modern-input" value="{{ old('email') }}" required maxlength="255" placeholder="admin@yourcompany.com">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-phone" class="modern-label">Phone Number *</label>
+                            <input id="reg-phone" type="text" name="phone_number" class="form-control modern-input" value="{{ old('phone_number') }}" required maxlength="50" placeholder="+91 98765 43210">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-password" class="modern-label">Password (8+ chars) *</label>
+                            <input id="reg-password" type="password" name="password" class="form-control modern-input" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="reg-password-confirm" class="modern-label">Confirm Password *</label>
+                            <input id="reg-password-confirm" type="password" name="password_confirmation" class="form-control modern-input" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+                        </div>
+                    </div>
+
+                    <div class="register-section-title">3. Choose Subscription Plan</div>
+                    <div class="register-plan-grid" id="reg-plan-grid">
+                        @foreach($plans as $plan)
+                            @php
+                                $isTrial = $plan->code === 'trial' || $plan->billing_cycle === 'trial' || (float) $plan->price <= 0;
+                                $isSelected = $selectedPlanCode === $plan->code;
+                                $modCount = count($plan->modules_json ?? []);
+                            @endphp
+                            <label class="register-plan-card {{ $isSelected ? 'is-selected' : '' }}" data-plan-card>
+                                <input type="radio"
+                                       name="saas_plan"
+                                       value="{{ $plan->code }}"
+                                       data-trial="{{ $isTrial ? '1' : '0' }}"
+                                       data-price="{{ (float) $plan->price }}"
+                                       data-currency="{{ $plan->currency_code }}"
+                                       data-cycle="{{ $plan->billing_cycle }}"
+                                       data-name="{{ $plan->name }}"
+                                       @checked($isSelected)
+                                       required>
+                                <span class="register-plan-badge {{ $isTrial ? '' : 'is-paid' }}">
+                                    {{ $isTrial ? 'Free Trial · Instant Access' : 'Razorpay Checkout' }}
+                                </span>
+                                <span class="register-plan-name">{{ $plan->name }}</span>
+                                <span class="register-plan-price">
+                                    @if($isTrial)
+                                        Free ({{ $plan->trial_days }} Days)
+                                    @else
+                                        {{ $plan->currency_code }} {{ number_format((float) $plan->price, 0) }} / {{ $plan->billing_cycle }}
+                                    @endif
+                                </span>
+                                <span class="register-plan-meta">
+                                    {{ $modCount }}/{{ $totalModules }} modules ·
+                                    {{ $plan->max_users ?? 'Unlimited' }} users ·
+                                    {{ $plan->max_branches ?? 'Unlimited' }} branches
+                                    @if(($plan->ai_monthly_credits ?? 0) > 0)
+                                        · {{ number_format((int) $plan->ai_monthly_credits) }} AI credits
+                                    @endif
+                                </span>
+                            </label>
+                        @endforeach
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-block btn-modern-submit" id="reg-submit-btn">
+                        <span id="reg-submit-label">Start Workspace</span>
+                        <i class="fa fa-arrow-right ml-2"></i>
+                    </button>
+                </form>
+
+                <p class="register-section mt-3 text-center">
+                    {{ __('db.Already have an account?') }}
+                    <a href="{{ url('login') }}" class="signup">{{ __('db.LogIn') }}</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{{ asset('vendor/jquery/jquery.min.js') }}"></script>
+<script>
+(function () {
+    var subtypes = @json($subtypes);
+    var subtypeLabels = @json($subtypeLabels);
+    var initialSubtype = @json(old('subtype', ''));
+    var indSel = document.getElementById('reg-industry');
+    var subSel = document.getElementById('reg-subtype');
+
+    function populateSubtypes() {
+        subSel.innerHTML = '';
+        var map = subtypes[indSel.value] || {};
+        Object.keys(map).forEach(function (k) {
+            var label = subtypeLabels[k] || k.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+            var opt = new Option(label, k);
+            if (initialSubtype && initialSubtype === k) {
+                opt.selected = true;
+            }
+            subSel.appendChild(opt);
+        });
+    }
+    if (indSel && subSel) {
+        indSel.addEventListener('change', function () {
+            initialSubtype = '';
+            populateSubtypes();
+        });
+        populateSubtypes();
+    }
+
+    var cards = Array.prototype.slice.call(document.querySelectorAll('[data-plan-card]'));
+    var submitLabel = document.getElementById('reg-submit-label');
+
+    function syncSelectedPlan() {
+        cards.forEach(function (card) {
+            var radio = card.querySelector('input[type="radio"]');
+            var checked = radio && radio.checked;
+            card.classList.toggle('is-selected', !!checked);
+            if (checked && submitLabel) {
+                if (radio.dataset.trial === '1') {
+                    submitLabel.textContent = 'Start 14-Day Free Trial';
+                } else {
+                    var price = Number(radio.dataset.price || 0).toLocaleString('en-IN');
+                    submitLabel.textContent = 'Continue to Razorpay (' + radio.dataset.currency + ' ' + price + '/' + radio.dataset.cycle + ')';
                 }
             }
         });
-    @endif
-      // ------------------------------------------------------- //
-    // Material Inputs
-    // ------------------------------------------------------ //
+    }
 
-        var materialInputs = $('input.input-material');
-
-        // activate labels for prefilled values
-        materialInputs.filter(function() { return $(this).val() !== ""; }).siblings('.label-material').addClass('active');
-
-        // move label on focus
-        materialInputs.on('focus', function () {
-            $(this).siblings('.label-material').addClass('active');
-        });
-
-        // remove/keep label on blur
-        materialInputs.on('blur', function () {
-            $(this).siblings('.label-material').removeClass('active');
-
-            if ($(this).val() !== '') {
-                $(this).siblings('.label-material').addClass('active');
-            } else {
-                $(this).siblings('.label-material').removeClass('active');
-            }
-        });
-
-
-        $("#biller-id").hide();
-        $("#warehouse-id").hide();
-        $("#customer-section").hide();
-
-        $("#role-id").on("change", function () {
-            if($(this).val() == '5') {
-              $("#customer-section").show(300);
-              $(".customer-field").prop('required', true);
-              $("#biller-id").hide(300);
-              $("#warehouse-id").hide(300);
-              $("select[name='biller_id']").prop('required', false);
-              $("select[name='warehouse_id']").prop('required', false);
-            }
-            else if($(this).val() > 2) {
-              $("#customer-section").hide(300);
-              $("#biller-id").show(300);
-              $("#warehouse-id").show(300);
-              $("select[name='biller_id']").prop('required', true);
-              $("select[name='warehouse_id']").prop('required', true);
-              $(".customer-field").prop('required', false);
-            }
-            else {
-              $("#biller-id").hide(300);
-              $("#warehouse-id").hide(300);
-              $("#customer-section").hide(300);
-              $("select[name='biller_id']").prop('required', false);
-              $("select[name='warehouse_id']").prop('required', false);
-              $(".customer-field").prop('required', false);
-            }
-        });
-    </script>
-  </body>
+    cards.forEach(function (card) {
+        var radio = card.querySelector('input[type="radio"]');
+        if (radio) {
+            radio.addEventListener('change', syncSelectedPlan);
+        }
+    });
+    syncSelectedPlan();
+})();
+</script>
+</body>
 </html>

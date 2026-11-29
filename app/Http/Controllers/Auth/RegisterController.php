@@ -2,114 +2,138 @@
 
 namespace App\Http\Controllers\Auth;
 
-use App\Models\User;
-use App\Models\Customer;
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Foundation\Auth\RegistersUsers;
-use Illuminate\Validation\Rule;
-use App\Models\Roles;
-use App\Models\CustomerGroup;
-use App\Models\Biller;
-use App\Models\Warehouse;
+use App\Models\Platform\SaasPlan;
+use App\Models\Platform\SaasRegistrationOrder;
+use App\Services\Industry\IndustryCatalog;
+use App\Services\Platform\CapabilityCatalog;
+use App\Services\Platform\LicenseService;
+use App\Services\Platform\TenantRegistrationService;
+use App\Services\Tax\Gstin;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class RegisterController extends Controller
 {
-    /*
-    |--------------------------------------------------------------------------
-    | Register Controller
-    |--------------------------------------------------------------------------
-    |
-    | This controller handles the registration of new users as well as their
-    | validation and creation. By default this controller uses a trait to
-    | provide this functionality without requiring any additional code.
-    |
-    */
+    protected $redirectTo = '/select-company';
 
-    use RegistersUsers;
-
-    /**
-     * Where to redirect users after registration.
-     *
-     * @var string
-     */
-    protected $redirectTo = '/';
-
-    /**
-     * Create a new controller instance.
-     *
-     * @return void
-     */
-    public function __construct()
-    {
+    public function __construct(
+        private TenantRegistrationService $registration,
+        private LicenseService $licenses,
+    ) {
         $this->middleware('guest');
     }
 
-    /**
-     * Show the application registration form.
-     *
-     * @return \Illuminate\View\View
-     */
     public function showRegistrationForm()
     {
-        $lims_role_list = Roles::where('is_active', true)->get();
-        $lims_customer_group_list = CustomerGroup::where('is_active', true)->get();
-        $lims_biller_list = Biller::where('is_active', true)->get();
-        $lims_warehouse_list = Warehouse::where('is_active', true)->get();
-        $numberOfUserAccount = User::where('is_active', true)->count();
-        return view('backend.auth.register', compact('lims_role_list', 'lims_customer_group_list', 'lims_biller_list', 'lims_warehouse_list', 'numberOfUserAccount'));
-    }
+        $this->licenses->ensurePlansSeeded();
 
-    /**
-     * Get a validator for an incoming registration request.
-     *
-     * @param  array  $data
-     * @return \Illuminate\Contracts\Validation\Validator
-     */
-    protected function validator(array $data)
-    {
-        return Validator::make($data, [
-            'name' => 'required|string|max:255|unique:users',
-            'email' => [
-                'email',
-                'max:255',
-                    Rule::unique('users')->where(function ($query) {
-                    return $query->where('is_deleted', false);
-                }),
-            ],
-            'password' => 'required|string|confirmed',
+        $general_setting = Cache::remember('general_setting', 60 * 60 * 24 * 365, function () {
+            return Schema::hasTable('general_settings')
+                ? DB::table('general_settings')->latest()->first()
+                : null;
+        });
+
+        $plans = Schema::hasTable('saas_plans')
+            ? SaasPlan::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get()
+            : collect();
+
+        return view('backend.auth.register', [
+            'general_setting' => $general_setting,
+            'plans' => $plans,
+            'industries' => collect(CapabilityCatalog::PROFILES)->map(fn ($p) => $p[0])->all(),
+            'subtypes' => IndustryCatalog::SUBTYPES,
+            'subtypeLabels' => IndustryCatalog::SUBTYPE_LABELS,
+            'states' => array_diff_key(Gstin::$states, ['97' => 1]),
+            'totalModules' => count(CapabilityCatalog::DEFINITIONS),
         ]);
     }
 
-    /**
-     * Create a new user instance after a valid registration.
-     *
-     * @param  array  $data
-     * @return \App\Models\User
-     */
-    protected function create(array $data)
+    public function register(Request $request)
     {
-        $data['is_active'] = false;
-        $user = User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'phone' => $data['phone_number'],
-            'company_name' => $data['company_name'],
-            'role_id' => $data['role_id'],
-            'biller_id' => $data['biller_id'],
-            'warehouse_id' => $data['warehouse_id'],
-            'is_active' => $data['is_active'],
-            'is_deleted' => false,
-            'password' => bcrypt($data['password']),
-        ]);
+        $result = $this->registration->startRegistration($request->all());
 
-        if($data['role_id'] == 5) {
-            $data['name'] = $data['customer_name'];
-            $data['user_id'] = $user->id;
-            $data['is_active'] = true;
-            Customer::create($data);
+        if (!$result['requires_payment']) {
+            Auth::login($result['user']);
+            $request->session()->regenerate();
+            $request->session()->forget(['company_id', 'branch_id', 'financial_year_id']);
+
+            return redirect()->route('company.select')
+                ->with('message', 'Welcome to zoloERP! Your 14-day free trial workspace is ready.');
         }
 
-        return $user;
+        return redirect()->route('register.payment', ['orderToken' => $result['order']->order_token]);
+    }
+
+    public function showPayment(string $orderToken)
+    {
+        $order = SaasRegistrationOrder::with('plan')
+            ->where('order_token', $orderToken)
+            ->firstOrFail();
+
+        if ($order->status === 'completed') {
+            return redirect()->route('login')
+                ->with('message', 'Payment already verified and workspace activated. Please sign in with ' . $order->admin_email . '.');
+        }
+
+        $creds = $this->registration->resolveRazorpayCredentials();
+        $general_setting = Schema::hasTable('general_settings')
+            ? DB::table('general_settings')->latest()->first()
+            : null;
+
+        return view('backend.auth.register_payment', [
+            'order' => $order,
+            'plan' => $order->plan,
+            'razorpayKey' => $creds['key'],
+            'amountMinor' => (int) round(((float) $order->amount) * 100),
+            'industries' => collect(CapabilityCatalog::PROFILES)->map(fn ($p) => $p[0])->all(),
+            'subtypeLabel' => IndustryCatalog::subtypeLabel($order->subtype),
+            'general_setting' => $general_setting,
+        ]);
+    }
+
+    public function verifyPayment(Request $request)
+    {
+        $data = $request->validate([
+            'order_token' => 'required|string|max:64',
+            'razorpay_order_id' => 'required|string|max:100',
+            'razorpay_payment_id' => 'required|string|max:100',
+            'razorpay_signature' => 'required|string|max:255',
+        ]);
+
+        try {
+            $result = $this->registration->completePaidRegistration(
+                $data['order_token'],
+                $data['razorpay_order_id'],
+                $data['razorpay_payment_id'],
+                $data['razorpay_signature']
+            );
+        } catch (ValidationException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['status' => 'failed', 'errors' => $e->errors()], 422);
+            }
+            return redirect()->route('register.payment', ['orderToken' => $data['order_token']])
+                ->withErrors($e->errors());
+        }
+
+        Auth::login($result['user']);
+        $request->session()->regenerate();
+        $request->session()->forget(['company_id', 'branch_id', 'financial_year_id']);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => 'success',
+                'redirect' => route('company.select'),
+                'company_id' => $result['company']->id,
+                'license_key' => $result['license']->license_key,
+            ]);
+        }
+
+        return redirect()->route('company.select')
+            ->with('message', 'Payment confirmed! Your ' . ($result['license']->plan?->name ?? 'SaaS') . ' workspace is active.');
     }
 }
