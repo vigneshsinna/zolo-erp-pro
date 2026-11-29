@@ -450,6 +450,7 @@ class DeveloperController extends Controller
             ]);
             $this->syncCompanies($user->id, $data['company_ids']);
         });
+        CompanyDirectoryService::clearCache();
 
         return redirect()->route('developer.index', ['tab' => 'admins'])
             ->with('message', 'Admin '.$data['name'].' created. They can sign in with '.$data['email'].'.');
@@ -460,6 +461,7 @@ class DeveloperController extends Controller
         $this->authorizeDeveloper();
         $admin = $this->admin($user);
         $admin->forceFill(['is_active' => !$admin->is_active])->save();
+        CompanyDirectoryService::clearCache();
 
         return redirect()->route('developer.index', ['tab' => 'admins'])
             ->with('message', $admin->name.' is now '.($admin->is_active ? 'active' : 'blocked from signing in').'.');
@@ -485,6 +487,7 @@ class DeveloperController extends Controller
             'company_ids.*' => 'integer|exists:companies,id',
         ], ['company_ids.required' => 'An admin needs at least one company. Block the login instead to stop all access.']);
         DB::transaction(fn () => $this->syncCompanies($admin->id, $data['company_ids']));
+        CompanyDirectoryService::clearCache();
 
         return redirect()->route('developer.index', ['tab' => 'admins'])
             ->with('message', 'Companies of '.$admin->name.' updated.');

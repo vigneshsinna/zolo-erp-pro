@@ -32,9 +32,14 @@ class CompanyDirectoryService
     {
         self::$requestCache = [];
         try {
-            Cache::increment('company_directory_global_version');
+            // Seed v1 before incrementing so first clear moves v1 -> v2 instead of initializing at 1.
+            Cache::add('company_directory_global_version', 1, 86400 * 30);
+            $next = Cache::increment('company_directory_global_version');
+            if ($next === false || (int) $next <= 1) {
+                Cache::put('company_directory_global_version', (int) round(microtime(true) * 1000), 86400 * 30);
+            }
         } catch (\Throwable $e) {
-            Cache::put('company_directory_global_version', time(), 86400 * 30);
+            Cache::put('company_directory_global_version', (int) round(microtime(true) * 1000), 86400 * 30);
         }
     }
     /** Installation administrators (Admin/Owner) create groups and ungrouped companies. */
@@ -244,7 +249,7 @@ class CompanyDirectoryService
             throw ValidationException::withMessages(['subtype' => 'Select a business type for this industry.']);
         }
 
-        return DB::transaction(function () use ($actor, $groupId, $data, $input, $logo) {
+        $company = DB::transaction(function () use ($actor, $groupId, $data, $input, $logo) {
             $company = Company::create([
                 'company_group_id' => $groupId, 'code' => $data['code'], 'legal_name' => $data['legal_name'],
                 'trade_name' => $data['trade_name'] ?? null, 'country_code' => 'IN', 'state_code' => $data['state_code'] ?? null,
@@ -285,10 +290,6 @@ class CompanyDirectoryService
                     'subtype' => $data['subtype'], 'branch_id' => $branch->id, 'financial_year_id' => $year->id,
                     'idempotency_key' => $input['idempotency_key'] ?? null], JSON_THROW_ON_ERROR),
                 'created_at' => now()]);
-
-            if (Schema::hasTable('ai_feature_settings')) {
-                app(\App\Ai\Services\AiFeatureGate::class)->provisionCompanyDefaults($company->id, $actor);
-            }
 
             if (Schema::hasTable('ai_feature_settings')) {
                 app(\App\Ai\Services\AiFeatureGate::class)->provisionCompanyDefaults($company->id, $actor);

@@ -29,15 +29,15 @@
     function stopAudioContext() {
         isPcmRecording = false;
         if (audioProcessor) {
-            try { audioProcessor.disconnect(); } catch (_) {}
+            try { audioProcessor.disconnect(); } catch (_) { }
             audioProcessor = null;
         }
         if (audioSource) {
-            try { audioSource.disconnect(); } catch (_) {}
+            try { audioSource.disconnect(); } catch (_) { }
             audioSource = null;
         }
         if (audioContext && audioContext.state !== 'closed') {
-            try { audioContext.close(); } catch (_) {}
+            try { audioContext.close(); } catch (_) { }
             audioContext = null;
         }
     }
@@ -390,7 +390,7 @@
         if (isImage || isAudio) {
             try {
                 previewUrl = URL.createObjectURL(file);
-            } catch (_) {}
+            } catch (_) { }
         }
         stagedAttachment = {
             file: file,
@@ -409,7 +409,7 @@
             if (stagedAttachment.previewUrl) {
                 try {
                     URL.revokeObjectURL(stagedAttachment.previewUrl);
-                } catch (_) {}
+                } catch (_) { }
             }
             stagedAttachment = null;
         }
@@ -451,7 +451,7 @@
                 $('#chat-messages'),
                 function (snapshot) {
                     if (targetStaged.previewUrl) {
-                        try { URL.revokeObjectURL(targetStaged.previewUrl); } catch (_) {}
+                        try { URL.revokeObjectURL(targetStaged.previewUrl); } catch (_) { }
                     }
                     if (callback) callback(null, snapshot);
                 },
@@ -501,7 +501,7 @@
                 success: function (res) {
                     $('#' + placeholderId).remove();
                     if (targetStaged.previewUrl) {
-                        try { URL.revokeObjectURL(targetStaged.previewUrl); } catch (_) {}
+                        try { URL.revokeObjectURL(targetStaged.previewUrl); } catch (_) { }
                     }
                     if (!isResponseCurrent(prepareEpoch, res?.media?.thread_id)) {
                         return;
@@ -542,7 +542,7 @@
                             stagedAttachment = targetStaged;
                             renderAttachedChips();
                         } else if (targetStaged.previewUrl) {
-                            try { URL.revokeObjectURL(targetStaged.previewUrl); } catch (_) {}
+                            try { URL.revokeObjectURL(targetStaged.previewUrl); } catch (_) { }
                         }
 
                         let errMsg = '[' + code + '] ' + msg;
@@ -875,15 +875,260 @@
         $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
     }
 
+    const ACTION_META_MAP = {
+        'sales_invoice.create.v1': {
+            label: 'Sales Invoice', reviewTitle: 'Sales Invoice Review', partyRole: 'customer', partyLabel: 'Customer',
+            rateField: 'net_unit_price', rateLabel: 'Unit Price (₹)', unitField: 'sale_unit_id', invoiceNoField: 'customer_reference_no',
+            isSales: true, isPurchase: false, approveBtn: 'Approve & Create Invoice', editBtn: 'Edit Invoice', pdfDocType: 'sale',
+        },
+        'sales_order.create.v1': {
+            label: 'Sales Order', reviewTitle: 'Sales Order Review', partyRole: 'customer', partyLabel: 'Customer',
+            rateField: 'net_unit_price', rateLabel: 'Unit Price (₹)', unitField: 'sale_unit_id', invoiceNoField: 'customer_reference_no',
+            isSales: true, isPurchase: false, approveBtn: 'Approve & Create SO', editBtn: 'Edit SO', pdfDocType: 'sales-order',
+        },
+        'quotation.create.v1': {
+            label: 'Quotation', reviewTitle: 'Quotation Review', partyRole: 'customer', partyLabel: 'Customer',
+            rateField: 'net_unit_price', rateLabel: 'Unit Price (₹)', unitField: 'sale_unit_id', invoiceNoField: 'customer_reference_no',
+            isSales: true, isPurchase: false, approveBtn: 'Approve & Create Quotation', editBtn: 'Edit Quotation', pdfDocType: 'quotation',
+        },
+        'delivery_challan.create.v1': {
+            label: 'Delivery Challan', reviewTitle: 'Delivery Challan Review', partyRole: 'customer', partyLabel: 'Customer',
+            rateField: 'net_unit_price', rateLabel: 'Unit Price (₹)', unitField: 'sale_unit_id', invoiceNoField: 'customer_reference_no',
+            isSales: true, isPurchase: false, approveBtn: 'Approve & Create Challan', editBtn: 'Edit Challan', pdfDocType: 'delivery-challan',
+        },
+        'purchase_bill.create.v1': {
+            label: 'Purchase Bill', reviewTitle: 'Purchase Bill Review', partyRole: 'supplier', partyLabel: 'Supplier',
+            rateField: 'net_unit_cost', rateLabel: 'Unit Cost (₹)', unitField: 'purchase_unit_id', invoiceNoField: 'supplier_invoice_no',
+            isSales: false, isPurchase: true, approveBtn: 'Approve & Create Bill', editBtn: 'Edit Bill', pdfDocType: 'purchase',
+        },
+        'purchase_order.create.v1': {
+            label: 'Purchase Order', reviewTitle: 'Purchase Order Review', partyRole: 'supplier', partyLabel: 'Supplier',
+            rateField: 'net_unit_cost', rateLabel: 'Unit Cost (₹)', unitField: 'purchase_unit_id', invoiceNoField: 'note',
+            isSales: false, isPurchase: true, approveBtn: 'Approve & Create PO', editBtn: 'Edit PO', pdfDocType: 'purchase-order',
+        },
+        'grn.create.v1': {
+            label: 'Goods Received Note', reviewTitle: 'GRN Review', partyRole: 'supplier', partyLabel: 'Supplier',
+            rateField: 'net_unit_cost', rateLabel: 'Unit Cost (₹)', unitField: 'purchase_unit_id', invoiceNoField: 'supplier_invoice_no',
+            isSales: false, isPurchase: true, approveBtn: 'Approve & Create GRN', editBtn: 'Edit GRN', pdfDocType: 'grn',
+        },
+    };
+
+    function parseJsonSafe(val, fallback) {
+        if (!val) return fallback;
+        if (typeof val === 'object') return val;
+        if (typeof val === 'string') {
+            try { return JSON.parse(val); } catch (_) { return fallback; }
+        }
+        return fallback;
+    }
+
+    function normalizeWorkflowReview(raw, fallbackActionKey) {
+        const payload = raw || {};
+        const task = payload.task || {};
+        const actionKey = payload.action_key
+            || payload.draft?.action_key
+            || task.action_key
+            || task.intent_action
+            || payload.proposal?.action_key
+            || payload.clarification?.action_key
+            || fallbackActionKey
+            || 'purchase_bill.create.v1';
+
+        const meta = ACTION_META_MAP[actionKey] || {
+            label: 'Commercial Action', reviewTitle: 'Commercial Action Review',
+            partyRole: actionKey.startsWith('sales_') || actionKey.startsWith('quotation') || actionKey.startsWith('delivery_') ? 'customer' : 'supplier',
+            partyLabel: actionKey.startsWith('sales_') ? 'Customer' : 'Supplier',
+            rateField: actionKey.startsWith('purchase_') || actionKey.startsWith('grn') ? 'net_unit_cost' : 'net_unit_price',
+            rateLabel: 'Rate (₹)', unitField: 'unit_id', invoiceNoField: 'note',
+            isSales: !actionKey.startsWith('purchase_') && !actionKey.startsWith('grn'),
+            isPurchase: actionKey.startsWith('purchase_') || actionKey.startsWith('grn'),
+            approveBtn: 'Approve & Create', editBtn: 'Edit Details', pdfDocType: 'purchase',
+        };
+
+        let proposal = payload.proposal || null;
+        if (proposal) {
+            const decodedPreview = proposal.preview || parseJsonSafe(proposal.preview_json, {});
+            const decodedPayload = proposal.payload || parseJsonSafe(proposal.payload_json, {});
+            proposal = Object.assign({}, proposal, {
+                id: proposal.id || proposal.proposal_id,
+                preview: decodedPreview,
+                payload: decodedPayload,
+                version: Number(proposal.version || 1),
+                is_stale: Boolean(proposal.is_stale),
+            });
+        }
+
+        const legacyMissingFields = Array.isArray(payload.clarification?.missing_fields)
+            ? payload.clarification.missing_fields
+            : [];
+        const rawReqInputs = Array.isArray(payload.evaluation?.required_inputs) && payload.evaluation.required_inputs.length > 0
+            ? payload.evaluation.required_inputs
+            : (Array.isArray(payload.clarification?.required_inputs) && payload.clarification.required_inputs.length > 0
+                ? payload.clarification.required_inputs
+                : legacyMissingFields.map(function (f) {
+                    return {
+                        field: f,
+                        label: f,
+                        reason: payload.clarification?.message || 'Required',
+                    };
+                }));
+
+        const evaluation = payload.evaluation
+            ? Object.assign({}, payload.evaluation, { required_inputs: rawReqInputs })
+            : {
+                is_ready: Boolean(payload.can_prepare_proposal),
+                confirmed_fields: payload.clarification?.confirmed_fields || [],
+                required_inputs: rawReqInputs,
+                pending_checks: payload.clarification?.pending_checks || [],
+            };
+
+        const rawDraft = payload.draft || null;
+        const preview = (proposal && proposal.preview) || {};
+        const ext = payload.extraction?.extracted || {};
+        const slots = task.slots || {};
+        const rawLines = (rawDraft && Array.isArray(rawDraft.lines))
+            ? rawDraft.lines
+            : (preview.items || preview.lines || payload.clarification?.line_items || slots.items || ext.lines || []);
+
+        const normalizedLines = rawLines.map(function (line, idx) {
+            const opt = line.optical || (line.optical_spec && typeof line.optical_spec === 'object' ? line.optical_spec : {});
+            const lrVal = opt.lr ?? line.lr ?? '';
+            const sphVal = opt.sph ?? line.sph ?? '';
+            const cylVal = opt.cyl ?? line.cyl ?? '';
+            const axisVal = opt.axis ?? line.axis ?? '';
+            const addVal = opt.addition ?? line.addition ?? '';
+            const baseVal = opt.base ?? line.base ?? '';
+            const diaVal = opt.dia ?? line.dia ?? '';
+            const hasOpt = Boolean(opt.has_optical || lrVal !== '' || sphVal !== '' || cylVal !== '' || axisVal !== '' || addVal !== '' || baseVal !== '' || diaVal !== '');
+
+            const rateVal = meta.isSales
+                ? (line.net_unit_price !== undefined ? line.net_unit_price : (line.rate !== undefined ? line.rate : (line.unit_price !== undefined ? line.unit_price : null)))
+                : (line.net_unit_cost !== undefined ? line.net_unit_cost : (line.rate !== undefined ? line.rate : null));
+
+            return Object.assign({}, line, {
+                index: line.index ?? idx,
+                client_line_id: line.client_line_id || ('line-' + idx),
+                product_id: line.product_id || null,
+                product_name: line.product_name || line.name || line.product_query || line.description || '',
+                product_query: line.product_query || line.product_name || line.description || '',
+                product_code: line.product_code || line.sku_or_hsn || '',
+                unit_id: line.unit_id ?? line[meta.unitField] ?? null,
+                unit_label: line.unit_label || line.uom || '',
+                qty: line.qty !== undefined && line.qty !== null ? String(line.qty) : (line.quantity !== undefined && line.quantity !== null ? String(line.quantity) : ''),
+                rate: rateVal !== undefined && rateVal !== null ? String(rateVal) : '',
+                line_total: line.line_total !== undefined && line.line_total !== null ? String(line.line_total) : (line.total !== undefined && line.total !== null ? String(line.total) : ''),
+                optical: {
+                    has_optical: hasOpt,
+                    lr: lrVal !== null && lrVal !== undefined ? String(lrVal) : '',
+                    sph: sphVal !== null && sphVal !== undefined ? String(sphVal) : '',
+                    cyl: cylVal !== null && cylVal !== undefined ? String(cylVal) : '',
+                    axis: axisVal !== null && axisVal !== undefined ? String(axisVal) : '',
+                    addition: addVal !== null && addVal !== undefined ? String(addVal) : '',
+                    base: baseVal !== null && baseVal !== undefined ? String(baseVal) : '',
+                    dia: diaVal !== null && diaVal !== undefined ? String(diaVal) : '',
+                },
+            });
+        });
+
+        const draft = rawDraft ? Object.assign({}, rawDraft, { lines: normalizedLines }) : {
+            action_key: actionKey,
+            transaction_label: meta.label,
+            review_title: meta.reviewTitle,
+            party: {
+                role: meta.partyRole,
+                label: meta.partyLabel,
+                id: meta.isSales ? (slots.customer_id || preview.customer?.id || null) : (slots.supplier_id || preview.supplier?.id || null),
+                name: meta.isSales
+                    ? (preview.customer?.name || preview.customer_name || slots.customer_query || ext.buyer_name || null)
+                    : (preview.supplier?.name || slots.supplier_query || ext.supplier_name || null),
+                status: (meta.isSales ? (slots.customer_id || preview.customer?.id) : (slots.supplier_id || preview.supplier?.id)) ? 'resolved' : 'missing',
+            },
+            warehouse: {
+                id: slots.warehouse_id || preview.warehouse?.id || null,
+                name: preview.warehouse?.name || slots.warehouse_name || slots.warehouse_query || null,
+                status: (slots.warehouse_id || preview.warehouse?.id) ? 'resolved' : 'missing',
+            },
+            header: {
+                date: slots.date || preview.date || preview.order_date || ext.invoice_date || null,
+                invoice_number: slots[meta.invoiceNoField] || preview.supplier_invoice_no || preview.reference_no || ext.invoice_number || null,
+                supplier_invoice_no: slots.supplier_invoice_no || preview.supplier_invoice_no || null,
+                customer_reference_no: slots.customer_reference_no || preview.reference_no || null,
+                payment_terms_type: slots.payment_terms_type || null,
+                credit_days: slots.credit_days || null,
+                is_non_gst: Boolean(slots.is_non_gst),
+                note: slots.note || null,
+                customer_order_no: slots.customer_order_no || null,
+                doctor_name: slots.doctor_name || null,
+                order_type: slots.order_type || null,
+                patient_name: slots.patient_name || null,
+                delivery_date: slots.delivery_date || null,
+            },
+            lines: normalizedLines,
+            available_units: payload.available_units || [],
+            totals: preview.totals || preview.summary || payload.clarification?.totals || {
+                validated: false,
+                subtotal: null,
+                tax_total: null,
+                grand_total: null,
+            },
+            source_totals: { total_amount: ext.total_amount ?? null },
+            is_optical_profile: Boolean(normalizedLines.some(function (l) { return l.optical.has_optical; }) || slots.customer_order_no || slots.doctor_name || slots.order_type),
+        };
+
+        const receipt = payload.receipt || (payload.execution && payload.execution.receipt) || null;
+        const canPrepareProposal = Boolean(
+            payload.can_prepare_proposal !== undefined
+                ? payload.can_prepare_proposal
+                : (evaluation.is_ready && !receipt)
+        );
+
+        let canonicalStatus = payload.status || payload.task_status || task.status || null;
+        if (!canonicalStatus) {
+            canonicalStatus = receipt ? 'completed' : ((proposal && !proposal.is_stale) ? 'proposal_created' : 'needs_input');
+        }
+
+        return {
+            raw: payload,
+            contractVersion: Number(payload.contract_version || 1),
+            status: canonicalStatus,
+            taskStatus: payload.task_status || task.status || canonicalStatus,
+            actionKey: actionKey,
+            meta: meta,
+            taskId: payload.task_id || task.id || payload.media?.workflow_task_id || null,
+            taskRevision: Number(payload.task_revision ?? task.revision ?? payload.clarification?.task_revision ?? 1),
+            task: task,
+            evaluation: evaluation,
+            clarification: payload.clarification || null,
+            draft: draft,
+            proposal: proposal,
+            receipt: receipt,
+            media: payload.media || null,
+            extraction: payload.extraction || null,
+            dependentMasters: payload.dependent_masters || {},
+            dependentMaster: payload.dependent_master || null,
+            canPrepareProposal: canPrepareProposal,
+            message: payload.message || null,
+            errorCode: payload.error_code || null,
+        };
+    }
+
+    function newClientRequestId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'req-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    }
+
     function renderUnifiedWorkflowCard(res, companionText, stagedRef, mount) {
-        const ws = getWs();
         const aiBaseUrl = resolveAiBaseUrl();
         if (['needs_intent_confirmation', 'source_role_conflict', 'needs_source_confirmation', 'active_task_conflict', 'readonly_summary'].includes(res.status)) {
             renderDecisionCard(res, companionText, mount);
             return;
         }
+
         const actionCandidates = [
             res.action_key,
+            res.draft?.action_key,
             res.task?.action_key,
             res.clarification?.action_key,
             res.proposal?.action_key,
@@ -891,149 +1136,178 @@
             res.normalized_input?.intent_key,
         ].filter(Boolean);
         const actionTypes = new Set(actionCandidates);
-        const allowedActions = new Set([
-            'purchase_order.create.v1', 'purchase_bill.create.v1',
-            'sales_order.create.v1', 'sales_invoice.create.v1',
-            'delivery_challan.create.v1', 'quotation.create.v1',
-        ]);
+        const allowedActions = new Set(Object.keys(ACTION_META_MAP));
+
         if (actionTypes.size !== 1 || !allowedActions.has(actionCandidates[0])) {
             const warning = $('<section class="alert alert-warning my-3" role="alert"></section>')
                 .text('The requested ERP transaction type is missing or conflicting. Nothing was prepared or approved. Confirm the intended transaction in chat.');
             (mount || $('#chat-messages')).append(warning);
             return;
         }
+
         const verifiedActionKey = actionCandidates[0];
-        const media = res.media || {};
-        const extraction = res.extraction || {};
-        const taskId = res.task_id || (res.task && res.task.id) || media.workflow_task_id;
+        const initialMedia = res.media || {};
+        const initialExtraction = res.extraction || {};
+        const baseTaskId = res.task_id || (res.task && res.task.id) || initialMedia.workflow_task_id;
 
-        const container = $('<div class="d-flex mb-3 justify-content-start ai-unified-workflow-wrap"></div>');
-        const bubble = $('<div class="chat-bubble chat-assistant shadow-sm w-100 ai-media-review-bubble"></div>');
-        const card = $('<div class="card border shadow-none ai-unified-card" data-media-id="' + escapeText(media.id || '') + '" data-task-id="' + escapeText(taskId || '') + '"></div>');
-
-        bubble.append(card);
-        container.append(bubble);
-        $('.ai-welcome-box').remove();
-        (mount || $('#chat-messages')).append(container);
-        $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
-
-        let currentRes = res;
-        let reviewedPreview = {};
-
-        function refreshView(stateName, stateData) {
+        // Replace existing card bound to the same task_id to prevent duplicate UI cards on live polls/resumes
+        let existingWrap = baseTaskId ? $('.ai-unified-workflow-wrap .ai-unified-card[data-task-id="' + baseTaskId + '"]').closest('.ai-unified-workflow-wrap') : $();
+        let card;
+        let container;
+        if (existingWrap.length > 0 && !mount) {
+            container = existingWrap.first();
+            card = container.find('.ai-unified-card').first();
             card.empty();
-            if (stateName === 'booked') {
-                renderBookedView(stateData);
-            } else if (stateName === 'edit') {
-                renderEditView();
-            } else if (stateName === 'clarification') {
-                renderClarificationView(stateData || currentRes);
-            } else {
-                renderProposalView(stateData || currentRes);
-            }
-            $(document).trigger('ai:workflow:card-state', [{task_id: taskId,
-                task_revision: stateData?.task?.revision || stateData?.task_revision || stateData?.clarification?.task_revision,
-                status: stateName === 'booked' ? 'completed' : stateName}]);
-            $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
+        } else {
+            container = $('<div class="d-flex mb-3 justify-content-start ai-unified-workflow-wrap"></div>');
+            const bubble = $('<div class="chat-bubble chat-assistant shadow-sm w-100 ai-media-review-bubble"></div>');
+            card = $('<div class="card border shadow-none ai-unified-card"></div>');
+            bubble.append(card);
+            container.append(bubble);
+            $('.ai-welcome-box').remove();
+            (mount || $('#chat-messages')).append(container);
         }
 
-        function renderProposalView(dataPayload) {
-            currentRes = dataPayload;
-            const proposal = currentRes.proposal || {};
-            let preview = proposal.preview;
-            if (!preview && proposal.preview_json) {
-                try {
-                    preview = typeof proposal.preview_json === 'string' ? JSON.parse(proposal.preview_json) : proposal.preview_json;
-                } catch (_) { preview = {}; }
+        card.attr('data-media-id', initialMedia.id || '').attr('data-task-id', baseTaskId || '');
+
+        let currentNorm = normalizeWorkflowReview(res, verifiedActionKey);
+
+        function notifyWorkflowSync(normState, viewStateName) {
+            const rev = normState.taskRevision;
+            const propVer = normState.proposal?.version || null;
+            const propStatus = normState.proposal?.status || null;
+            const mappedState = viewStateName === 'booked' ? 'completed' : viewStateName;
+            card.attr('data-task-revision', rev)
+                .attr('data-action-key', normState.actionKey)
+                .attr('data-status', normState.status);
+            if (progressController && typeof progressController.syncWorkflowState === 'function' && normState.taskId) {
+                progressController.syncWorkflowState(normState.taskId, rev, propVer, propStatus, normState.status);
             }
-            preview = preview || {};
-            reviewedPreview = preview;
+            $(document).trigger('ai:workflow:card-state', [{
+                task_id: normState.taskId || baseTaskId,
+                task_revision: rev,
+                status: mappedState,
+            }]);
+        }
 
-            let payload = proposal.payload;
-            if (!payload && proposal.payload_json) {
-                try {
-                    payload = typeof proposal.payload_json === 'string' ? JSON.parse(proposal.payload_json) : proposal.payload_json;
-                } catch (_) { payload = {}; }
+        function refreshView(stateName, rawPayload) {
+            const mergedPayload = Object.assign({}, rawPayload || currentNorm.raw || {});
+            if (!mergedPayload.media && (currentNorm.media || initialMedia.id)) {
+                mergedPayload.media = currentNorm.media || initialMedia;
             }
-            payload = payload || {};
-
-            const ext = (currentRes.extraction && currentRes.extraction.extracted) || (res.extraction && res.extraction.extracted) || {};
-            const actionKey = currentRes.action_key || proposal.action_key || (preview && preview.action_key) || (currentRes.task && currentRes.task.action_key) || verifiedActionKey;
-            const isPb = (actionKey === 'purchase_bill.create.v1');
-            const isPo = (actionKey === 'purchase_order.create.v1');
-            const isSi = (actionKey === 'sales_invoice.create.v1');
-            const isSo = (actionKey === 'sales_order.create.v1');
-            const isPurchase = isPb || isPo || actionKey.startsWith('purchase_');
-
-            let docTitle = preview.document_type;
-            if (!docTitle) {
-                if (isPb) docTitle = 'Purchase Bill Review';
-                else if (isPo) docTitle = 'Purchase Order Review';
-                else if (isSi) docTitle = 'Sales Invoice Review';
-                else if (isSo) docTitle = 'Sales Order Review';
-                else docTitle = 'Commercial Action Review';
-            } else if (!docTitle.toLowerCase().includes('review')) {
-                docTitle += ' Review';
+            if (!mergedPayload.extraction && (currentNorm.extraction || initialExtraction.id)) {
+                mergedPayload.extraction = currentNorm.extraction || initialExtraction;
             }
+            currentNorm = normalizeWorkflowReview(mergedPayload, verifiedActionKey);
+            card.empty();
 
-            const proposalId = proposal.proposal_id || proposal.id;
+            if (stateName === 'booked') {
+                renderBookedView(currentNorm);
+            } else if (stateName === 'terminal_unavailable') {
+                renderUnavailableView(currentNorm);
+            } else if (stateName === 'proposal') {
+                renderProposalView(currentNorm);
+            } else {
+                renderClarificationView(currentNorm);
+            }
+            notifyWorkflowSync(currentNorm, stateName);
+            const chatEl = $('#chat-messages')[0];
+            if (chatEl) {
+                chatEl.scrollTop = chatEl.scrollHeight;
+            }
+        }
+
+        function buildMediaPreviewBlock(mediaObj) {
+            if (!mediaObj || (!mediaObj.preview_url && (!Array.isArray(mediaObj.pages) || mediaObj.pages.length === 0))) {
+                return null;
+            }
+            const prevWrap = $('<div class="mb-3"></div>');
+            const btnToggle = $('<button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2 mb-2 ai-btn-toggle-doc-preview"><i class="dripicons-preview mr-1"></i><span>Preview Document</span></button>');
+            const prevBox = $('<div class="border rounded p-2 bg-light text-center mb-2 d-none ai-source-evidence-box"></div>');
+            if (mediaObj.source_kind === 'audio' && mediaObj.preview_url) {
+                prevBox.append($('<audio controls class="w-100"></audio>').attr('src', mediaObj.preview_url));
+            } else if (Array.isArray(mediaObj.pages) && mediaObj.pages.length > 0) {
+                mediaObj.pages.forEach(function (pg) {
+                    const url = pg.preview_url || pg.url || mediaObj.preview_url;
+                    if (url) {
+                        prevBox.append($('<img class="img-fluid rounded ai-doc-preview-img mb-1" alt="Source page">').attr('src', url));
+                    }
+                });
+            } else if (mediaObj.preview_url) {
+                prevBox.append($('<img class="img-fluid rounded ai-doc-preview-img" alt="Document preview">').attr('src', mediaObj.preview_url));
+            }
+            btnToggle.on('click', function () {
+                prevBox.toggleClass('d-none');
+                $(this).find('span').text(prevBox.hasClass('d-none') ? 'Preview Document' : 'Hide Preview');
+            });
+            return prevWrap.append(btnToggle).append(prevBox);
+        }
+
+        function renderUnavailableView(norm) {
+            const label = norm.meta.reviewTitle || 'Workflow Review';
+            const st = norm.status === 'expired' ? 'Expired' : 'Cancelled';
+            const badgeCls = norm.status === 'expired' ? 'badge-warning' : 'badge-secondary';
+            const header = $('<div class="card-header bg-white py-3 px-3 border-bottom d-flex justify-content-between align-items-center flex-wrap"></div>');
+            header.append($('<h5 class="font-weight-bold mb-0 text-dark"></h5>').text(label));
+            header.append($('<span class="badge px-2 py-1"></span>').addClass(badgeCls).text(st));
+            const body = $('<div class="card-body p-3 bg-white"></div>');
+            body.append($('<div class="alert alert-secondary mb-0 small"></div>').text(
+                norm.status === 'expired'
+                    ? 'This workflow draft has expired. No ERP records were written; start a new draft to continue.'
+                    : 'This workflow draft was cancelled. No ERP records were written.'
+            ));
+            card.append(header).append(body);
+        }
+
+        function renderProposalView(norm) {
+            const proposal = norm.proposal || {};
+            const preview = proposal.preview || {};
+            const draft = norm.draft || {};
+            const meta = norm.meta;
+            const media = norm.media || {};
+            const ext = norm.extraction?.extracted || {};
+            const proposalId = proposal.id;
             const version = proposal.version || 1;
+            const isStale = Boolean(proposal.is_stale);
+            const docTitle = draft.review_title || meta.reviewTitle;
 
             const header = $('<div class="card-header bg-white py-3 px-3 border-bottom"></div>');
             const topRow = $('<div class="d-flex justify-content-between align-items-center flex-wrap"></div>');
             const titleWrap = $('<div></div>');
             titleWrap.append($('<h5 class="font-weight-bold mb-1 text-dark"></h5>').html('<i class="dripicons-document mr-2 text-primary"></i>' + escapeText(docTitle)));
-            const perceptionName = formatModelDisplayName((currentRes.extraction && currentRes.extraction.model_key) || media.model_key || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia');
-            titleWrap.append($('<div class="small text-muted"></div>').text(media.id ? 'Extracted by ' + perceptionName + ' · Verified by ERP Validation' : 'Prepared from conversation · Verified by ERP Validation'));
+            const perceptionName = formatModelDisplayName(norm.extraction?.model_key || media.model_key, 'nvidia');
+            titleWrap.append($('<div class="small text-muted"></div>').text(media.id ? 'Extracted by ' + perceptionName + ' · Verified by ERP Validation' : 'Prepared from workspace · Verified by ERP Validation'));
             topRow.append(titleWrap);
+
             const badgeWrap = $('<div class="d-flex align-items-center flex-wrap"></div>');
-            badgeWrap.append('<span class="badge badge-warning mr-1 px-2 py-1 font-weight-bold">DRAFT v' + escapeText(version) + ' · Human Approval Required</span>');
-            if (isSi && preview.route_kind) {
+            badgeWrap.append('<span class="badge ' + (isStale ? 'badge-danger' : 'badge-warning') + ' mr-1 px-2 py-1 font-weight-bold">DRAFT v' + escapeText(version) + (isStale ? ' · Stale Proposal' : ' · Human Approval Required') + '</span>');
+            if (norm.actionKey === 'sales_invoice.create.v1' && preview.route_kind) {
                 const routeLabels = { direct_invoice: 'Direct Invoice', so_linked: 'SO-Linked', dc_linked: 'DC-Linked' };
                 badgeWrap.append($('<span class="badge badge-info mr-1 px-2 py-1"></span>').text(routeLabels[preview.route_kind] || preview.route_kind));
             }
-            badgeWrap.append($('<span class="badge badge-success px-2 py-1 font-weight-bold"><i class="dripicons-checkmark mr-1"></i>Validation passed</span>'));
+            badgeWrap.append($('<span class="badge ' + (isStale ? 'badge-secondary' : 'badge-success') + ' px-2 py-1 font-weight-bold"><i class="dripicons-checkmark mr-1"></i>' + (isStale ? 'Regeneration needed' : 'Validation passed') + '</span>'));
             topRow.append(badgeWrap);
             header.append(topRow);
             card.append(header);
 
             const body = $('<div class="card-body p-3 bg-white"></div>');
-
-            // Collapsible Document Preview
-            if (media.preview_url) {
-                const prevWrap = $('<div class="mb-3"></div>');
-                const btnToggle = $('<button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2 mb-2"><i class="dripicons-preview mr-1"></i><span>Preview Document</span></button>');
-                const prevBox = $('<div class="border rounded p-2 bg-light text-center mb-2 d-none"></div>');
-                if (media.source_kind === 'audio') {
-                    prevBox.append($('<audio controls class="w-100"></audio>').attr('src', media.preview_url));
-                } else {
-                    prevBox.append($('<img class="img-fluid rounded" style="max-height: 280px;" alt="Document preview">').attr('src', media.preview_url));
-                }
-                btnToggle.on('click', function () {
-                    prevBox.toggleClass('d-none');
-                    $(this).find('span').text(prevBox.hasClass('d-none') ? 'Preview Document' : 'Hide Preview');
-                });
-                prevWrap.append(btnToggle).append(prevBox);
-                body.append(prevWrap);
+            if (isStale) {
+                body.append('<div class="alert alert-warning py-2 px-3 small mb-3">Draft inputs were edited after this proposal was generated. Click <strong>' + escapeText(meta.editBtn) + '</strong> to regenerate an up-to-date preview before approval.</div>');
             }
 
-            // 4-grid Metadata box (Image 3)
-            const metaBox = $('<div class="row no-gutters ai-meta-grid p-2 mb-3 border rounded bg-light"></div>');
-            const partyLabel = isPurchase ? 'Supplier' : 'Customer';
-            const partyObj = isPurchase ? preview.supplier : preview.customer;
-            const partyName = (partyObj && (partyObj.name || partyObj.company_name))
-                || (isPurchase ? ext.supplier_name : (preview.customer_name || ext.buyer_name))
-                || '—';
-            const refLabel = isPb ? 'Invoice number' : ((isPo || isSo) ? 'Order Reference' : 'Reference number');
-            const invoiceNo = preview.supplier_invoice_no || preview.reference_no || ext.invoice_number || ((isPo || isSo || isSi) ? 'Auto-generated on booking' : '—');
-            const invoiceDate = preview.date || preview.order_date || ext.invoice_date || '—';
-            const whLabel = isPurchase ? 'Warehouse' : 'Dispatch Warehouse';
-            const warehouseName = (preview.warehouse && preview.warehouse.name) || (res.task && res.task.slots && (res.task.slots.warehouse_name || res.task.slots.warehouse_query)) || 'Not selected';
+            const prevElem = buildMediaPreviewBlock(media);
+            if (prevElem) body.append(prevElem);
 
-            metaBox.append('<div class="col-6 mb-2"><small class="text-muted d-block">' + escapeText(partyLabel) + '</small><strong class="text-dark">' + escapeText(partyName) + '</strong></div>');
-            metaBox.append('<div class="col-6 mb-2 text-right"><small class="text-muted d-block">' + escapeText(refLabel) + '</small><strong class="text-dark">' + escapeText(invoiceNo) + '</strong></div>');
-            metaBox.append('<div class="col-6"><small class="text-muted d-block">Document date</small><strong class="text-dark">' + escapeText(invoiceDate) + '</strong></div>');
-            metaBox.append('<div class="col-6 text-right"><small class="text-muted d-block">' + escapeText(whLabel) + '</small><strong class="text-dark">' + escapeText(warehouseName) + '</strong></div>');
+            const metaBox = $('<div class="row no-gutters ai-meta-grid p-2 mb-3 border rounded bg-light"></div>');
+            const partyName = draft.party?.name || (meta.isPurchase ? (preview.supplier?.name || ext.supplier_name) : (preview.customer?.name || preview.customer_name || ext.buyer_name)) || '—';
+            const invoiceNo = draft.header?.invoice_number || preview.supplier_invoice_no || preview.reference_no || ext.invoice_number || (['purchase_order.create.v1', 'sales_order.create.v1', 'sales_invoice.create.v1'].includes(norm.actionKey) ? 'Auto-generated on booking' : '—');
+            const invoiceDate = draft.header?.date || preview.date || preview.order_date || ext.invoice_date || '—';
+            const warehouseName = draft.warehouse?.name || preview.warehouse?.name || 'Not selected';
+
+            metaBox.append('<div class="col-6 mb-2"><small class="text-muted d-block">' + escapeText(meta.partyLabel) + '</small><strong class="text-dark">' + escapeText(partyName) + '</strong></div>');
+            metaBox.append('<div class="col-6 mb-2 text-right"><small class="text-muted d-block">Reference / Invoice No</small><strong class="text-dark">' + escapeText(invoiceNo) + '</strong></div>');
+            metaBox.append('<div class="col-6"><small class="text-muted d-block">Document Date</small><strong class="text-dark">' + escapeText(invoiceDate) + '</strong></div>');
+            metaBox.append('<div class="col-6 text-right"><small class="text-muted d-block">' + escapeText(meta.isPurchase ? 'Warehouse' : 'Dispatch Warehouse') + '</small><strong class="text-dark">' + escapeText(warehouseName) + '</strong></div>');
             body.append(metaBox);
 
             if (preview.payment_terms) {
@@ -1042,11 +1316,10 @@
                     ' days · ' + preview.payment_terms.due_date + '. No payment is posted by this order.'));
             }
 
-            // Table of Line Items (Image 3)
-            const items = preview.items || preview.lines || ext.lines || [];
+            const items = (Array.isArray(preview.items) && preview.items.length > 0 ? preview.items : (Array.isArray(preview.lines) && preview.lines.length > 0 ? preview.lines : draft.lines)) || [];
             const tableWrap = $('<div class="table-responsive my-2"></div>');
             const table = $('<table class="table table-sm table-hover mb-0 ai-fact-table"></table>');
-            table.append('<thead class="thead-light"><tr><th>Product / Optical Spec</th><th class="text-right">Qty</th><th class="text-right">Rate</th><th class="text-right">Amount</th></tr></thead>');
+            table.append('<thead class="thead-light"><tr><th>Product / Optical Spec</th><th class="text-right">Qty</th><th class="text-right">' + escapeText(meta.rateLabel) + '</th><th class="text-right">Amount</th></tr></thead>');
             const tbody = $('<tbody></tbody>');
 
             if (items.length > 0) {
@@ -1054,13 +1327,15 @@
                     const tr = $('<tr></tr>');
                     const prodName = item.product_name || item.description || 'Product';
                     const prodCode = item.product_code || item.sku_or_hsn || '';
-                    const optSummary = formatOpticalSpecSummary(item);
+                    const optSummary = item.optical_summary || formatOpticalSpecSummary(item);
+                    const unitLbl = item.unit_label || item.uom || '';
                     const tdProd = $('<td></td>').append($('<div class="font-weight-bold"></div>').text(prodName));
                     if (prodCode) tdProd.append($('<small class="text-muted d-block"></small>').text(prodCode));
                     if (optSummary) tdProd.append($('<span class="badge badge-light border text-dark mt-1"></span>').text(optSummary));
                     tr.append(tdProd);
-                    tr.append($('<td class="text-right"></td>').text(item.qty != null ? item.qty : (item.quantity != null ? item.quantity : '—')));
-                    const unitRate = item.net_unit_cost ?? item.net_unit_price ?? item.unit_price;
+                    const qtyDisp = item.qty != null ? item.qty : (item.quantity != null ? item.quantity : '—');
+                    tr.append($('<td class="text-right"></td>').text(unitLbl ? (qtyDisp + ' ' + unitLbl) : qtyDisp));
+                    const unitRate = meta.isSales ? (item.net_unit_price ?? item.unit_price ?? item.rate) : (item.net_unit_cost ?? item.rate);
                     tr.append($('<td class="text-right"></td>').text(formatCurrencyVal(unitRate)));
                     const lineAmt = item.line_total ?? item.total;
                     tr.append($('<td class="text-right font-weight-bold"></td>').text(formatCurrencyVal(lineAmt)));
@@ -1073,8 +1348,7 @@
             tableWrap.append(table);
             body.append(tableWrap);
 
-            // Totals Block (Matching Image 3 Right-Stacked Spec + Source Claim Comparison)
-            const totals = preview.totals || preview.summary || {};
+            const totals = preview.totals || preview.summary || draft.totals || {};
             const subtotalVal = totals.subtotal ?? ext.subtotal;
             const taxVal = totals.tax_total ?? totals.total_tax ?? ext.tax_amount;
             const grandTotalVal = totals.grand_total ?? ext.total_amount;
@@ -1083,42 +1357,41 @@
             const totalsCol = $('<div class="col-sm-7 col-md-6 text-right"></div>');
             totalsCol.append('<div class="d-flex justify-content-between small text-muted mb-1"><span>Subtotal</span><strong class="text-dark font-weight-normal">' + formatCurrencyVal(subtotalVal) + '</strong></div>');
             totalsCol.append('<div class="d-flex justify-content-between small text-muted mb-2"><span>GST</span><strong class="text-dark font-weight-normal">' + formatCurrencyVal(taxVal) + '</strong></div>');
-            if (ext.total_amount != null && grandTotalVal != null) {
-                const diffBadge = Math.abs(Number(ext.total_amount) - Number(grandTotalVal)) > 1
+            const srcTotal = draft.source_totals?.total_amount ?? ext.total_amount;
+            if (srcTotal != null && grandTotalVal != null) {
+                const diffBadge = Math.abs(Number(srcTotal) - Number(grandTotalVal)) > 1
                     ? ' <span class="badge badge-warning ml-1">Diff</span>'
                     : ' <span class="badge badge-success ml-1">Match</span>';
-                totalsCol.append('<div class="d-flex justify-content-between small text-muted mb-1"><span>Source Claimed Total</span><span>' + formatCurrencyVal(ext.total_amount) + diffBadge + '</span></div>');
+                totalsCol.append('<div class="d-flex justify-content-between small text-muted mb-1"><span>Source Claimed Total</span><span>' + formatCurrencyVal(srcTotal) + diffBadge + '</span></div>');
             }
             totalsCol.append('<div class="d-flex justify-content-between align-items-baseline border-top pt-2"><span class="font-weight-bold text-dark">ERP Total</span><span class="h5 mb-0 font-weight-bold text-dark">' + formatCurrencyVal(grandTotalVal) + '</span></div>');
             totalsDiv.append(totalsCol);
             body.append(totalsDiv);
 
-            // Footnote
-            body.append($('<div class="small text-muted border-top pt-2 mt-2 font-italic"></div>').text(isPo
-                ? 'Purchase order pricing validated by ERP. Payment and goods receipt require separate billing and receiving workflows.'
-                : (isSo
-                    ? 'Sales order pricing validated by ERP. Stock allocation occurs on approval; invoicing runs separately.'
-                    : 'Document numbers and GST validated by ERP. Real financial writes require human authorization.')));
+            body.append($('<div class="small text-muted border-top pt-2 mt-2 font-italic"></div>').text(
+                'Document numbers, taxes, and stock validated by ERP. Real financial writes require explicit human approval.'
+            ));
 
-            // Action Feedback
             const feedbackBox = $('<div class="small mt-2 mb-1 ai-action-feedback"></div>');
             body.append(feedbackBox);
 
-            // Action Buttons (Image 3)
-            const footer = $('<div class="d-flex justify-content-between align-items-center pt-3 border-top mt-2 flex-wrap"></div>');
-            const editBtnLabel = isPo ? 'Edit PO' : (isSo ? 'Edit SO' : (isSi ? 'Edit Invoice' : 'Edit Bill'));
-            const btnEdit = $('<button type="button" class="btn btn-sm btn-outline-secondary mr-2 py-1 px-3 ai-btn-edit-bill"></button>').text(editBtnLabel);
-            const rightWrap = $('<div class="d-flex align-items-center flex-wrap"></div>');
+            const footer = $('<div class="ai-review-card-actions pt-3 border-top mt-2"></div>');
+            const btnEdit = $('<button type="button" class="btn btn-sm btn-outline-secondary py-1 px-3 ai-btn-edit-bill"></button>').text(meta.editBtn);
+            const rightWrap = $('<div class="ai-review-btn-group"></div>');
             const pdfUrl = aiBaseUrl + '/proposals/' + proposalId + '/pdf';
-            const btnDraft = $('<button type="button" class="btn btn-sm btn-outline-primary mr-2 py-1 px-2 btn-preview-pdf" data-pdf-url="' + pdfUrl + '"><i class="dripicons-document mr-1"></i>Draft PDF</button>');
-            const approveBtnLabel = isPb ? 'Approve & Create Bill' : (isPo ? 'Approve & Create PO' : (isSi ? 'Approve & Create Invoice' : (isSo ? 'Approve & Create SO' : 'Approve & Create')));
-            const btnApprove = $('<button type="button" class="btn btn-sm btn-success px-3 py-1 font-weight-bold ai-btn-approve-bill"><i class="dripicons-checkmark mr-1"></i>' + escapeText(approveBtnLabel) + '</button>');
+            const btnDraft = $('<button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 btn-preview-pdf" data-pdf-url="' + escapeText(pdfUrl) + '"><i class="dripicons-document mr-1"></i>Draft PDF</button>');
+            const btnApprove = $('<button type="button" class="btn btn-sm btn-success px-3 py-1 font-weight-bold ai-btn-approve-bill"><i class="dripicons-checkmark mr-1"></i>' + escapeText(meta.approveBtn) + '</button>');
+
+            if (isStale) {
+                btnApprove.prop('disabled', true).attr('title', 'Proposal is stale; regenerate preview before approval.');
+            }
 
             btnEdit.on('click', function () {
-                refreshView('edit');
+                refreshView('clarification', currentNorm.raw);
             });
 
             btnApprove.on('click', function () {
+                if (isStale) return;
                 btnApprove.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Approving...');
                 btnEdit.prop('disabled', true);
                 feedbackBox.empty();
@@ -1130,7 +1403,12 @@
                     data: JSON.stringify({ expected_version: version }),
                     success: function (resApprove) {
                         if (resApprove.status === 'completed') {
-                            refreshView('booked', (resApprove.execution && resApprove.execution.receipt) || {});
+                            const nextRaw = Object.assign({}, currentNorm.raw, {
+                                status: 'completed',
+                                task_status: 'completed',
+                                receipt: (resApprove.execution && resApprove.execution.receipt) || {},
+                            });
+                            refreshView('booked', nextRaw);
                         } else if (resApprove.status === 'queued') {
                             feedbackBox.html('<span class="badge badge-info p-2">Execution queued in background. Check back in a moment.</span>');
                         } else {
@@ -1138,11 +1416,11 @@
                         }
                     },
                     error: function (xhr) {
-                        btnApprove.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>' + escapeText(approveBtnLabel));
+                        btnApprove.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>' + escapeText(meta.approveBtn));
                         btnEdit.prop('disabled', false);
                         const err = xhr.responseJSON || {};
                         const msg = err.message || err.error_message || 'Approval failed.';
-                        feedbackBox.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(msg) + '</div>');
+                        feedbackBox.html($('<div class="alert alert-danger py-1 px-2 mb-0"></div>').text(msg));
                     }
                 });
             });
@@ -1153,37 +1431,31 @@
             card.append(body);
         }
 
-        function renderBookedView(receipt) {
-            const refNo = (receipt && receipt.details && receipt.details.reference_no) || (receipt && receipt.resource_id) || 'ERP-BOOKED';
-            const actionKey = currentRes.action_key || (currentRes.proposal && currentRes.proposal.action_key) || verifiedActionKey;
-            const isPo = (actionKey === 'purchase_order.create.v1');
-            const isSi = (actionKey === 'sales_invoice.create.v1');
-            const isSo = (actionKey === 'sales_order.create.v1');
-            const resId = (receipt && receipt.resource_id) || (receipt && receipt.details && (receipt.details.purchase_id || receipt.details.sale_id || receipt.details.purchase_order_id || receipt.details.id)) || (receipt && receipt.details && receipt.details.reference_no);
-            const docLabel = isPo ? 'Purchase Order' : (isSo ? 'Sales Order' : (isSi ? 'Sales Invoice' : 'Purchase Bill'));
-            const pdfDocType = isPo ? 'purchase-order' : (isSo ? 'sales-order' : (isSi ? 'sale' : 'purchase'));
-            const pdfUrl = resId ? (aiBaseUrl + '/documents/' + pdfDocType + '/' + encodeURIComponent(resId) + '/pdf') : null;
+        function renderBookedView(norm) {
+            const receipt = norm.receipt || {};
+            const meta = norm.meta;
+            const refNo = receipt.details?.reference_no || receipt.reference_no || receipt.resource_id || 'ERP-BOOKED';
+            const resId = receipt.resource_id || receipt.details?.sale_id || receipt.details?.purchase_id || receipt.details?.purchase_order_id || receipt.details?.sales_order_id || receipt.details?.id || receipt.details?.reference_no;
+            const pdfUrl = resId ? (aiBaseUrl + '/documents/' + meta.pdfDocType + '/' + encodeURIComponent(resId) + '/pdf') : null;
             const downloadUrl = pdfUrl ? (pdfUrl + (pdfUrl.indexOf('?') === -1 ? '?download=1' : '&download=1')) : null;
 
             const header = $('<div class="card-header bg-white py-3 px-3 border-bottom"></div>');
             const topRow = $('<div class="d-flex justify-content-between align-items-center flex-wrap"></div>');
-            topRow.append($('<h5 class="font-weight-bold mb-0 text-success"></h5>').html('<i class="dripicons-checkmark mr-2"></i>ERP ' + escapeText(docLabel) + ' Created'));
+            topRow.append($('<h5 class="font-weight-bold mb-0 text-success"></h5>').html('<i class="dripicons-checkmark mr-2"></i>ERP ' + escapeText(meta.label) + ' Created'));
             topRow.append($('<span class="badge badge-success px-2 py-1 font-weight-bold"><i class="dripicons-checkmark mr-1"></i>Booked</span>'));
             header.append(topRow);
             card.append(header);
 
             const body = $('<div class="card-body p-3 bg-white"></div>');
-            const successBox = $('<div class="alert alert-success p-3 border-success mb-2"></div>');
+            const successBox = $('<div class="alert alert-success p-3 border-success mb-0"></div>');
             successBox.append('<h6 class="font-weight-bold text-success mb-1">Voucher Booked: ' + escapeText(refNo) + '</h6>');
-            const bookedWarehouse = receipt?.details?.warehouse_name || reviewedPreview.warehouse?.name || 'warehouse';
-            const impactDesc = isPo
-                ? ('Status: Successfully posted to Purchase Orders, allocations updated in ' + bookedWarehouse + '.')
-                : (isSo
-                    ? ('Status: Successfully posted to Sales Orders, allocations updated in ' + bookedWarehouse + '.')
-                    : (isSi
-                        ? ('Status: Successfully posted to Accounts Receivable and sales ledger from ' + bookedWarehouse + '.')
-                        : ('Status: Successfully posted to Accounts Payable, inventory updated in ' + bookedWarehouse + '.')));
-            successBox.append('<div class="small text-muted mb-3">' + escapeText(impactDesc) + '</div>');
+            const bookedWarehouse = receipt.details?.warehouse_name || norm.draft?.warehouse?.name || 'warehouse';
+            const impactDesc = norm.actionKey === 'sales_invoice.create.v1'
+                ? ('Status: Successfully posted to Accounts Receivable and sales ledger from ' + bookedWarehouse + '.')
+                : (norm.actionKey === 'purchase_order.create.v1' || norm.actionKey === 'sales_order.create.v1'
+                    ? ('Status: Successfully posted to Orders in ' + bookedWarehouse + '.')
+                    : ('Status: Successfully posted to Accounts Payable and inventory updated in ' + bookedWarehouse + '.'));
+            successBox.append($('<div class="small text-muted mb-3"></div>').text(impactDesc));
 
             const btnRow = $('<div class="d-flex align-items-center flex-wrap"></div>');
             if (pdfUrl) {
@@ -1196,1172 +1468,936 @@
             card.append(body);
         }
 
-        function renderClarificationView(dataPayload) {
-            currentRes = dataPayload;
-            const taskObj = currentRes.task || {};
-            const clarifyObj = currentRes.clarification || {};
-            const currentTaskId = currentRes.task_id || (taskObj && taskObj.id) || taskId;
-            const proposal = currentRes.proposal || {};
-            const preview = proposal.preview || {};
-            const ext = (currentRes.extraction && currentRes.extraction.extracted) || (res.extraction && res.extraction.extracted) || {};
-            const mediaObj = currentRes.media || res.media || {};
-            const confirmed = clarifyObj.confirmed_fields || (taskObj && taskObj.confirmed_fields) || {};
-            const norm = (taskObj && taskObj.normalized_input) || {};
-            const actionKey = currentRes.action_key || proposal.action_key || (taskObj && (taskObj.action_key || taskObj.intent_action)) || (currentRes.task && currentRes.task.action_key) || verifiedActionKey;
-            const isPb = (actionKey === 'purchase_bill.create.v1');
-            const isPo = (actionKey === 'purchase_order.create.v1');
-            const isPurchase = isPb || isPo || actionKey.indexOf('purchase') !== -1;
-            const docTitle = isPb ? 'Purchase Bill Review' : (isPo ? 'Purchase Order Review' : 'Commercial Action Review');
+        function renderClarificationView(norm) {
+            const currentTaskId = norm.taskId || baseTaskId;
+            const currentRev = norm.taskRevision;
+            const draft = norm.draft;
+            const meta = norm.meta;
+            const clarifyObj = norm.clarification || {};
+            const reqInputs = Array.isArray(norm.evaluation?.required_inputs) && norm.evaluation.required_inputs.length > 0
+                ? norm.evaluation.required_inputs
+                : (Array.isArray(clarifyObj.required_inputs) ? clarifyObj.required_inputs : []);
+            const mediaObj = norm.media || {};
+            const docTitle = draft.review_title || meta.reviewTitle;
 
-            const reqInputs = clarifyObj.required_inputs || [];
+            // Track removals and dirty state locally for lossless Save vs Generate Preview separation
+            const removedLineIds = new Set();
+            let isDirty = false;
 
-            // Card Header
+            const statusBadge = norm.proposal?.is_stale
+                ? { cls: 'badge-danger', text: 'Proposal Stale · Revalidate' }
+                : (norm.canPrepareProposal
+                    ? { cls: 'badge-success', text: 'Ready for Preview' }
+                    : { cls: 'badge-warning', text: 'Details Required' });
+
             const header = $('<div class="card-header bg-white py-3 px-3 border-bottom"></div>');
             const topRow = $('<div class="d-flex justify-content-between align-items-center flex-wrap"></div>');
             const titleWrap = $('<div></div>');
-            titleWrap.append($('<h5 class="font-weight-bold mb-1 text-dark"></h5>').html('<i class="dripicons-warning mr-2 text-warning"></i>' + escapeText(docTitle)));
-            const stepNotice = 'Step 2 of 3 • Resolve details · ' + reqInputs.length + ' item' + (reqInputs.length === 1 ? '' : 's') + ' need attention';
-            titleWrap.append($('<div class="small text-muted"></div>').text(stepNotice));
+            titleWrap.append($('<h5 class="font-weight-bold mb-1 text-dark"></h5>').html('<i class="dripicons-document-edit mr-2 text-primary"></i>' + escapeText(docTitle)));
+            const subtitle = norm.canPrepareProposal
+                ? ('Revision #' + currentRev + ' · Ready to generate authoritative ERP preview')
+                : ('Revision #' + currentRev + ' · ' + reqInputs.length + ' detail' + (reqInputs.length === 1 ? '' : 's') + ' need attention');
+            titleWrap.append($('<div class="small text-muted"></div>').text(subtitle));
             topRow.append(titleWrap);
-            topRow.append($('<span class="badge badge-warning px-2 py-1 font-weight-bold"><i class="dripicons-hourglass mr-1"></i>Details Required</span>'));
+            topRow.append($('<span class="badge px-2 py-1 font-weight-bold ai-review-status-pill"></span>').addClass(statusBadge.cls).text(statusBadge.text));
             header.append(topRow);
             card.append(header);
 
-            // Card Body
             const body = $('<div class="card-body p-3 bg-white"></div>');
-            const proposalDesc = isPo ? 'purchase order' : (isPb ? 'purchase bill' : 'commercial action');
-            body.append('<div class="alert alert-warning py-2 px-3 small border-warning mb-3">Please resolve the missing details below to generate the ' + escapeText(proposalDesc) + ' proposal.</div>');
 
-            // Two-column layout grid: 7-column preview / 5-column resolution for more spacious table viewing
-            const grid = $('<div class="row no-gutters ai-clarification-grid"></div>');
-            const leftCol = $('<div class="col-lg-7 col-xl-7 pr-lg-3 ai-clarify-preview-col"></div>');
-            const rightCol = $('<div class="col-lg-5 col-xl-5 pl-lg-3 ai-clarify-resolution-col"></div>');
-            grid.append(leftCol).append(rightCol);
-            body.append(grid);
-
-            // === LEFT COLUMN: PREVIEW ===
-            const previewHeaderTitle = (isPo ? 'Purchase Order' : (isPb ? 'Purchase Bill' : 'Commercial Action')) + ' Preview';
-            const prevHeaderRow = $('<div class="d-flex justify-content-between align-items-center mb-2"></div>');
-            prevHeaderRow.append('<h6 class="font-weight-bold text-uppercase text-muted small mb-0"><i class="dripicons-document mr-1"></i>' + escapeText(previewHeaderTitle) + '</h6>');
-
-            const btnExpandTable = $('<button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2 ai-btn-toggle-table-expand" title="Toggle wider table space"><i class="dripicons-expand mr-1"></i><span>Wider Table</span></button>');
-            btnExpandTable.on('click', function () {
-                grid.toggleClass('ai-table-expanded');
-                const isExp = grid.hasClass('ai-table-expanded');
-                $(this).find('span').text(isExp ? 'Split View' : 'Wider Table');
-                $(this).find('i').attr('class', isExp ? 'dripicons-contract mr-1' : 'dripicons-expand mr-1');
-            });
-            prevHeaderRow.append(btnExpandTable);
-            leftCol.append(prevHeaderRow);
-
-            // Collapsible Document Preview if media exists
-            if (mediaObj.preview_url) {
-                const prevWrap = $('<div class="mb-3"></div>');
-                const btnToggle = $('<button type="button" class="btn btn-xs btn-outline-secondary py-1 px-2 mb-2"><i class="dripicons-preview mr-1"></i><span>Preview Document</span></button>');
-                const prevBox = $('<div class="border rounded p-2 bg-light text-center mb-2 d-none"></div>');
-                if (mediaObj.source_kind === 'audio') {
-                    prevBox.append($('<audio controls class="w-100"></audio>').attr('src', mediaObj.preview_url));
-                } else {
-                    prevBox.append($('<img class="img-fluid rounded" style="max-height: 240px;" alt="Document preview">').attr('src', mediaObj.preview_url));
-                }
-                btnToggle.on('click', function () {
-                    prevBox.toggleClass('d-none');
-                    $(this).find('span').text(prevBox.hasClass('d-none') ? 'Preview Document' : 'Hide Preview');
+            // B19 Guard: Malformed / empty clarification must show actionable reload error, never fake zero dead end
+            if (norm.status === 'needs_input' && !norm.canPrepareProposal && reqInputs.length === 0 && (!draft.lines || draft.lines.length === 0)) {
+                const errBanner = $('<div class="alert alert-danger py-2 px-3 small mb-3 d-flex justify-content-between align-items-center flex-wrap"></div>');
+                errBanner.append($('<span></span>').text('Clarification metadata is missing or incomplete. No ERP records were modified.'));
+                const btnReloadMalformed = $('<button type="button" class="btn btn-xs btn-outline-danger ai-btn-reload-task">Reload Task</button>');
+                btnReloadMalformed.on('click', function () {
+                    btnReloadMalformed.prop('disabled', true).text('Reloading...');
+                    $.ajax({ url: aiBaseUrl + '/workflow-tasks/' + currentTaskId, method: 'GET', headers: baseHeaders(false) })
+                        .done(function (latest) { refreshView(latest.proposal && !latest.proposal.is_stale && latest.status === 'proposal_created' ? 'proposal' : 'clarification', latest); })
+                        .fail(function () { btnReloadMalformed.prop('disabled', false).text('Reload Task'); });
                 });
-                prevWrap.append(btnToggle).append(prevBox);
-                leftCol.append(prevWrap);
+                errBanner.append(btnReloadMalformed);
+                body.append(errBanner);
+                card.append(body);
+                return;
             }
 
-            // Metadata Box
-            const metaBox = $('<div class="row no-gutters ai-meta-grid p-2 mb-3 border rounded bg-light"></div>');
-            const supplierName = (preview.supplier && preview.supplier.name) || confirmed.supplier_name || norm.supplier_name || ext.supplier_name || '—';
-            const invoiceNo = preview.supplier_invoice_no || preview.reference_no || confirmed.supplier_invoice_no || norm.supplier_invoice_no || ext.invoice_number || (isPo ? 'Auto-generated on booking' : '—');
-            const invoiceDate = preview.date || confirmed.date || norm.date || ext.invoice_date || '—';
-            let initialWhName = (preview.warehouse && preview.warehouse.name) || confirmed.warehouse_name || (Array.isArray(confirmed) && (confirmed.find(function(c) { return c.field === 'warehouse_id'; }) || {}).display) || null;
-
-            metaBox.append('<div class="col-6 mb-2"><small class="text-muted d-block">' + escapeText(isPurchase ? 'Supplier' : 'Customer') + '</small><strong class="text-dark">' + escapeText(supplierName) + '</strong></div>');
-            const refLabel = isPb ? 'Invoice number' : (isPo ? 'Order Reference' : 'Reference number');
-            metaBox.append('<div class="col-6 mb-2 text-right"><small class="text-muted d-block">' + escapeText(refLabel) + '</small><strong class="text-dark">' + escapeText(invoiceNo) + '</strong></div>');
-            metaBox.append('<div class="col-6"><small class="text-muted d-block">Document date</small><strong class="text-dark">' + escapeText(invoiceDate) + '</strong></div>');
-
-            const whCol = $('<div class="col-6 text-right"><small class="text-muted d-block">Warehouse</small></div>');
-            const leftWhBadge = $('<span class="badge py-1 px-2 font-weight-normal ai-preview-warehouse-badge"></span>');
-            if (initialWhName) {
-                leftWhBadge.addClass('badge-primary').text(initialWhName);
-            } else {
-                leftWhBadge.addClass('badge-warning').html('<i class="dripicons-warning mr-1"></i>Unresolved');
-            }
-            whCol.append(leftWhBadge);
-            metaBox.append(whCol);
-            leftCol.append(metaBox);
-
-            // Table of Line Items
-            const items = preview.items || clarifyObj.line_items || norm.lines || ext.lines || [];
-            const tableWrap = $('<div class="table-responsive my-2 ai-preview-table-wrap border rounded shadow-sm bg-white"></div>');
-            const table = $('<table class="table table-hover mb-0 ai-fact-table"></table>');
-            table.append('<thead class="thead-light"><tr><th style="min-width: 170px;">Product / Item</th><th class="text-right" style="width: 80px;">Qty</th><th class="text-right" style="width: 110px;">Rate (₹)</th><th class="text-right" style="width: 120px;">Amount (₹)</th></tr></thead>');
-            const tbody = $('<tbody></tbody>');
-
-            if (items.length > 0) {
-                items.forEach(function (item) {
-                    const tr = $('<tr></tr>');
-                    const prodName = item.product_name || item.description || 'Product';
-                    const prodCode = item.product_code || item.sku_or_hsn || '';
-                    const tdProd = $('<td></td>').append($('<div class="font-weight-bold"></div>').text(prodName));
-                    if (prodCode) tdProd.append($('<small class="text-muted"></small>').text(prodCode));
-                    tr.append(tdProd);
-                    tr.append($('<td class="text-right"></td>').text(item.qty != null ? item.qty : (item.quantity != null ? item.quantity : '—')));
-                    const unitRate = item.net_unit_cost ?? item.net_unit_price ?? item.unit_price;
-                    tr.append($('<td class="text-right"></td>').text(formatCurrencyVal(unitRate)));
-                    const lineAmt = item.line_total ?? item.total;
-                    tr.append($('<td class="text-right font-weight-bold"></td>').text(formatCurrencyVal(lineAmt)));
-                    tbody.append(tr);
+            // B14 Guard: Master committed / parent resume failed banner
+            if (norm.status === 'master_created_parent_pending' || norm.dependentMaster?.status === 'master_created_parent_pending' || norm.errorCode === 'PARENT_RESUMPTION_REQUIRED') {
+                const pendBanner = $('<div class="alert alert-warning py-2 px-3 small mb-3 d-flex justify-content-between align-items-center flex-wrap ai-parent-pending-banner"></div>');
+                pendBanner.append($('<span></span>').text(norm.message || 'Master record created in ERP. Review and save remaining parent draft fields to resume without creating duplicates.'));
+                const btnResume = $('<button type="button" class="btn btn-xs btn-outline-primary ai-btn-retry-resume">Refresh Parent Task</button>');
+                btnResume.on('click', function () {
+                    btnResume.prop('disabled', true).text('Refreshing...');
+                    $.ajax({ url: aiBaseUrl + '/workflow-tasks/' + currentTaskId, method: 'GET', headers: baseHeaders(false) })
+                        .done(function (latest) { refreshView('clarification', latest); })
+                        .fail(function () { btnResume.prop('disabled', false).text('Refresh Parent Task'); });
                 });
-            } else {
-                tbody.append('<tr><td colspan="4" class="text-center text-muted small py-2">No product lines found.</td></tr>');
+                pendBanner.append(btnResume);
+                body.append(pendBanner);
             }
-            table.append(tbody);
-            tableWrap.append(table);
-            leftCol.append(tableWrap);
 
-            // Totals
-            const totals = preview.totals || clarifyObj.totals || {};
-            const subtotalVal = totals.subtotal ?? ext.subtotal;
-            const taxVal = totals.tax_total ?? totals.tax_amount ?? ext.tax_amount;
-            const grandTotalVal = totals.grand_total ?? totals.total_amount ?? ext.total_amount;
+            const prevElem = buildMediaPreviewBlock(mediaObj);
+            if (prevElem) body.append(prevElem);
 
-            const totalsDiv = $('<div class="row justify-content-end no-gutters mt-2 mb-2"></div>');
-            const totalsCol = $('<div class="col-sm-8 text-right"></div>');
-            totalsCol.append('<div class="d-flex justify-content-between small text-muted mb-1"><span>Subtotal</span><strong class="text-dark font-weight-normal">' + formatCurrencyVal(subtotalVal) + '</strong></div>');
-            totalsCol.append('<div class="d-flex justify-content-between small text-muted mb-2"><span>GST</span><strong class="text-dark font-weight-normal">' + formatCurrencyVal(taxVal) + '</strong></div>');
-            totalsCol.append('<div class="d-flex justify-content-between align-items-baseline border-top pt-2"><span class="font-weight-bold text-dark">Total</span><span class="h5 mb-0 font-weight-bold text-dark">' + formatCurrencyVal(grandTotalVal) + '</span></div>');
-            totalsDiv.append(totalsCol);
-            leftCol.append((currentRes.validation_pending || (cfg.conversationEnabled && mount)) ? $('<p class="small text-muted mt-2"></p>').text('Draft details — not calculated. ERP validation pending.') : totalsDiv);
+            // Helper: snapshot in-progress DOM edits before inline master creation re-renders parent state
+            function snapshotUnsavedDomState() {
+                const snap = { header: {}, linesById: {} };
+                body.find('.ai-header-field').each(function () {
+                    const $el = $(this);
+                    const f = $el.attr('data-field');
+                    const orig = $el.attr('data-orig') ?? '';
+                    const cur = $el.is(':checkbox') ? ($el.is(':checked') ? '1' : '0') : String($el.val() ?? '');
+                    if (f && cur !== orig) snap.header[f] = $el.is(':checkbox') ? $el.is(':checked') : cur;
+                });
+                body.find('tr.ai-line-item-row').each(function () {
+                    const $r = $(this);
+                    const lid = $r.attr('data-client-line-id');
+                    if (!lid) return;
+                    snap.linesById[lid] = {
+                        qty: String($r.find('.ai-line-qty').val() ?? ''),
+                        qtyDirty: String($r.find('.ai-line-qty').val() ?? '') !== String($r.find('.ai-line-qty').attr('data-orig') ?? ''),
+                        rate: String($r.find('.ai-line-rate').val() ?? ''),
+                        rateDirty: String($r.find('.ai-line-rate').val() ?? '') !== String($r.find('.ai-line-rate').attr('data-orig') ?? ''),
+                        unit: String($r.find('.ai-line-unit').val() ?? ''),
+                        unitDirty: String($r.find('.ai-line-unit').val() ?? '') !== String($r.find('.ai-line-unit').attr('data-orig') ?? ''),
+                    };
+                });
+                return snap;
+            }
 
-            // Footnote
-            leftCol.append('<div class="small text-muted border-top pt-2 mt-2 font-italic"><i class="dripicons-shield mr-1 text-warning"></i>Unresolved selections cannot be booked. Real financial writes require human authorization.</div>');
-
-            // === RIGHT COLUMN: RESOLUTION PANEL ===
-            rightCol.append('<div class="d-flex justify-content-between align-items-center mb-2"><h6 class="font-weight-bold text-uppercase text-dark small mb-0"><i class="dripicons-checklist mr-1 text-warning"></i>Resolve Missing Details</h6><span class="badge badge-light border small text-muted font-weight-normal">' + reqInputs.length + ' required</span></div>');
-
-            const inputsForm = $('<div class="ai-clarification-form mb-3"></div>');
-            const submitBtn = $('<button type="button" class="btn btn-sm btn-primary px-3 ai-btn-submit-clarify"><i class="dripicons-direction mr-1"></i>Submit Details & Generate Preview</button>');
-
-            if (reqInputs.length > 0) {
-                reqInputs.forEach(function (inp) {
-                    const isLineItems = (inp.field === 'items' || inp.control === 'line_items');
-                    const isEntity = !isLineItems && ((inp.entity_type != null) || (inp.field === 'warehouse_id' || inp.field === 'supplier_id' || inp.field === 'customer_id' || inp.field === 'product_id' || (typeof inp.field === 'string' && inp.field.indexOf('.product_id') !== -1)));
-                    const entityType = inp.entity_type || (inp.field === 'warehouse_id' ? 'warehouse' : (inp.field === 'supplier_id' ? 'supplier' : (inp.field === 'customer_id' ? 'customer' : (inp.field === 'product_id' || (typeof inp.field === 'string' && inp.field.indexOf('.product_id') !== -1) ? 'product' : 'warehouse'))));
-
-                    const grp = $('<div class="form-group mb-3 border p-2 rounded bg-light"></div>');
-                    grp.append($('<label class="font-weight-bold small mb-1 text-dark"></label>').text(inp.label || inp.field));
-                    if (inp.reason || inp.help_text) {
-                        grp.append($('<small class="text-muted d-block mb-2"></small>').text(inp.reason || inp.help_text));
+            function restoreUnsavedDomState(snap) {
+                if (!snap) return;
+                Object.keys(snap.header || {}).forEach(function (f) {
+                    const $el = card.find('.ai-header-field[data-field="' + f + '"]');
+                    if ($el.length) {
+                        if ($el.is(':checkbox')) $el.prop('checked', Boolean(snap.header[f]));
+                        else $el.val(snap.header[f]);
+                        isDirty = true;
                     }
+                });
+                Object.keys(snap.linesById || {}).forEach(function (lid) {
+                    const saved = snap.linesById[lid];
+                    const $r = card.find('tr.ai-line-item-row[data-client-line-id="' + lid + '"]');
+                    if (!$r.length) return;
+                    if (saved.qtyDirty) { $r.find('.ai-line-qty').val(saved.qty); isDirty = true; }
+                    if (saved.rateDirty) { $r.find('.ai-line-rate').val(saved.rate); isDirty = true; }
+                    if (saved.unitDirty && saved.unit) { $r.find('.ai-line-unit').val(saved.unit); isDirty = true; }
+                    recalcDraftTotals();
+                });
+                updateFooterButtonStates();
+            }
 
-                    if (isLineItems) {
-                        // Interactive Line Items Builder
-                        grp.addClass('p-3 bg-white shadow-sm border-primary');
-                        grp.find('label').remove();
+            // 1. Party, Warehouse & Header Controls
+            const formRoot = $('<div class="ai-clarification-form"></div>');
+            const controlsRow = $('<div class="row no-gutters mb-3"></div>');
 
-                        const linesHeader = $('<div class="d-flex justify-content-between align-items-center mb-2"></div>');
-                        linesHeader.append('<div><h6 class="font-weight-bold text-dark mb-0"><i class="dripicons-cart mr-1 text-primary"></i>Purchase Items & Rates</h6><small class="text-muted">Select products to auto-fill cost rates, adjust quantities, or enter custom rates.</small></div>');
-                        grp.append(linesHeader);
+            function renderEntityControlBox(colClass, title, fieldName, entityType, currentSummary, reqIssue) {
+                const col = $('<div></div>').addClass(colClass);
+                const box = $('<div class="border rounded p-2 bg-light h-100 ai-entity-control-box"></div>').attr('data-entity-field', fieldName);
+                const top = $('<div class="d-flex justify-content-between align-items-center mb-1"></div>');
+                top.append($('<small class="font-weight-bold text-dark"></small>').text(title));
+                const isResolved = Boolean(currentSummary && currentSummary.id);
+                const stBadge = $('<span class="badge"></span>')
+                    .addClass(isResolved ? 'badge-success' : (reqIssue ? 'badge-warning' : 'badge-secondary'))
+                    .text(isResolved ? 'Resolved' : (reqIssue ? 'Missing' : 'Optional'));
+                top.append(stBadge);
+                box.append(top);
 
-                        const tableContainer = $('<div class="table-responsive mb-2"></div>');
-                        const linesTable = $('<table class="table table-sm table-bordered ai-clarify-lines-table mb-0"></table>');
-                        linesTable.append('<thead class="thead-light"><tr><th style="min-width: 200px;">Product / Item</th><th style="width: 80px;" class="text-right">Qty</th><th style="width: 105px;" class="text-right">Rate (₹)</th><th style="width: 105px;" class="text-right">Amount (₹)</th><th style="width: 36px;"></th></tr></thead>');
-                        const linesTbody = $('<tbody></tbody>');
-                        linesTable.append(linesTbody);
+                const hiddenId = $('<input type="hidden" class="ai-header-field ai-entity-id-input">')
+                    .attr('data-field', fieldName)
+                    .attr('data-orig', currentSummary?.id ? String(currentSummary.id) : '')
+                    .val(currentSummary?.id ? String(currentSummary.id) : '');
+                box.append(hiddenId);
 
-                        const linesTfoot = $('<tfoot><tr class="bg-light"><td colspan="3" class="text-right font-weight-bold small">Items Subtotal:</td><td class="text-right font-weight-bold text-primary ai-lines-subtotal">₹0.00</td><td></td></tr></tfoot>');
-                        linesTable.append(linesTfoot);
-                        tableContainer.append(linesTable);
-                        grp.append(tableContainer);
+                const dispRow = $('<div class="d-flex justify-content-between align-items-center mb-2"></div>');
+                const dispName = $('<strong class="small text-dark ai-entity-display-name"></strong>')
+                    .text(currentSummary?.name || (reqIssue?.current_value && typeof reqIssue.current_value === 'string' ? reqIssue.current_value : 'Not selected'));
+                dispRow.append(dispName);
+                box.append(dispRow);
 
-                        function recalcTotals() {
-                            let total = 0;
-                            linesTbody.find('tr').each(function () {
-                                const q = parseFloat($(this).find('.ai-line-qty').val()) || 0;
-                                const r = parseFloat($(this).find('.ai-line-rate').val()) || 0;
-                                const lineTotal = q * r;
-                                $(this).find('.ai-line-total').text(formatCurrencyVal(lineTotal));
-                                total += lineTotal;
-                            });
-                            linesTfoot.find('.ai-lines-subtotal').text(formatCurrencyVal(total));
-                        }
+                if (reqIssue?.reason) {
+                    box.append($('<div class="small text-warning mb-2"></div>').text(reqIssue.reason));
+                }
 
-                        let lineCounter = 0;
-                        function addLineRow(initialData) {
-                            lineCounter++;
-                            const lineId = (initialData && initialData.client_line_id) || ('line-' + lineCounter);
-                            const pId = (initialData && (initialData.product_id || initialData.id)) || '';
-                            const pName = (initialData && (initialData.product_name || initialData.name || initialData.product_query || initialData.description)) || '';
-                            const qty = (initialData && (initialData.qty || initialData.quantity)) || 1;
-                            const rate = (initialData && (initialData.net_unit_cost ?? initialData.net_unit_price ?? initialData.cost ?? initialData.price ?? initialData.unit_price)) ?? '';
+                const btnBar = $('<div class="d-flex flex-wrap align-items-center"></div>');
+                const btnChoose = $('<button type="button" class="btn btn-xs btn-outline-secondary mr-1 mb-1 ai-btn-pick-entity"><i class="dripicons-search mr-1"></i>' + (isResolved ? 'Change' : 'Select') + '</button>');
+                const canCreate = !reqIssue || !Array.isArray(reqIssue.resolution_options) || reqIssue.resolution_options.some(function (o) { return o.key === 'create_new' && o.can_create !== false; });
+                btnBar.append(btnChoose);
 
-                            const tr = $('<tr class="ai-line-item-row"></tr>')
-                                .attr('data-client-line-id', lineId)
-                                .attr('data-product-id', pId)
-                                .attr('data-product-name', pName);
+                const slotContainer = $('<div class="ai-inline-slot-container mt-2 d-none"></div>');
+                btnChoose.on('click', function () {
+                    if (!slotContainer.hasClass('d-none') && slotContainer.find('.ai-entity-picker').length > 0) {
+                        slotContainer.addClass('d-none').empty();
+                        return;
+                    }
+                    if (!window.AiEntityPicker) return;
+                    slotContainer.removeClass('d-none');
+                    window.AiEntityPicker.renderPicker(slotContainer, {
+                        entityType: entityType,
+                        taskId: currentTaskId,
+                        taskRevision: currentRev,
+                        fieldPath: fieldName,
+                        selectedId: hiddenId.val() || null,
+                        initialQuery: typeof reqIssue?.current_value === 'string' ? reqIssue.current_value : '',
+                        aiBaseUrl: aiBaseUrl,
+                        onSelect: function (ent) {
+                            hiddenId.val(ent.id);
+                            dispName.text(ent.name || ent.display);
+                            stBadge.removeClass('badge-warning badge-secondary').addClass('badge-success').text('Selected');
+                            btnChoose.html('<i class="dripicons-search mr-1"></i>Change');
+                            slotContainer.addClass('d-none').empty();
+                            markDirty();
+                        },
+                        onCreateRequested: function () { openInlineMasterCreate(); },
+                        onCancel: function () { slotContainer.addClass('d-none').empty(); }
+                    });
+                });
 
-                            const tdProd = $('<td class="position-relative"></td>');
-                            const prodWrap = $('<div class="position-relative"></div>');
-                            const prodInput = $('<input type="text" class="form-control form-control-sm ai-line-product-search" placeholder="Type or search product...">')
-                                .val(pName);
-                            prodWrap.append(prodInput);
+                function openInlineMasterCreate() {
+                    if (!window.AiMasterCreatePanel) return;
+                    const domSnap = snapshotUnsavedDomState();
+                    slotContainer.removeClass('d-none');
+                    window.AiMasterCreatePanel.render(slotContainer, {
+                        taskId: currentTaskId,
+                        field: fieldName,
+                        entityType: entityType,
+                        initialName: (typeof reqIssue?.current_value === 'string' ? reqIssue.current_value : '') || currentSummary?.name || '',
+                        expectedParentRevision: currentRev,
+                        isOptical: Boolean(draft.is_optical_profile),
+                        isSales: meta.isSales,
+                        isPurchase: meta.isPurchase,
+                        aiBaseUrl: aiBaseUrl,
+                        baseHeaders: baseHeaders,
+                        onUseExisting: function (ent) {
+                            hiddenId.val(ent.id);
+                            dispName.text(ent.name || ent.display);
+                            stBadge.removeClass('badge-warning badge-secondary').addClass('badge-success').text('Selected');
+                            slotContainer.addClass('d-none').empty();
+                            markDirty();
+                        },
+                        onCompleted: function (execRes) {
+                            slotContainer.addClass('d-none').empty();
+                            if (execRes && (execRes.task || execRes.draft || execRes.status === 'master_created_parent_pending')) {
+                                refreshView('clarification', execRes);
+                                restoreUnsavedDomState(domSnap);
+                            } else if (execRes && execRes.status === 'used_existing' && execRes.newly_created?.resource_id) {
+                                hiddenId.val(execRes.newly_created.resource_id);
+                                dispName.text(execRes.newly_created.name || 'Selected');
+                                markDirty();
+                            }
+                        },
+                        onCancel: function () { slotContainer.addClass('d-none').empty(); }
+                    });
+                }
 
-                            const prodDropdown = $('<div class="ai-line-product-dropdown border rounded bg-white shadow p-1 position-absolute w-100 d-none" style="z-index: 1050; max-height: 200px; overflow-y: auto; top: 100%; left: 0;"></div>');
-                            prodWrap.append(prodDropdown);
-                            tdProd.append(prodWrap);
+                if (canCreate && window.AiMasterCreatePanel) {
+                    const btnCreate = $('<button type="button" class="btn btn-xs btn-outline-primary mb-1 ai-btn-create-master"><i class="dripicons-plus mr-1"></i>Create New ' + escapeText(title) + '</button>')
+                        .attr('data-field', fieldName)
+                        .attr('data-entity-type', entityType);
+                    btnCreate.on('click', openInlineMasterCreate);
+                    btnBar.append(btnCreate);
+                }
 
-                            const tdQty = $('<td></td>');
-                            const qtyInput = $('<input type="number" min="0.01" step="any" class="form-control form-control-sm text-right ai-line-qty" value="' + escapeText(qty) + '">');
-                            tdQty.append(qtyInput);
+                box.append(btnBar).append(slotContainer);
+                col.append(box);
+                return col;
+            }
 
-                            const tdRate = $('<td></td>');
-                            const rateInput = $('<input type="number" min="0" step="any" class="form-control form-control-sm text-right ai-line-rate" placeholder="0.00" value="' + escapeText(rate) + '">');
-                            tdRate.append(rateInput);
+            if (meta.partyRole) {
+                const partyField = meta.partyRole === 'customer' ? 'customer_id' : 'supplier_id';
+                const partyIssue = reqInputs.find(function (i) { return i.field === partyField; });
+                controlsRow.append(renderEntityControlBox('col-md-6 pr-md-2 mb-2', meta.partyLabel, partyField, meta.partyRole, draft.party, partyIssue));
+            }
+            const whIssue = reqInputs.find(function (i) { return i.field === 'warehouse_id'; });
+            controlsRow.append(renderEntityControlBox(meta.partyRole ? 'col-md-6 pl-md-2 mb-2' : 'col-12 mb-2', meta.isPurchase ? 'Warehouse' : 'Dispatch Warehouse', 'warehouse_id', 'warehouse', draft.warehouse, whIssue));
+            formRoot.append(controlsRow);
 
-                            const initAmount = (parseFloat(qty) || 0) * (parseFloat(rate) || 0);
-                            const tdAmount = $('<td class="text-right align-middle font-weight-bold text-dark ai-line-total"></td>').text(formatCurrencyVal(initAmount));
+            // Header Metadata Row (Date, Invoice/Ref No, Non-GST, Payment Terms, Optical Order Headers)
+            const headerFieldsGrid = $('<div class="form-row border rounded p-2 mb-3 bg-light"></div>');
+            const h = draft.header || {};
+            headerFieldsGrid.append(
+                '<div class="form-group col-sm-6 col-md-4 mb-2">' +
+                '<label class="small font-weight-bold text-dark mb-1">Document Date</label>' +
+                '<input type="date" class="form-control form-control-sm ai-header-field" data-field="date" data-orig="' + escapeText(h.date || '') + '" value="' + escapeText(h.date || '') + '">' +
+                '</div>' +
+                '<div class="form-group col-sm-6 col-md-4 mb-2">' +
+                '<label class="small font-weight-bold text-dark mb-1">' + escapeText(meta.isPurchase ? 'Supplier Invoice / Ref' : 'Customer Reference') + '</label>' +
+                '<input type="text" class="form-control form-control-sm ai-header-field" data-field="' + escapeText(meta.invoiceNoField) + '" data-orig="' + escapeText(h[meta.invoiceNoField] || h.invoice_number || '') + '" value="' + escapeText(h[meta.invoiceNoField] || h.invoice_number || '') + '">' +
+                '</div>' +
+                '<div class="form-group col-sm-6 col-md-4 mb-2 d-flex align-items-end">' +
+                '<div class="form-check mb-1">' +
+                '<input type="checkbox" class="form-check-input ai-header-field" id="ai-non-gst-' + escapeText(currentTaskId) + '" data-field="is_non_gst" data-orig="' + (h.is_non_gst ? '1' : '0') + '"' + (h.is_non_gst ? ' checked' : '') + '>' +
+                '<label class="form-check-label small font-weight-bold text-dark" for="ai-non-gst-' + escapeText(currentTaskId) + '">Non-GST / Exempt Supply</label>' +
+                '</div></div>'
+            );
 
-                            const tdAction = $('<td class="text-center align-middle"></td>');
-                            const btnRemove = $('<button type="button" class="btn btn-xs btn-link text-danger p-0 ai-line-remove-btn" title="Remove line"><i class="dripicons-trash"></i></button>');
-                            tdAction.append(btnRemove);
+            const termsIssue = reqInputs.find(function (i) { return i.field === 'payment_terms_type'; });
+            if (h.payment_terms_type || termsIssue || norm.actionKey === 'purchase_order.create.v1') {
+                const curTerms = h.payment_terms_type || '';
+                headerFieldsGrid.append(
+                    '<div class="form-group col-sm-6 col-md-4 mb-2">' +
+                    '<label class="small font-weight-bold text-dark mb-1">Payment Terms</label>' +
+                    '<select class="form-control form-control-sm ai-header-field" data-field="payment_terms_type" data-orig="' + escapeText(curTerms) + '">' +
+                    '<option value="">-- Select --</option>' +
+                    '<option value="credit"' + (curTerms === 'credit' ? ' selected' : '') + '>Credit</option>' +
+                    '<option value="cash"' + (curTerms === 'cash' ? ' selected' : '') + '>Cash</option>' +
+                    '<option value="advance"' + (curTerms === 'advance' ? ' selected' : '') + '>Advance</option>' +
+                    '</select></div>' +
+                    '<div class="form-group col-sm-6 col-md-4 mb-2">' +
+                    '<label class="small font-weight-bold text-dark mb-1">Credit Days</label>' +
+                    '<input type="number" min="0" class="form-control form-control-sm ai-header-field" data-field="credit_days" data-orig="' + escapeText(h.credit_days ?? '') + '" value="' + escapeText(h.credit_days ?? '') + '">' +
+                    '</div>'
+                );
+            }
 
-                            tr.append(tdProd).append(tdQty).append(tdRate).append(tdAmount).append(tdAction);
-                            linesTbody.append(tr);
+            if (draft.is_optical_profile && meta.isSales) {
+                headerFieldsGrid.append(
+                    '<div class="form-group col-sm-4 mb-2">' +
+                    '<label class="small text-muted font-weight-bold mb-1">Optical Order No</label>' +
+                    '<input type="text" class="form-control form-control-sm ai-header-field" data-field="customer_order_no" data-orig="' + escapeText(h.customer_order_no || '') + '" value="' + escapeText(h.customer_order_no || '') + '">' +
+                    '</div>' +
+                    '<div class="form-group col-sm-4 mb-2">' +
+                    '<label class="small text-muted font-weight-bold mb-1">Doctor / Optometrist</label>' +
+                    '<input type="text" class="form-control form-control-sm ai-header-field" data-field="doctor_name" data-orig="' + escapeText(h.doctor_name || '') + '" value="' + escapeText(h.doctor_name || '') + '">' +
+                    '</div>' +
+                    '<div class="form-group col-sm-4 mb-2">' +
+                    '<label class="small text-muted font-weight-bold mb-1">Patient / Wearer Name</label>' +
+                    '<input type="text" class="form-control form-control-sm ai-header-field" data-field="patient_name" data-orig="' + escapeText(h.patient_name || '') + '" value="' + escapeText(h.patient_name || '') + '">' +
+                    '</div>'
+                );
+            }
+            formRoot.append(headerFieldsGrid);
 
-                            let prodDebounce = null;
-                            prodInput.on('input', function () {
-                                const q = $(this).val().trim();
-                                tr.attr('data-product-name', q);
-                                if (!q) {
-                                    tr.attr('data-product-id', '');
-                                    prodDropdown.addClass('d-none').empty();
+            // Remaining blocking inputs (other than party, warehouse, header fields above, and item line fields rendered inline)
+            const handledFields = new Set(['customer_id', 'supplier_id', 'warehouse_id', 'date', 'is_non_gst', 'payment_terms_type', 'credit_days', 'items', meta.invoiceNoField, 'customer_order_no', 'doctor_name', 'patient_name']);
+            const remainingIssues = reqInputs.filter(function (inp) {
+                if (!inp.field) return false;
+                if (handledFields.has(inp.field)) return false;
+                if (inp.field.indexOf('items[') === 0 || inp.field.indexOf('items.') === 0) return false;
+                return true;
+            });
+
+            if (remainingIssues.length > 0) {
+                const extraBox = $('<div class="border rounded p-2 mb-3 bg-light ai-extra-required-inputs"></div>');
+                extraBox.append('<div class="small font-weight-bold text-dark mb-2"><i class="dripicons-warning text-warning mr-1"></i>Additional Required Details</div>');
+                remainingIssues.forEach(function (inp) {
+                    const fWrap = $('<div class="form-group mb-2"></div>');
+                    fWrap.append($('<label class="small font-weight-bold text-dark mb-1"></label>').text(inp.label || inp.field));
+                    if (inp.reason) fWrap.append($('<small class="text-muted d-block mb-1"></small>').text(inp.reason));
+                    const cur = inp.current_value != null && typeof inp.current_value !== 'object' ? String(inp.current_value) : '';
+                    if (Array.isArray(inp.candidates) && inp.candidates.length > 0) {
+                        const sel = $('<select class="form-control form-control-sm ai-extra-field"></select>')
+                            .attr('data-field', inp.field).attr('data-orig', cur);
+                        sel.append('<option value="">-- Choose ' + escapeText(inp.label || 'Option') + ' --</option>');
+                        inp.candidates.forEach(function (c) {
+                            const o = $('<option></option>').attr('value', c.id).text(c.display || c.name || c.code);
+                            if (cur !== '' && String(c.id) === cur) o.prop('selected', true);
+                            sel.append(o);
+                        });
+                        fWrap.append(sel);
+                    } else {
+                        fWrap.append($('<input type="text" class="form-control form-control-sm ai-extra-field">')
+                            .attr('data-field', inp.field).attr('data-orig', cur).val(cur));
+                    }
+                    extraBox.append(fWrap);
+                });
+                formRoot.append(extraBox);
+            }
+
+            // 2. Interactive Line Items & Optical Spec Table
+            const linesPanel = $('<div class="border rounded p-2 mb-3 bg-white"></div>');
+            const linesTop = $('<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap"></div>');
+            linesTop.append('<h6 class="font-weight-bold text-dark mb-0 small text-uppercase"><i class="dripicons-cart mr-1 text-primary"></i>Line Items &amp; Specifications</h6>');
+            const btnAddLine = $('<button type="button" class="btn btn-xs btn-outline-primary ai-btn-add-line"><i class="dripicons-plus mr-1"></i>+ Add Line Item</button>');
+            linesTop.append(btnAddLine);
+            linesPanel.append(linesTop);
+
+            const tableContainer = $('<div class="table-responsive"></div>');
+            const linesTable = $('<table class="table table-sm table-bordered ai-clarify-lines-table mb-0"></table>');
+            linesTable.append(
+                '<thead class="thead-light"><tr>' +
+                '<th class="ai-col-product">Product &amp; Specs</th>' +
+                '<th class="ai-col-unit">UOM</th>' +
+                '<th class="ai-col-qty text-right">Qty</th>' +
+                '<th class="ai-col-rate text-right">' + escapeText(meta.rateLabel) + '</th>' +
+                '<th class="ai-col-amount text-right">Amount</th>' +
+                '<th class="ai-col-act"></th>' +
+                '</tr></thead>'
+            );
+            const linesTbody = $('<tbody></tbody>');
+            linesTable.append(linesTbody);
+            tableContainer.append(linesTable);
+            linesPanel.append(tableContainer);
+            formRoot.append(linesPanel);
+
+            // Totals & Source comparison summary bar
+            const summaryBar = $('<div class="row no-gutters border rounded p-2 mb-3 bg-light align-items-center"></div>');
+            const totalsSummaryCol = $('<div class="col-md-7 small text-muted ai-draft-totals-note"></div>');
+            const totalsValuesCol = $('<div class="col-md-5 text-md-right small ai-draft-totals-values"></div>');
+            summaryBar.append(totalsSummaryCol).append(totalsValuesCol);
+            formRoot.append(summaryBar);
+
+            const inlineMasterHost = $('<div class="ai-line-master-host mb-3 d-none"></div>');
+            formRoot.append(inlineMasterHost);
+
+            const availUnits = Array.isArray(draft.available_units) ? draft.available_units : [];
+            let lineSeq = (draft.lines || []).length;
+
+            function recalcDraftTotals() {
+                let sum = 0;
+                let hasPendingRate = false;
+                let hasAnyLine = false;
+                linesTbody.find('tr.ai-line-item-row').each(function () {
+                    hasAnyLine = true;
+                    const $row = $(this);
+                    const qRaw = String($row.find('.ai-line-qty').val() ?? '').trim();
+                    const rRaw = String($row.find('.ai-line-rate').val() ?? '').trim();
+                    const q = qRaw !== '' ? Number(qRaw) : NaN;
+                    const r = rRaw !== '' ? Number(rRaw) : NaN;
+                    if (!isNaN(q) && q > 0 && !isNaN(r) && r >= 0) {
+                        const lineAmt = q * r;
+                        sum += lineAmt;
+                        $row.find('.ai-line-total').removeClass('text-warning').addClass('text-dark').text(formatCurrencyVal(lineAmt));
+                    } else {
+                        hasPendingRate = true;
+                        $row.find('.ai-line-total').removeClass('text-dark').addClass('text-warning').text('—');
+                    }
+                });
+
+                if (draft.totals?.validated && !isDirty && !hasPendingRate) {
+                    totalsSummaryCol.text('Authoritative ERP calculation verified.');
+                    totalsValuesCol.html(
+                        '<div>Subtotal: <strong>' + formatCurrencyVal(draft.totals.subtotal) + '</strong> · GST: <strong>' + formatCurrencyVal(draft.totals.tax_total) + '</strong></div>' +
+                        '<div class="font-weight-bold text-dark">ERP Total: ' + formatCurrencyVal(draft.totals.grand_total) + '</div>'
+                    );
+                } else {
+                    totalsSummaryCol.text(hasPendingRate
+                        ? 'Enter all missing quantities and rates to calculate line subtotal.'
+                        : 'Preliminary line subtotal only; GST & rounding calculate on Generate Preview.');
+                    totalsValuesCol.html(
+                        '<div class="font-weight-bold text-dark">Line Subtotal: ' + (hasAnyLine && !hasPendingRate ? formatCurrencyVal(sum) : 'Pending') + '</div>'
+                    );
+                }
+            }
+
+            const saveBtn = $('<button type="button" class="btn btn-sm btn-outline-primary px-3 ai-btn-submit-clarify ai-btn-save-details"><i class="dripicons-checkmark mr-1"></i>Save Details</button>');
+            const previewBtn = $('<button type="button" class="btn btn-sm btn-primary px-3 font-weight-bold ai-btn-generate-preview"><i class="dripicons-preview mr-1"></i>Generate Preview</button>');
+
+            function markDirty() {
+                isDirty = true;
+                updateFooterButtonStates();
+            }
+
+            function updateFooterButtonStates() {
+                const canPrevNow = Boolean(norm.canPrepareProposal && !isDirty);
+                previewBtn.prop('disabled', !canPrevNow);
+                if (isDirty) {
+                    previewBtn.attr('title', 'Click Save Details first before generating preview.');
+                } else if (!norm.canPrepareProposal) {
+                    previewBtn.attr('title', 'Resolve missing required fields before generating preview.');
+                } else {
+                    previewBtn.attr('title', 'Generate GST-validated ERP preview');
+                }
+            }
+
+            function renderLineRow(lineData, isNewLine) {
+                const clientLineId = lineData.client_line_id || ('line-' + (lineSeq++));
+                const origProdId = lineData.product_id ? String(lineData.product_id) : '';
+                const origProdName = lineData.product_name || lineData.product_query || '';
+                const origUnitId = lineData.unit_id != null ? String(lineData.unit_id) : '';
+                const origQty = lineData.qty != null ? String(lineData.qty) : '';
+                const origRate = lineData.rate != null ? String(lineData.rate) : '';
+                const opt = lineData.optical || { has_optical: false, lr: '', sph: '', cyl: '', axis: '', addition: '', base: '', dia: '' };
+
+                const tr = $('<tr class="ai-line-item-row"></tr>')
+                    .attr('data-client-line-id', clientLineId)
+                    .attr('data-orig-product-id', origProdId)
+                    .attr('data-product-id', origProdId)
+                    .attr('data-orig-product-name', origProdName)
+                    .attr('data-is-new', isNewLine ? '1' : '0');
+
+                // Product + Optical cell
+                const tdProd = $('<td data-label="Product & Specs" class="ai-col-product position-relative"></td>');
+                const statusRow = $('<div class="d-flex flex-wrap align-items-center mb-1"></div>');
+                const matched = Boolean(origProdId);
+                statusRow.append($('<span class="badge mr-1 ai-line-status-badge"></span>')
+                    .addClass(matched ? 'badge-success' : 'badge-warning')
+                    .text(matched ? 'Matched' : 'Unresolved'));
+
+                if (lineData.stock_availability && lineData.stock_availability.checked) {
+                    const s = lineData.stock_availability;
+                    const suf = s.sufficient !== false;
+                    statusRow.append($('<span class="badge mr-1 ai-line-stock-badge"></span>')
+                        .addClass(suf ? 'badge-light border text-dark' : 'badge-danger')
+                        .text('Stock: ' + s.available));
+                }
+                if (lineData.product_code) {
+                    statusRow.append($('<small class="text-muted mr-1"></small>').text(lineData.product_code));
+                }
+                tdProd.append(statusRow);
+
+                const prodWrap = $('<div class="position-relative"></div>');
+                const prodGroup = $('<div class="input-group input-group-sm"></div>');
+                const prodInput = $('<input type="text" class="form-control form-control-sm ai-line-product-search" placeholder="Search product...">')
+                    .val(origProdName);
+                prodGroup.append(prodInput);
+
+                if (window.AiMasterCreatePanel) {
+                    const btnCreateProd = $('<button type="button" class="btn btn-outline-primary ai-btn-create-line-product" title="Create new product"><i class="dripicons-plus"></i></button>');
+                    btnCreateProd.on('click', function () {
+                        const domSnap = snapshotUnsavedDomState();
+                        inlineMasterHost.removeClass('d-none');
+                        window.AiMasterCreatePanel.render(inlineMasterHost, {
+                            taskId: currentTaskId,
+                            field: 'items[' + clientLineId + '].product_id',
+                            entityType: 'product',
+                            initialName: prodInput.val().trim() || origProdName,
+                            expectedParentRevision: currentRev,
+                            isOptical: Boolean(draft.is_optical_profile || opt.has_optical),
+                            isSales: meta.isSales,
+                            isPurchase: meta.isPurchase,
+                            aiBaseUrl: aiBaseUrl,
+                            baseHeaders: baseHeaders,
+                            onCompleted: function (execRes) {
+                                inlineMasterHost.addClass('d-none').empty();
+                                if (execRes && (execRes.task || execRes.draft || execRes.status === 'master_created_parent_pending')) {
+                                    refreshView('clarification', execRes);
+                                    restoreUnsavedDomState(domSnap);
+                                }
+                            },
+                            onCancel: function () { inlineMasterHost.addClass('d-none').empty(); }
+                        });
+                    });
+                    prodGroup.append($('<div class="input-group-append"></div>').append(btnCreateProd));
+                }
+                prodWrap.append(prodGroup);
+
+                const prodDropdown = $('<div class="ai-line-product-dropdown ai-prod-dropdown-menu border rounded bg-white shadow p-1 position-absolute w-100 d-none"></div>');
+                prodWrap.append(prodDropdown);
+                tdProd.append(prodWrap);
+
+                // Optical fields grid
+                const showOptNow = Boolean(draft.is_optical_profile || opt.has_optical);
+                const optGrid = $('<div class="ai-line-optical-grid"></div>');
+                if (!showOptNow) optGrid.addClass('d-none');
+
+                const optDefs = [
+                    { key: 'lr', label: 'L/R', val: opt.lr, type: 'text', ph: 'R/L' },
+                    { key: 'sph', label: 'SPH', val: opt.sph, type: 'text', ph: '0.00' },
+                    { key: 'cyl', label: 'CYL', val: opt.cyl, type: 'text', ph: '-0.50' },
+                    { key: 'axis', label: 'AXIS', val: opt.axis, type: 'text', ph: '90' },
+                    { key: 'addition', label: 'ADD', val: opt.addition, type: 'text', ph: '+1.50' },
+                    { key: 'base', label: 'BASE', val: opt.base, type: 'text', ph: '' },
+                    { key: 'dia', label: 'DIA', val: opt.dia, type: 'text', ph: '70' },
+                ];
+                optDefs.forEach(function (od) {
+                    const cell = $('<div class="ai-line-optical-field"></div>');
+                    cell.append($('<label></label>').text(od.label));
+                    const inpEl = $('<input type="text" class="form-control form-control-sm">')
+                        .addClass('ai-opt-' + od.key)
+                        .attr('data-opt-key', od.key)
+                        .attr('data-orig', od.val)
+                        .attr('placeholder', od.ph)
+                        .val(od.val);
+                    inpEl.on('input change', markDirty);
+                    cell.append(inpEl);
+                    optGrid.append(cell);
+                });
+                tdProd.append(optGrid);
+
+                if (!showOptNow) {
+                    const btnOpt = $('<button type="button" class="btn btn-xs btn-link p-0 mt-1 ai-btn-toggle-optical">+ Optical Spec</button>');
+                    btnOpt.on('click', function () {
+                        optGrid.toggleClass('d-none');
+                        btnOpt.text(optGrid.hasClass('d-none') ? '+ Optical Spec' : '- Hide Optical');
+                    });
+                    tdProd.append(btnOpt);
+                }
+
+                // Inline line issues from server
+                if (Array.isArray(lineData.issues) && lineData.issues.length > 0) {
+                    lineData.issues.forEach(function (iss) {
+                        tdProd.append($('<div class="small text-danger mt-1 ai-line-issue-msg"></div>').text(iss.reason || iss.label || iss.field));
+                    });
+                }
+
+                // Unit cell
+                const tdUnit = $('<td data-label="UOM" class="ai-col-unit"></td>');
+                const unitSel = $('<select class="form-control form-control-sm ai-line-unit"></select>').attr('data-orig', origUnitId);
+                unitSel.append('<option value="">-- Unit --</option>');
+                let hasCurrUnit = false;
+                availUnits.forEach(function (u) {
+                    const optEl = $('<option></option>').attr('value', String(u.id)).text(u.code || u.label);
+                    if (origUnitId !== '' && String(u.id) === origUnitId) {
+                        optEl.prop('selected', true);
+                        hasCurrUnit = true;
+                    }
+                    unitSel.append(optEl);
+                });
+                if (origUnitId !== '' && !hasCurrUnit) {
+                    unitSel.append($('<option selected></option>').attr('value', origUnitId).text(lineData.unit_label || ('Unit #' + origUnitId)));
+                }
+                unitSel.on('change', markDirty);
+                tdUnit.append(unitSel);
+                if (window.AiMasterCreatePanel) {
+                    const btnNewUnit = $('<button type="button" class="btn btn-xs btn-link p-0 mt-1 ai-btn-create-line-unit">+ New Unit</button>');
+                    btnNewUnit.on('click', function () {
+                        const domSnap = snapshotUnsavedDomState();
+                        inlineMasterHost.removeClass('d-none');
+                        window.AiMasterCreatePanel.render(inlineMasterHost, {
+                            taskId: currentTaskId,
+                            field: 'items[' + clientLineId + '].' + meta.unitField,
+                            entityType: 'unit',
+                            initialName: '',
+                            expectedParentRevision: currentRev,
+                            aiBaseUrl: aiBaseUrl,
+                            baseHeaders: baseHeaders,
+                            onCompleted: function (execRes) {
+                                inlineMasterHost.addClass('d-none').empty();
+                                if (execRes && (execRes.task || execRes.draft)) {
+                                    refreshView('clarification', execRes);
+                                    restoreUnsavedDomState(domSnap);
+                                }
+                            },
+                            onCancel: function () { inlineMasterHost.addClass('d-none').empty(); }
+                        });
+                    });
+                    tdUnit.append(btnNewUnit);
+                }
+
+                // Qty cell (never fabricate '1'!)
+                const tdQty = $('<td data-label="Qty" class="ai-col-qty"></td>');
+                const qtyInput = $('<input type="number" min="0.0001" step="any" class="form-control form-control-sm text-right ai-line-qty" placeholder="Qty">')
+                    .attr('data-orig', origQty)
+                    .val(origQty);
+                tdQty.append(qtyInput);
+
+                // Rate cell (never fabricate '0' and strictly separate net_unit_price vs net_unit_cost)
+                const tdRate = $('<td data-label="' + escapeText(meta.rateLabel) + '" class="ai-col-rate"></td>');
+                const rateInput = $('<input type="number" min="0" step="any" class="form-control form-control-sm text-right ai-line-rate" placeholder="Required">')
+                    .attr('data-orig', origRate)
+                    .val(origRate);
+                tdRate.append(rateInput);
+
+                const tdAmount = $('<td data-label="Amount" class="ai-col-amount text-right align-middle font-weight-bold ai-line-total"></td>');
+
+                const tdAction = $('<td data-label="Action" class="ai-col-act text-center align-middle"></td>');
+                const btnRemove = $('<button type="button" class="btn btn-xs btn-link text-danger p-0 ai-line-remove-btn" title="Remove line"><i class="dripicons-trash"></i></button>');
+                tdAction.append(btnRemove);
+
+                tr.append(tdProd).append(tdUnit).append(tdQty).append(tdRate).append(tdAmount).append(tdAction);
+                linesTbody.append(tr);
+
+                // Search dropdown behavior
+                let prodTimer = null;
+                prodInput.on('input', function () {
+                    const q = $(this).val().trim();
+                    if (q !== origProdName) {
+                        tr.attr('data-product-id', '');
+                        tr.find('.ai-line-status-badge').removeClass('badge-success').addClass('badge-warning').text('Modified');
+                    }
+                    markDirty();
+                    clearTimeout(prodTimer);
+                    if (!q) {
+                        prodDropdown.addClass('d-none').empty();
+                        return;
+                    }
+                    prodTimer = setTimeout(function () {
+                        prodDropdown.html('<div class="p-2 small text-muted"><span class="spinner-border spinner-border-sm mr-1"></span>Searching...</div>').removeClass('d-none');
+                        $.ajax({
+                            url: aiBaseUrl + '/entity-options',
+                            method: 'GET',
+                            headers: baseHeaders(false),
+                            data: { type: 'product', task_id: currentTaskId, q: q },
+                            success: function (resOpts) {
+                                prodDropdown.empty();
+                                const candidates = (resOpts.items || []).filter(function (o) { return o.eligible !== false; });
+                                if (candidates.length === 0) {
+                                    prodDropdown.html('<div class="p-2 small text-muted">No matching products. Use + Create button to add a new product.</div>');
                                     return;
                                 }
-                                clearTimeout(prodDebounce);
-                                prodDebounce = setTimeout(function () {
-                                    prodDropdown.html('<div class="p-2 small text-muted"><span class="spinner-border spinner-border-sm mr-1"></span>Searching...</div>').removeClass('d-none');
-                                    $.ajax({
-                                        url: aiBaseUrl + '/entity-options',
-                                        method: 'GET',
-                                        headers: baseHeaders(false),
-                                        data: {
-                                            type: 'product',
-                                            task_id: currentTaskId,
-                                            q: q
-                                        },
-                                        success: function (resOpts) {
-                                            prodDropdown.empty();
-                                            const items = (resOpts.items || []).filter(opt => opt.eligible !== false);
-                                            if (items.length === 0) {
-                                                const noMatch = $('<div class="p-2 small text-muted"></div>');
-                                                noMatch.append('<div>No products match "<strong>' + escapeText(q) + '</strong>".</div>');
-                                                noMatch.append('<div class="mt-1 text-primary cursor-pointer font-weight-bold">+ Use as custom product name</div>');
-                                                noMatch.on('click', function () {
-                                                    tr.attr('data-product-id', '');
-                                                    tr.attr('data-product-name', q);
-                                                    prodDropdown.addClass('d-none');
-                                                    if (!rateInput.val()) {
-                                                        rateInput.focus();
-                                                    }
-                                                });
-                                                prodDropdown.append(noMatch);
-                                                return;
+                                candidates.forEach(function (optItem) {
+                                    const rowOpt = $('<div class="p-2 border-bottom cursor-pointer hover-bg-light small"></div>');
+                                    const rTop = $('<div class="d-flex justify-content-between"></div>');
+                                    rTop.append($('<strong class="text-dark"></strong>').text(optItem.name));
+                                    const rateDisp = meta.isSales
+                                        ? (optItem.price > 0 ? ('Price: ₹' + optItem.price) : 'Rate not set')
+                                        : (optItem.cost > 0 ? ('Cost: ₹' + optItem.cost) : 'No cost');
+                                    rTop.append($('<span class="badge badge-light border"></span>').text(rateDisp));
+                                    rowOpt.append(rTop);
+                                    if (optItem.code) rowOpt.append($('<div class="text-muted ai-sku-hint"></div>').text('SKU: ' + optItem.code));
+
+                                    rowOpt.on('click', function () {
+                                        tr.attr('data-product-id', optItem.id);
+                                        prodInput.val(optItem.name);
+                                        tr.find('.ai-line-status-badge').removeClass('badge-warning').addClass('badge-success').text('Selected');
+                                        prodDropdown.addClass('d-none');
+
+                                        // Strict transaction separation: only suggest price on sales or cost on purchase if rate blank!
+                                        if (String(rateInput.val() ?? '').trim() === '') {
+                                            const suggested = meta.isSales ? optItem.price : optItem.cost;
+                                            if (suggested != null && Number(suggested) > 0) {
+                                                rateInput.val(suggested);
                                             }
-
-                                            items.forEach(function (opt) {
-                                                const optItem = $('<div class="p-2 border-bottom cursor-pointer hover-bg-light small"></div>');
-                                                const titleRow = $('<div class="d-flex justify-content-between"></div>');
-                                                titleRow.append('<strong class="text-dark">' + escapeText(opt.name) + '</strong>');
-                                                const costDisplay = (opt.cost > 0) ? ('Cost: ₹' + opt.cost) : (opt.price > 0 ? ('Price: ₹' + opt.price) : 'No cost');
-                                                titleRow.append('<span class="badge badge-light border">' + escapeText(costDisplay) + '</span>');
-                                                optItem.append(titleRow);
-
-                                                if (opt.code) {
-                                                    optItem.append('<div class="text-muted" style="font-size: 11px;">SKU: ' + escapeText(opt.code) + '</div>');
-                                                }
-
-                                                optItem.on('click', function () {
-                                                    tr.attr('data-product-id', opt.id);
-                                                    tr.attr('data-product-name', opt.name);
-                                                    prodInput.val(opt.name);
-                                                    prodDropdown.addClass('d-none');
-
-                                                    const fetchedCost = (opt.cost > 0) ? opt.cost : (opt.price > 0 ? opt.price : 0);
-                                                    rateInput.val(fetchedCost);
-                                                    recalcTotals();
-                                                    submitBtn.html('<i class="dripicons-direction mr-1"></i>Submit Details & Generate Preview');
-                                                });
-
-                                                prodDropdown.append(optItem);
-                                            });
-                                        },
-                                        error: function () {
-                                            prodDropdown.html('<div class="p-2 small text-danger">Failed to search products.</div>');
                                         }
+                                        const suggestedUnit = meta.isSales ? (optItem.sale_unit_id || optItem.unit_id) : (optItem.purchase_unit_id || optItem.unit_id);
+                                        if (!unitSel.val() && suggestedUnit) {
+                                            unitSel.val(String(suggestedUnit));
+                                        }
+                                        markDirty();
+                                        recalcDraftTotals();
                                     });
-                                }, 250);
-                            });
-
-                            $(document).on('click.prod_dropdown_' + lineId, function (e) {
-                                if (!prodWrap.is(e.target) && prodWrap.has(e.target).length === 0) {
-                                    prodDropdown.addClass('d-none');
-                                }
-                            });
-
-                            qtyInput.on('input change', recalcTotals);
-                            rateInput.on('input change', recalcTotals);
-
-                            btnRemove.on('click', function () {
-                                $(document).off('click.prod_dropdown_' + lineId);
-                                tr.remove();
-                                if (linesTbody.find('tr').length === 0) {
-                                    addLineRow();
-                                }
-                                recalcTotals();
-                            });
-
-                            recalcTotals();
-                        }
-
-                        const existingLines = (Array.isArray(inp.current_value) && inp.current_value.length > 0)
-                            ? inp.current_value
-                            : ((items && items.length > 0) ? items : []);
-
-                        if (existingLines.length > 0) {
-                            existingLines.forEach(function (l) {
-                                addLineRow(l);
-                            });
-                        } else if (inp.current_value && typeof inp.current_value === 'string' && inp.current_value.trim() !== '') {
-                            addLineRow({ product_name: inp.current_value.trim(), qty: 1, net_unit_cost: '' });
-                        } else {
-                            addLineRow();
-                        }
-
-                        const addBtnRow = $('<div class="d-flex justify-content-between align-items-center mt-2"></div>');
-                        const btnAddLine = $('<button type="button" class="btn btn-xs btn-outline-primary py-1 px-2 ai-btn-add-line"><i class="dripicons-plus mr-1"></i>+ Add Line Item</button>');
-                        addBtnRow.append(btnAddLine);
-                        grp.append(addBtnRow);
-
-                        btnAddLine.on('click', function () {
-                            addLineRow();
-                        });
-                    } else if (window.AiEntityPicker && (inp.field === 'warehouse_id' || inp.field === 'supplier_id')) {
-                        const entityType = inp.field === 'warehouse_id' ? 'warehouse' : 'supplier';
-                        const hiddenInput = $('<input type="hidden" class="ai-clarify-select" />')
-                            .attr('data-field', inp.field)
-                            .val(inp.current_value || '');
-                        grp.append(hiddenInput);
-
-                        const pickerSlot = $('<div class="ai-entity-picker-slot mt-2"></div>');
-                        grp.append(pickerSlot);
-
-                        const renderPickerView = function () {
-                            pickerSlot.empty();
-                            window.AiEntityPicker.renderPicker(pickerSlot, {
-                                entityType: entityType,
-                                taskId: currentTaskId,
-                                taskRevision: (taskObj && taskObj.revision) || 1,
-                                fieldPath: inp.field,
-                                selectedId: hiddenInput.val() || null,
-                                initialQuery: inp.current_value || '',
-                                aiBaseUrl: aiBaseUrl,
-                                onSelect: function (entity) {
-                                    hiddenInput.val(entity.id);
-                                    renderSummaryView(entity);
-                                },
-                                onCreateRequested: function () {
-                                    if (window.AiMasterCreatePanel) {
-                                        window.AiMasterCreatePanel.render(pickerSlot, {
-                                            taskId: currentTaskId,
-                                            field: inp.field,
-                                            entityType: entityType,
-                                            initialName: inp.current_value || '',
-                                            aiBaseUrl: aiBaseUrl,
-                                            baseHeaders: baseHeaders,
-                                            onUseExisting: function (entity) {
-                                                hiddenInput.val(entity.id);
-                                                renderSummaryView(entity);
-                                            },
-                                            onCompleted: function (res) {
-                                                if (res && res.proposal) {
-                                                    refreshView('proposal', res);
-                                                } else if (res && res.task) {
-                                                    refreshView('clarification', res);
-                                                } else {
-                                                    $.ajax({
-                                                        url: aiBaseUrl + '/workflow-tasks/' + currentTaskId,
-                                                        method: 'GET',
-                                                        headers: baseHeaders(true),
-                                                        dataType: 'json'
-                                                    }).done(function (latestTaskRes) {
-                                                        if (latestTaskRes && latestTaskRes.task) {
-                                                            currentRes = latestTaskRes;
-                                                            if (latestTaskRes.evaluation && latestTaskRes.evaluation.is_ready) {
-                                                                $.ajax({
-                                                                    url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/prepare-proposal',
-                                                                    method: 'POST',
-                                                                    headers: baseHeaders(true),
-                                                                    dataType: 'json'
-                                                                }).done(function (pRes) {
-                                                                    refreshView('proposal', pRes);
-                                                                });
-                                                            } else {
-                                                                refreshView('clarification', latestTaskRes);
-                                                            }
-                                                        }
-                                                    });
-                                                }
-                                            },
-                                            onCancel: function () {
-                                                renderPickerView();
-                                            }
-                                        });
-                                    }
-                                },
-                                onCancel: function () {
-                                    if (hiddenInput.val()) {
-                                        renderSummaryView({ id: hiddenInput.val(), name: inp.current_label || ('Selected ' + entityType) });
-                                    }
-                                }
-                            });
-                        };
-
-                        const renderSummaryView = function (ent) {
-                            pickerSlot.empty();
-                            window.AiEntityPicker.renderSelectionSummary(pickerSlot, {
-                                label: inp.label || inp.field,
-                                entityName: ent.name || ent.display,
-                                metadata: ent.branch_label || ent.location || (ent.branch_name ? 'Branch: ' + ent.branch_name : ''),
-                                reason: 'User selected',
-                                onChangeRequested: function () {
-                                    renderPickerView();
-                                }
-                            });
-                        };
-
-                        if (inp.current_value && inp.current_label) {
-                            renderSummaryView({ id: inp.current_value, name: inp.current_label });
-                        } else {
-                            renderPickerView();
-                        }
-                    } else if (Array.isArray(inp.candidates) && inp.candidates.length > 0) {
-                        const sel = $('<select class="form-control form-control-sm ai-clarify-select"></select>').attr('data-field', inp.field);
-                        sel.append('<option value="">-- Choose ' + escapeText(inp.label || 'Candidate') + ' --</option>');
-                        inp.candidates.forEach(function (c) {
-                            sel.append($('<option></option>').attr('value', c.id).text(c.display || c.name || c.code));
-                        });
-                        grp.append(sel);
-                    } else if (isEntity) {
-                        // Rich AiEntityPicker
-                        const hiddenInput = $('<input type="hidden" class="ai-clarify-entity-value">')
-                            .attr('data-field', inp.field)
-                            .val(inp.current_value || '');
-                        grp.append(hiddenInput);
-
-                        // Selected Pill (starts hidden unless current_value present)
-                        const selectedPill = $('<div class="ai-selection-pill d-none justify-content-between align-items-center mb-2"></div>');
-                        selectedPill.append('<span><i class="dripicons-checkmark text-success mr-1"></i>Selected: <strong class="ai-selected-name">—</strong></span>');
-                        const btnChange = $('<a href="javascript:void(0)" class="ai-change-btn text-primary font-weight-bold small ml-2">Change</a>');
-                        selectedPill.append(btnChange);
-                        grp.append(selectedPill);
-
-                        // Search Input Group
-                        const searchGroup = $('<div class="input-group input-group-sm mb-2"></div>');
-                        const searchInput = $('<input type="text" class="form-control form-control-sm ai-entity-search" placeholder="Search ' + escapeText(inp.label || entityType) + 's...">');
-                        searchGroup.append(searchInput);
-                        searchGroup.append('<div class="input-group-append"><span class="input-group-text bg-white"><i class="dripicons-search text-muted"></i></span></div>');
-                        grp.append(searchGroup);
-
-                        // Options Container
-                        const optionsList = $('<div class="ai-entity-options-list mb-2 border rounded p-2 bg-white"></div>');
-                        grp.append(optionsList);
-
-                        function selectOption(item) {
-                            optionsList.find('.ai-entity-card').removeClass('selected').find('input[type="radio"]').prop('checked', false);
-                            const activeCard = optionsList.find('.ai-entity-card[data-id="' + item.id + '"]');
-                            activeCard.addClass('selected').find('input[type="radio"]').prop('checked', true);
-
-                            hiddenInput.val(item.id);
-                            selectedPill.removeClass('d-none').addClass('d-flex').find('.ai-selected-name').text(item.name);
-                            optionsList.slideUp(150);
-
-                            if (inp.field === 'warehouse_id') {
-                                leftWhBadge.removeClass('badge-warning').addClass('badge-primary').html('<i class="dripicons-checkmark mr-1"></i>' + escapeText(item.name));
-                            }
-                            submitBtn.html('<i class="dripicons-direction mr-1"></i>Use Selected & Generate Preview');
-                        }
-
-                        btnChange.on('click', function () {
-                            optionsList.slideDown(150);
-                        });
-
-                        function fetchEntityOptions(q) {
-                            optionsList.html('<div class="text-center text-muted small py-3"><span class="spinner-border spinner-border-sm mr-2 text-primary" role="status"></span>Loading ' + escapeText(entityType) + 's...</div>');
-
-                            $.ajax({
-                                url: aiBaseUrl + '/entity-options',
-                                method: 'GET',
-                                headers: baseHeaders(false),
-                                data: {
-                                    type: entityType,
-                                    task_id: currentTaskId,
-                                    field: inp.field,
-                                    q: q || ''
-                                },
-                                success: function (resOpts) {
-                                    optionsList.empty();
-                                    const items = (resOpts.items || []).filter(opt => opt.eligible !== false);
-                                    if (items.length === 0) {
-                                        optionsList.html('<div class="text-center text-muted small py-3"><i class="dripicons-information mr-1"></i>No matching ' + escapeText(entityType) + 's found in active branch.</div>');
-                                        return;
-                                    }
-
-                                    items.forEach(function (opt) {
-                                        const isRec = (resOpts.recommended_id && opt.id === resOpts.recommended_id);
-                                        const isSelected = (hiddenInput.val() && String(hiddenInput.val()) === String(opt.id));
-
-                                        const optCard = $('<div class="card mb-2 ai-entity-card p-2 cursor-pointer"></div>')
-                                            .attr('data-id', opt.id)
-                                            .attr('data-name', opt.name);
-                                        if (isSelected) optCard.addClass('selected');
-
-                                        const rowEl = $('<div class="d-flex align-items-start"></div>');
-                                        const radio = $('<input type="radio" class="mr-2 mt-1 ai-entity-radio">')
-                                            .attr('name', 'entity_radio_' + inp.field)
-                                            .val(opt.id)
-                                            .prop('checked', isSelected);
-                                        rowEl.append(radio);
-
-                                        const detailsCol = $('<div class="flex-grow-1"></div>');
-                                        const titleRow = $('<div class="d-flex justify-content-between align-items-center"></div>');
-                                        titleRow.append($('<strong class="text-dark small entity-name"></strong>').text(opt.name));
-                                        if (isRec) {
-                                            titleRow.append($('<span class="badge badge-primary font-weight-normal small"></span>').text(resOpts.recommendation_reason || 'Recommended'));
-                                        }
-                                        detailsCol.append(titleRow);
-
-                                        const subParts = [];
-                                        if (opt.branch_name) subParts.push('Branch ' + opt.branch_name);
-                                        if (opt.code) subParts.push('Code: ' + opt.code);
-                                        if (opt.cost > 0) subParts.push('Cost: ₹' + opt.cost);
-                                        if (opt.price > 0) subParts.push('Price: ₹' + opt.price);
-                                        if (opt.location) subParts.push(opt.location);
-                                        if (opt.phone) subParts.push(opt.phone);
-                                        if (subParts.length > 0) {
-                                            detailsCol.append($('<div class="small text-muted"></div>').text(subParts.join(' · ')));
-                                        }
-
-                                        rowEl.append(detailsCol);
-                                        optCard.append(rowEl);
-
-                                        optCard.on('click', function () {
-                                            selectOption(opt);
-                                        });
-
-                                        optionsList.append(optCard);
-
-                                        if (isSelected) {
-                                            selectedPill.removeClass('d-none').addClass('d-flex').find('.ai-selected-name').text(opt.name);
-                                        }
-                                    });
-                                },
-                                error: function (xhrOpts) {
-                                    optionsList.html('<div class="text-center text-danger small py-3"><i class="dripicons-warning mr-1"></i>Could not load ' + escapeText(entityType) + 's.</div>');
-                                }
-                            });
-                        }
-
-                        let searchDebounce = null;
-                        searchInput.on('input', function () {
-                            const val = $(this).val();
-                            clearTimeout(searchDebounce);
-                            searchDebounce = setTimeout(function () {
-                                fetchEntityOptions(val);
-                            }, 300);
-                        });
-
-                        // Initial fetch
-                        fetchEntityOptions('');
-
-                        // Three-Way Disambiguation: Master Creation Flow
-                        const optCreate = Array.isArray(inp.resolution_options) ? inp.resolution_options.find(function (o) { return o.key === 'create_new'; }) : null;
-                        if (optCreate && optCreate.can_create !== false) {
-                            const createBtnWrap = $('<div class="mt-2 text-right"></div>');
-                            const btnCreateMaster = $('<button type="button" class="btn btn-xs btn-outline-primary py-1 px-2"><i class="dripicons-plus mr-1"></i>Create New ' + escapeText(inp.label || 'Master') + '</button>');
-                            createBtnWrap.append(btnCreateMaster);
-                            grp.append(createBtnWrap);
-
-                            const masterPanel = $('<div class="ai-inline-master-panel mt-2 p-2 border rounded bg-white d-none"></div>');
-                            grp.append(masterPanel);
-
-                            btnCreateMaster.on('click', function () {
-                                btnCreateMaster.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Loading form...');
-                                masterPanel.removeClass('d-none').html('<div class="small text-muted py-1"><i class="dripicons-loading mr-1"></i> Loading requirements...</div>');
-
-                                $.ajax({
-                                    url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/dependent-masters/spawn',
-                                    method: 'POST',
-                                    headers: baseHeaders(true),
-                                    data: JSON.stringify({ field: inp.field }),
-                                    success: function (spawnRes) {
-                                        btnCreateMaster.prop('disabled', false).html('<i class="dripicons-plus mr-1"></i>Create New ' + escapeText(inp.label || 'Master'));
-                                        masterPanel.empty();
-
-                                        const pre = spawnRes.prefilled || {};
-                                        const formBody = $('<div class="small"></div>');
-                                        formBody.append('<div class="font-weight-bold text-dark mb-2">Create New ' + escapeText(spawnRes.entity_type) + '</div>');
-
-                                        if (spawnRes.entity_type === 'warehouse') {
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Warehouse Name *</label><input type="text" class="form-control form-control-sm mf-name" value="' + escapeText(pre.name || '') + '"></div>');
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Phone</label><input type="text" class="form-control form-control-sm mf-phone" value="' + escapeText(pre.phone || '') + '"></div>');
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Address / Location *</label><input type="text" class="form-control form-control-sm mf-address" value="' + escapeText(pre.address || '') + '"></div>');
-                                        } else if (spawnRes.entity_type === 'supplier') {
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Supplier Name *</label><input type="text" class="form-control form-control-sm mf-name" value="' + escapeText(pre.name || '') + '"></div>');
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Company Name</label><input type="text" class="form-control form-control-sm mf-company-name" value="' + escapeText(pre.company_name || '') + '"></div>');
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">GSTIN / VAT</label><input type="text" class="form-control form-control-sm mf-vat" value="' + escapeText(pre.vat_number || '') + '"></div>');
-                                        } else if (spawnRes.entity_type === 'product') {
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Product Name *</label><input type="text" class="form-control form-control-sm mf-name" value="' + escapeText(pre.name || '') + '"></div>');
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Product Code / SKU *</label><input type="text" class="form-control form-control-sm mf-code" value="' + escapeText(pre.code || '') + '"></div>');
-                                            formBody.append('<div class="row no-gutters"><div class="col-6 pr-1"><div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Cost Price *</label><input type="number" step="any" class="form-control form-control-sm mf-cost" value="' + escapeText(pre.cost || '0.00') + '"></div></div><div class="col-6 pl-1"><div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Selling Price *</label><input type="number" step="any" class="form-control form-control-sm mf-price" value="' + escapeText(pre.price || '0.00') + '"></div></div></div>');
-                                        } else {
-                                            formBody.append('<div class="form-group mb-2"><label class="small mb-1 font-weight-bold">Name *</label><input type="text" class="form-control form-control-sm mf-name" value="' + escapeText(pre.name || '') + '"></div>');
-                                        }
-
-                                        const masterFeedback = $('<div class="small mb-2 ai-master-feedback"></div>');
-                                        formBody.append(masterFeedback);
-
-                                        const actionRow = $('<div class="d-flex justify-content-end align-items-center mt-2"></div>');
-                                        const btnCancelM = $('<button type="button" class="btn btn-xs btn-outline-secondary mr-2">Cancel</button>');
-                                        const btnSaveM = $('<button type="button" class="btn btn-xs btn-success font-weight-bold py-1 px-3"><i class="dripicons-checkmark mr-1"></i>Approve & Create</button>');
-
-                                        btnCancelM.on('click', function () {
-                                            masterPanel.addClass('d-none').empty();
-                                        });
-
-                                        btnSaveM.on('click', function () {
-                                            btnSaveM.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Creating...');
-                                            masterFeedback.empty();
-
-                                            const masterData = { name: formBody.find('.mf-name').val().trim() };
-                                            if (spawnRes.entity_type === 'warehouse') {
-                                                masterData.phone = formBody.find('.mf-phone').val().trim();
-                                                masterData.address = formBody.find('.mf-address').val().trim() || '-';
-                                            } else if (spawnRes.entity_type === 'supplier') {
-                                                masterData.company_name = formBody.find('.mf-company-name').val().trim() || null;
-                                                masterData.vat_number = formBody.find('.mf-vat').val().trim() || null;
-                                            } else if (spawnRes.entity_type === 'product') {
-                                                masterData.code = formBody.find('.mf-code').val().trim();
-                                                masterData.cost = parseFloat(formBody.find('.mf-cost').val()) || 0;
-                                                masterData.price = parseFloat(formBody.find('.mf-price').val()) || masterData.cost;
-                                            }
-
-                                            $.ajax({
-                                                url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/dependent-masters/preview',
-                                                method: 'POST',
-                                                headers: baseHeaders(true),
-                                                data: JSON.stringify({ field: inp.field, data: masterData }),
-                                                success: function (prevRes) {
-                                                    const prop = prevRes.proposal;
-                                                    $.ajax({
-                                                        url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/dependent-masters/approve-and-execute',
-                                                        method: 'POST',
-                                                        headers: baseHeaders(true),
-                                                        data: JSON.stringify({
-                                                            field: inp.field,
-                                                            master_proposal_id: prop.id,
-                                                            expected_version: prop.version || 1
-                                                        }),
-                                                        success: function (resExec) {
-                                                            const newId = resExec.newly_created && resExec.newly_created.resource_id;
-                                                            const newName = (resExec.newly_created && resExec.newly_created.display_name) || masterData.name;
-
-                                                            hiddenInput.val(newId);
-                                                            selectedPill.removeClass('d-none').addClass('d-flex').find('.ai-selected-name').text(newName);
-                                                            masterPanel.addClass('d-none').empty();
-
-                                                            if (inp.field === 'warehouse_id') {
-                                                                leftWhBadge.removeClass('badge-warning').addClass('badge-primary').html('<i class="dripicons-checkmark mr-1"></i>' + escapeText(newName));
-                                                            }
-
-                                                            if (resExec.can_prepare_proposal) {
-                                                                $.ajax({
-                                                                    url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/prepare-proposal',
-                                                                    method: 'POST',
-                                                                    headers: baseHeaders(true),
-                                                                    data: JSON.stringify({}),
-                                                                    success: function (resPrep) {
-                                                                        refreshView('proposal', {
-                                                                            status: 'proposal_created',
-                                                                            proposal: resPrep.proposal,
-                                                                            task: resPrep.task,
-                                                                            media: mediaObj,
-                                                                            extraction: ext
-                                                                        });
-                                                                    }
-                                                                });
-                                                            } else {
-                                                                refreshView('clarification', resExec);
-                                                            }
-                                                        },
-                                                        error: function (xhrExec) {
-                                                            btnSaveM.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Approve & Create');
-                                                            const err = xhrExec.responseJSON || {};
-                                                            masterFeedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Execution failed.') + '</div>');
-                                                        }
-                                                    });
-                                                },
-                                                error: function (xhrPrev) {
-                                                    btnSaveM.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Approve & Create');
-                                                    const err = xhrPrev.responseJSON || {};
-                                                    masterFeedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Preview failed.') + '</div>');
-                                                }
-                                            });
-                                        });
-
-                                        actionRow.append(btnCancelM).append(btnSaveM);
-                                        formBody.append(actionRow);
-                                        masterPanel.append(formBody);
-                                    },
-                                    error: function (xhrSpawn) {
-                                        btnCreateMaster.prop('disabled', false).html('<i class="dripicons-plus mr-1"></i>Create New ' + escapeText(inp.label || 'Master'));
-                                        const err = xhrSpawn.responseJSON || {};
-                                        masterPanel.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Failed to load master form.') + '</div>');
-                                    }
+                                    prodDropdown.append(rowOpt);
                                 });
-                            });
-                        }
-                    } else {
-                        // Standard non-entity input
-                        const isCostField = (inp.field && inp.field.indexOf('net_unit_cost') !== -1);
-                        const isQtyField = (inp.field && inp.field.indexOf('qty') !== -1);
-
-                        let fieldLabel = inp.label || inp.field;
-                        let fieldHelp = inp.reason || inp.help_text || '';
-                        let defaultVal = inp.current_value || '';
-
-                        if (isCostField) {
-                            fieldLabel = 'Unit Cost / Rate (₹)';
-                            fieldHelp = 'Specify the unit purchase rate, or enter 0.00 if rate is pending supplier invoice.';
-                            if (!defaultVal || defaultVal === '') {
-                                defaultVal = '0.00';
+                            },
+                            error: function () {
+                                prodDropdown.html('<div class="p-2 small text-danger">Failed to load products.</div>');
                             }
-                        } else if (isQtyField) {
-                            fieldLabel = 'Quantity';
-                            if (!defaultVal || defaultVal === '') {
-                                defaultVal = '1.00';
-                            }
-                        }
-
-                        grp.find('label').text(fieldLabel);
-                        if (fieldHelp) {
-                            if (grp.find('small').length > 0) {
-                                grp.find('small').text(fieldHelp);
-                            } else {
-                                grp.append($('<small class="text-muted d-block mb-2"></small>').text(fieldHelp));
-                            }
-                        }
-
-                        const txt = $('<input type="text" class="form-control form-control-sm ai-clarify-input">')
-                            .attr('data-field', inp.field)
-                            .val(defaultVal);
-                        grp.append(txt);
-                    }
-
-                    inputsForm.append(grp);
+                        });
+                    }, 250);
                 });
-            } else {
-                inputsForm.append('<div class="small text-muted mb-2">' + escapeText(clarifyObj.message || 'Please check and complete the missing records.') + '</div>');
+
+                $(document).on('click.prod_dd_' + currentTaskId + '_' + clientLineId, function (e) {
+                    if (!prodWrap.is(e.target) && prodWrap.has(e.target).length === 0) {
+                        prodDropdown.addClass('d-none');
+                    }
+                });
+
+                qtyInput.on('input change', function () { markDirty(); recalcDraftTotals(); });
+                rateInput.on('input change', function () { markDirty(); recalcDraftTotals(); });
+
+                btnRemove.on('click', function () {
+                    $(document).off('click.prod_dd_' + currentTaskId + '_' + clientLineId);
+                    if (tr.attr('data-is-new') !== '1') {
+                        removedLineIds.add(clientLineId);
+                    }
+                    tr.remove();
+                    markDirty();
+                    recalcDraftTotals();
+                });
             }
-            rightCol.append(inputsForm);
+
+            if (Array.isArray(draft.lines) && draft.lines.length > 0) {
+                draft.lines.forEach(function (l) { renderLineRow(l, false); });
+            }
+            recalcDraftTotals();
+
+            btnAddLine.on('click', function () {
+                const newId = 'line-' + newClientRequestId().slice(0, 8);
+                renderLineRow({ client_line_id: newId, qty: '', rate: '', optical: { has_optical: Boolean(draft.is_optical_profile) } }, true);
+                markDirty();
+                recalcDraftTotals();
+            });
+
+            formRoot.on('input change', '.ai-header-field, .ai-extra-field', function () {
+                markDirty();
+            });
 
             const feedback = $('<div class="small mb-2 ai-clarify-feedback"></div>');
-            rightCol.append(feedback);
+            const footer = $('<div class="ai-review-card-actions pt-3 border-top"></div>');
+            const footerHint = $('<small class="text-muted">Save changes before generating GST preview.</small>');
+            const btnGroup = $('<div class="ai-review-btn-group"></div>');
+            btnGroup.append(saveBtn).append(previewBtn);
+            footer.append(footerHint).append(btnGroup);
 
-            const footer = $('<div class="pt-2 border-top d-flex justify-content-end"></div>');
-
-            submitBtn.on('click', function () {
-                submitBtn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Submitting...');
-                feedback.empty();
-
+            function collectPatchCorrections() {
                 const corrections = [];
 
-                // 1. Gather line items from interactive Line Items Builder if present
-                const linesTable = inputsForm.find('.ai-clarify-lines-table');
-                if (linesTable.length > 0) {
-                    const lines = [];
-                    linesTable.find('tbody tr.ai-line-item-row').each(function (idx) {
-                        const row = $(this);
-                        const pId = row.attr('data-product-id') ? parseInt(row.attr('data-product-id'), 10) : null;
-                        const pName = row.find('.ai-line-product-search').val().trim();
-                        const qty = parseFloat(row.find('.ai-line-qty').val()) || 1;
-                        const rate = parseFloat(row.find('.ai-line-rate').val()) || 0;
-                        if (pName !== '') {
-                            lines.push({
-                                client_line_id: row.attr('data-client-line-id') || ('line-' + idx),
-                                product_id: pId,
-                                product_name: pName,
-                                product_query: pName,
-                                qty: qty,
-                                net_unit_cost: rate,
-                                net_unit_price: rate
+                // 1. Header + Entity fields (only changed values!)
+                formRoot.find('.ai-header-field, .ai-extra-field').each(function () {
+                    const $el = $(this);
+                    const f = $el.attr('data-field');
+                    const orig = $el.attr('data-orig') ?? '';
+                    if (!f) return;
+                    if ($el.is(':checkbox')) {
+                        const checkedStr = $el.is(':checked') ? '1' : '0';
+                        if (checkedStr !== orig) {
+                            corrections.push({ field: f, value: $el.is(':checked'), confirmation: 'user_edited' });
+                        }
+                    } else {
+                        const cur = String($el.val() ?? '').trim();
+                        if (cur !== orig.trim()) {
+                            corrections.push({
+                                field: f,
+                                value: $el.hasClass('ai-entity-id-input') && cur !== '' ? Number(cur) : (cur === '' ? null : cur),
+                                confirmation: $el.hasClass('ai-entity-id-input') ? 'user_selected' : 'user_edited',
                             });
                         }
-                    });
-
-                    if (lines.length > 0) {
-                        corrections.push({
-                            field: 'items',
-                            value: lines,
-                            confirmation: 'user_selected'
-                        });
-                    }
-                }
-
-                // 2. Gather scalar and entity inputs
-                inputsForm.find('.ai-clarify-entity-value, .ai-clarify-select, .ai-clarify-input').each(function () {
-                    const f = $(this).attr('data-field');
-                    const v = $(this).val();
-                    if (f && v !== '' && f !== 'items') {
-                        corrections.push({
-                            field: f,
-                            value: v,
-                            confirmation: 'user_selected'
-                        });
                     }
                 });
 
+                // 2. Removed existing lines
+                removedLineIds.forEach(function (cid) {
+                    corrections.push({ field: 'items', operation: 'remove_line', client_line_id: cid });
+                });
+
+                // 3. Added / Modified lines (never fabricate 1/0, strictly track changed attributes!)
+                linesTbody.find('tr.ai-line-item-row').each(function () {
+                    const $r = $(this);
+                    const cid = $r.attr('data-client-line-id');
+                    const isNew = $r.attr('data-is-new') === '1';
+                    const origPid = $r.attr('data-orig-product-id') || '';
+                    const curPid = $r.attr('data-product-id') || '';
+                    const origPname = $r.attr('data-orig-product-name') || '';
+                    const curPname = String($r.find('.ai-line-product-search').val() ?? '').trim();
+                    const $qty = $r.find('.ai-line-qty');
+                    const $rate = $r.find('.ai-line-rate');
+                    const $unit = $r.find('.ai-line-unit');
+                    const curQty = String($qty.val() ?? '').trim();
+                    const curRate = String($rate.val() ?? '').trim();
+                    const curUnit = String($unit.val() ?? '').trim();
+
+                    if (isNew) {
+                        const newLineObj = { client_line_id: cid };
+                        if (curPid !== '') newLineObj.product_id = Number(curPid);
+                        else if (curPname !== '') newLineObj.product_query = curPname;
+                        if (curQty !== '') newLineObj.qty = curQty;
+                        if (curRate !== '') newLineObj[meta.rateField] = curRate;
+                        if (curUnit !== '') newLineObj[meta.unitField] = Number(curUnit);
+                        $r.find('.ai-line-optical-field input').each(function () {
+                            const k = $(this).attr('data-opt-key');
+                            const v = String($(this).val() ?? '').trim();
+                            if (v !== '') newLineObj[k] = v;
+                        });
+                        if (Object.keys(newLineObj).length > 1) {
+                            corrections.push({ field: 'items', operation: 'add_line', value: newLineObj, confirmation: 'user_edited' });
+                        }
+                        return;
+                    }
+
+                    // Product change on existing line
+                    if (curPid !== origPid) {
+                        if (curPid !== '' && origPid !== '') {
+                            corrections.push({
+                                field: 'items', operation: 'replace_product', client_line_id: cid,
+                                value: { product_id: Number(curPid) }, confirmation: 'user_selected',
+                            });
+                        } else if (curPid !== '') {
+                            corrections.push({ field: 'items[' + cid + '].product_id', value: Number(curPid), confirmation: 'user_selected' });
+                        }
+                    } else if (curPid === '' && curPname !== origPname.trim() && curPname !== '') {
+                        corrections.push({ field: 'items[' + cid + '].product_query', value: curPname, confirmation: 'user_edited' });
+                    }
+
+                    if (curQty !== String($qty.attr('data-orig') ?? '').trim()) {
+                        corrections.push({ field: 'items[' + cid + '].qty', value: curQty === '' ? null : curQty, confirmation: 'user_edited' });
+                    }
+                    if (curRate !== String($rate.attr('data-orig') ?? '').trim()) {
+                        corrections.push({ field: 'items[' + cid + '].' + meta.rateField, value: curRate === '' ? null : curRate, confirmation: 'user_edited' });
+                    }
+                    if (curUnit !== String($unit.attr('data-orig') ?? '').trim()) {
+                        corrections.push({ field: 'items[' + cid + '].' + meta.unitField, value: curUnit === '' ? null : Number(curUnit), confirmation: 'user_selected' });
+                    }
+
+                    $r.find('.ai-line-optical-field input').each(function () {
+                        const $inp = $(this);
+                        const optK = $inp.attr('data-opt-key');
+                        const origOptV = String($inp.attr('data-orig') ?? '').trim();
+                        const curOptV = String($inp.val() ?? '').trim();
+                        if (curOptV !== origOptV) {
+                            corrections.push({
+                                field: 'items[' + cid + '].' + optK,
+                                value: curOptV === '' ? null : curOptV,
+                                confirmation: 'user_edited',
+                            });
+                        }
+                    });
+                });
+
+                return corrections;
+            }
+
+            saveBtn.on('click', function () {
+                const corrections = collectPatchCorrections();
+                feedback.empty();
                 if (corrections.length === 0) {
-                    submitBtn.prop('disabled', false).html('<i class="dripicons-direction mr-1"></i>Submit Details & Generate Preview');
-                    feedback.html('<div class="alert alert-warning py-1 px-2 mb-0">Please resolve the missing details before submitting.</div>');
+                    feedback.html('<div class="alert alert-info py-1 px-2 mb-0">No pending edits to save.</div>');
                     return;
                 }
-                const expectedRevision = (taskObj && taskObj.revision) || (currentRes.task && currentRes.task.revision) || 1;
+
+                saveBtn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Saving...');
+                previewBtn.prop('disabled', true);
 
                 $.ajax({
                     url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/inputs',
                     method: 'PATCH',
                     headers: baseHeaders(true),
                     data: JSON.stringify({
-                        expected_revision: expectedRevision,
-                        corrections: corrections
+                        client_request_id: newClientRequestId(),
+                        expected_revision: currentRev,
+                        corrections: corrections,
                     }),
                     success: function (resPatch) {
-                        if (resPatch && resPatch.task) {
-                            currentRes.task = resPatch.task;
-                            if (taskObj) {
-                                taskObj.revision = resPatch.task.revision;
-                            }
-                        }
-                        const isReady = !!(resPatch && resPatch.evaluation && resPatch.evaluation.is_ready);
-                        if (isReady) {
-                            $.ajax({
-                                url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/prepare-proposal',
-                                method: 'POST',
-                                headers: baseHeaders(true),
-                                data: JSON.stringify({}),
-                                success: function (resPrep) {
-                                    if (resPrep && resPrep.proposal) {
-                                        refreshView('proposal', {
-                                            status: 'proposal_created',
-                                            proposal: resPrep.proposal,
-                                            task: resPrep.task,
-                                            media: mediaObj,
-                                            extraction: currentRes.extraction || extraction
-                                        });
-                                    } else if (resPrep && resPrep.status === 'needs_input') {
-                                        refreshView('clarification', resPrep);
-                                    }
-                                },
-                                error: function (xhrPrep) {
-                                    submitBtn.prop('disabled', false).html('<i class="dripicons-direction mr-1"></i>Submit Details & Generate Preview');
-                                    const err = xhrPrep.responseJSON || {};
-                                    feedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Failed to prepare proposal.') + '</div>');
-                                }
-                            });
-                        } else {
-                            submitBtn.prop('disabled', false).html('<i class="dripicons-direction mr-1"></i>Submit Details & Generate Preview');
-                            refreshView('clarification', resPatch);
-                        }
+                        isDirty = false;
+                        saveBtn.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Save Details');
+                        refreshView('clarification', resPatch);
                     },
-                    error: function (xhrPatch) {
-                        submitBtn.prop('disabled', false).html('<i class="dripicons-direction mr-1"></i>Submit Details & Generate Preview');
-                        const err = xhrPatch.responseJSON || {};
-                        if (xhrPatch.status === 409) {
-                            feedback.html('<div class="alert alert-warning py-1 px-2 mb-2"><i class="dripicons-warning mr-1"></i>Task was modified in another session (revision conflict). Refreshing latest task details...</div>');
-                            $.ajax({
-                                url: aiBaseUrl + '/workflow-tasks/' + currentTaskId,
-                                method: 'GET',
-                                headers: baseHeaders(false),
-                                success: function (latestTaskRes) {
-                                    refreshView('clarification', latestTaskRes);
-                                    $('.ai-clarify-feedback').html('<div class="alert alert-warning py-1 px-2 mb-2"><i class="dripicons-warning mr-1"></i>Task revision updated to latest version (' + (latestTaskRes.task && latestTaskRes.task.revision) + '). Please review and re-submit your details.</div>');
-                                },
-                                error: function () {
-                                    feedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Task conflict occurred. Please reload the page.') + '</div>');
-                                }
-                            });
-                            return;
-                        }
-                        feedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Failed to update inputs.') + '</div>');
-                    }
-                });
-            });
-
-            footer.append(submitBtn);
-            rightCol.append(footer);
-            card.append(body);
-        }
-
-        function renderEditView() {
-            const proposal = currentRes.proposal || {};
-            let preview = proposal.preview;
-            if (!preview && proposal.preview_json) {
-                try {
-                    preview = typeof proposal.preview_json === 'string' ? JSON.parse(proposal.preview_json) : proposal.preview_json;
-                } catch (_) { preview = {}; }
-            }
-            preview = preview || {};
-            const ext = (currentRes.extraction && currentRes.extraction.extracted) || (res.extraction && res.extraction.extracted) || {};
-            const currentTaskId = currentRes.task_id || (currentRes.task && currentRes.task.id) || taskId;
-            const actionKey = currentRes.action_key || proposal.action_key || (preview && preview.action_key) || (currentRes.task && currentRes.task.action_key) || verifiedActionKey;
-            const isPb = (actionKey === 'purchase_bill.create.v1');
-            const isPo = (actionKey === 'purchase_order.create.v1');
-            const isPurchase = isPb || isPo || actionKey.startsWith('purchase_');
-
-            const header = $('<div class="card-header bg-white py-3 px-3 border-bottom"></div>');
-            const topRow = $('<div class="d-flex justify-content-between align-items-center flex-wrap"></div>');
-            topRow.append($('<h5 class="font-weight-bold mb-0 text-dark"></h5>').html('<i class="dripicons-pencil mr-2 text-primary"></i>Edit ' + escapeText(isPb ? 'Bill' : (isPo ? 'Purchase Order' : 'Commercial Action')) + ' Details'));
-            topRow.append($('<span class="badge badge-secondary px-2 py-1">Draft Revision</span>'));
-            header.append(topRow);
-            card.append(header);
-
-            const body = $('<div class="card-body p-3 bg-white"></div>');
-            const formGrid = $('<div class="form-row mb-3"></div>');
-
-            formGrid.append('<div class="form-group col-sm-6 mb-2"><label class="small text-muted mb-1 font-weight-bold">' + escapeText(isPurchase ? 'Supplier' : 'Customer') + '</label><input type="text" class="form-control form-control-sm ai-edit-supplier" value="' + escapeText((preview.supplier && (preview.supplier.name || preview.supplier.company_name)) || ext.supplier_name || '') + '"></div>');
-            if (!isPo) {
-                formGrid.append('<div class="form-group col-sm-6 mb-2"><label class="small text-muted mb-1 font-weight-bold">' + escapeText(isPb ? 'Invoice Number' : 'Reference Number') + '</label><input type="text" class="form-control form-control-sm ai-edit-invoice-no" value="' + escapeText(preview.supplier_invoice_no || preview.reference_no || ext.invoice_number || '') + '"></div>');
-            }
-            formGrid.append('<div class="form-group col-sm-6 mb-2"><label class="small text-muted mb-1 font-weight-bold">Document Date</label><input type="date" class="form-control form-control-sm ai-edit-date" value="' + escapeText(preview.date || ext.invoice_date || '') + '"></div>');
-            formGrid.append('<div class="form-group col-sm-6 mb-2"><label class="small text-muted mb-1 font-weight-bold">Warehouse</label><div class="input-group input-group-sm"><input type="hidden" class="ai-edit-warehouse-id" value="' + escapeText((preview.warehouse && preview.warehouse.id) || '') + '"><input type="text" class="form-control form-control-sm ai-edit-warehouse" value="' + escapeText((preview.warehouse && preview.warehouse.name) || '') + '" placeholder="Enter warehouse name or ID"><div class="input-group-append"><button type="button" class="btn btn-outline-secondary ai-btn-browse-warehouse" title="Browse warehouses"><i class="dripicons-search"></i></button></div></div><div class="ai-edit-picker-container mt-2" style="display: none;"></div></div>');
-            body.append(formGrid);
-
-            const editPickerBox = body.find('.ai-edit-picker-container');
-            body.find('.ai-edit-warehouse').on('input', function () {
-                body.find('.ai-edit-warehouse-id').val('');
-            });
-            body.find('.ai-btn-browse-warehouse').on('click', function () {
-                if (editPickerBox.is(':visible')) {
-                    editPickerBox.slideUp('fast').empty();
-                } else if (window.AiEntityPicker) {
-                    editPickerBox.slideDown('fast');
-                    window.AiEntityPicker.renderPicker(editPickerBox, {
-                        entityType: 'warehouse',
-                        taskId: currentTaskId,
-                        taskRevision: (currentRes.task && currentRes.task.revision) || 1,
-                        fieldPath: 'warehouse_id',
-                        selectedId: body.find('.ai-edit-warehouse-id').val() || null,
-                        initialQuery: body.find('.ai-edit-warehouse').val() || '',
-                        aiBaseUrl: aiBaseUrl,
-                        onSelect: function (entity) {
-                            body.find('.ai-edit-warehouse-id').val(entity.id);
-                            body.find('.ai-edit-warehouse').val(entity.name || entity.display);
-                            editPickerBox.slideUp('fast').empty();
-                        },
-                        onCancel: function () {
-                            editPickerBox.slideUp('fast').empty();
-                        }
-                    });
-                }
-            });
-
-            const tableWrap = $('<div class="table-responsive my-2"></div>');
-            const table = $('<table class="table table-sm table-bordered mb-0"></table>');
-            table.append('<thead class="thead-light"><tr><th>Product</th><th style="width: 100px;">Qty</th><th style="width: 120px;">Rate</th></tr></thead>');
-            const tbody = $('<tbody></tbody>');
-
-            const items = preview.items || ext.lines || [];
-            items.forEach(function (item) {
-                const tr = $('<tr></tr>');
-                tr.append('<td><input type="text" class="form-control form-control-sm ai-edit-item-desc" value="' + escapeText(item.product_name || item.description || '') + '"></td>');
-                tr.append('<td><input type="number" step="any" class="form-control form-control-sm ai-edit-item-qty text-right" value="' + (item.qty ?? item.quantity ?? 1) + '"></td>');
-                const costVal = item.net_unit_cost ?? item.net_unit_price ?? item.unit_price ?? 0;
-                tr.append('<td><input type="number" step="any" class="form-control form-control-sm ai-edit-item-rate text-right" value="' + costVal + '"></td>');
-                tbody.append(tr);
-            });
-            table.append(tbody);
-            tableWrap.append(table);
-            body.append(tableWrap);
-
-            const feedback = $('<div class="small mt-2 mb-1 ai-edit-feedback"></div>');
-            body.append(feedback);
-
-            const footer = $('<div class="pt-3 border-top d-flex justify-content-between align-items-center"></div>');
-            const btnCancel = $('<button type="button" class="btn btn-sm btn-outline-secondary">Cancel</button>');
-            const btnSave = $('<button type="button" class="btn btn-sm btn-success px-3 font-weight-bold"><i class="dripicons-checkmark mr-1"></i>Update & Revalidate</button>');
-
-            btnCancel.on('click', function () {
-                refreshView('proposal');
-            });
-
-            btnSave.on('click', function () {
-                btnSave.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Revalidating...');
-                feedback.empty();
-
-                const corrections = [];
-
-                const supplierInput = body.find('.ai-edit-supplier');
-                const supplierVal = supplierInput.val().trim();
-                if (supplierVal !== '' && supplierVal !== supplierInput.prop('defaultValue').trim()) {
-                    corrections.push({
-                        field: isPurchase ? 'supplier_id' : 'customer_id',
-                        value: supplierVal,
-                        confirmation: 'user_edited'
-                    });
-                }
-
-                const invoiceNoInput = body.find('.ai-edit-invoice-no');
-                const invoiceNoVal = invoiceNoInput.val()?.trim();
-                if (invoiceNoVal !== undefined && invoiceNoVal !== invoiceNoInput.prop('defaultValue').trim()) {
-                    corrections.push({
-                        field: isPb ? 'supplier_invoice_no' : 'customer_reference_no',
-                        value: invoiceNoVal,
-                        confirmation: 'user_edited'
-                    });
-                }
-
-                const dateInput = body.find('.ai-edit-date');
-                const dateVal = dateInput.val();
-                if (dateVal !== '' && dateVal !== dateInput.prop('defaultValue')) {
-                    corrections.push({
-                        field: 'date',
-                        value: dateVal,
-                        confirmation: 'user_edited'
-                    });
-                }
-
-                const warehouseIdInput = body.find('.ai-edit-warehouse-id');
-                const warehouseInput = body.find('.ai-edit-warehouse');
-                const whIdVal = warehouseIdInput.val();
-                const warehouseVal = warehouseInput.val().trim();
-                if (Number(whIdVal) > 0 && whIdVal !== warehouseIdInput.prop('defaultValue')) {
-                    corrections.push({
-                        field: 'warehouse_id',
-                        value: Number(whIdVal),
-                        confirmation: 'user_selected'
-                    });
-                } else if (!whIdVal && warehouseVal !== '' && warehouseVal !== warehouseInput.prop('defaultValue').trim()) {
-                    corrections.push({
-                        field: 'warehouse_id',
-                        value: warehouseVal,
-                        confirmation: 'user_edited'
-                    });
-                }
-
-                tbody.find('tr').each(function (idx) {
-                    const line = $(this);
-                    const lineId = items[idx].client_line_id || idx;
-                    const fields = [
-                        ['product_query', '.ai-edit-item-desc'],
-                        ['qty', '.ai-edit-item-qty'],
-                        [isPurchase ? 'net_unit_cost' : 'net_unit_price', '.ai-edit-item-rate']
-                    ];
-                    for (const [field, selector] of fields) {
-                        const input = line.find(selector);
-                        const value = input.val().trim();
-                        if (value !== input.prop('defaultValue').trim()) {
-                            corrections.push({ field: 'items[' + lineId + '].' + field, value: value, confirmation: 'user_edited' });
-                        }
-                    }
-                });
-
-                if (corrections.length === 0) {
-                    btnSave.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Update & Revalidate');
-                    feedback.html('<div class="alert alert-warning py-1 px-2 mb-0">No changes detected to update.</div>');
-                    return;
-                }
-
-                const expectedRevision = currentRes.task?.revision || currentRes.task_revision || 1;
-
-                $.ajax({
-                    url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/inputs',
-                    method: 'PATCH',
-                    headers: baseHeaders(true),
-                    data: JSON.stringify({
-                        expected_revision: expectedRevision,
-                        corrections: corrections
-                    }),
-                    success: function (resPatch) {
-                        if (resPatch && resPatch.task) {
-                            currentRes.task = resPatch.task;
-                        }
-                        const isReady = !!(resPatch && resPatch.evaluation && resPatch.evaluation.is_ready);
-                        if (isReady) {
-                            $.ajax({
-                                url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/prepare-proposal',
-                                method: 'POST',
-                                headers: baseHeaders(true),
-                                data: JSON.stringify({}),
-                                success: function (resPrep) {
-                                    refreshView('proposal', {
-                                        status: 'proposal_created',
-                                        proposal: resPrep.proposal,
-                                        task: resPrep.task,
-                                        media: currentRes.media || media,
-                                        extraction: currentRes.extraction || extraction
+                    error: function (xhr) {
+                        saveBtn.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Save Details');
+                        updateFooterButtonStates();
+                        const err = xhr.responseJSON || {};
+                        if (xhr.status === 409) {
+                            const conflictAlert = $('<div class="alert alert-warning py-2 px-3 mb-0 d-flex justify-content-between align-items-center flex-wrap ai-revision-conflict-alert"></div>');
+                            conflictAlert.append($('<span></span>').text('Another tab or process updated this draft (stale revision). Reload latest state before saving.'));
+                            const btnReload = $('<button type="button" class="btn btn-xs btn-warning ml-2 ai-btn-reload-latest">Reload Latest</button>');
+                            btnReload.on('click', function () {
+                                btnReload.prop('disabled', true).text('Reloading...');
+                                $.ajax({ url: aiBaseUrl + '/workflow-tasks/' + currentTaskId, method: 'GET', headers: baseHeaders(false) })
+                                    .done(function (latest) {
+                                        refreshView(latest.status === 'completed' && latest.receipt ? 'booked' : (latest.proposal && !latest.proposal.is_stale && latest.status === 'proposal_created' ? 'proposal' : 'clarification'), latest);
                                     });
-                                },
-                                error: function (xhrPrep) {
-                                    btnSave.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Update & Revalidate');
-                                    const err = xhrPrep.responseJSON || {};
-                                    feedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Validation failed.') + '</div>');
-                                }
                             });
-                        } else {
-                            btnSave.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Update & Revalidate');
-                            refreshView('clarification', resPatch);
-                        }
-                    },
-                    error: function (xhrPatch) {
-                        btnSave.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Update & Revalidate');
-                        const err = xhrPatch.responseJSON || {};
-                        if (xhrPatch.status === 409) {
-                            feedback.html('<div class="alert alert-warning py-1 px-2 mb-2"><i class="dripicons-warning mr-1"></i>Task was modified in another session (revision conflict). Refreshing latest task details...</div>');
-                            $.ajax({
-                                url: aiBaseUrl + '/workflow-tasks/' + currentTaskId,
-                                method: 'GET',
-                                headers: baseHeaders(false),
-                                success: function (latestTaskRes) {
-                                    refreshView('clarification', latestTaskRes);
-                                    $('.ai-clarify-feedback').html('<div class="alert alert-warning py-1 px-2 mb-2"><i class="dripicons-warning mr-1"></i>Task revision updated to latest version (' + (latestTaskRes.task && latestTaskRes.task.revision) + '). Please review and re-submit your details.</div>');
-                                },
-                                error: function () {
-                                    feedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Task conflict occurred. Please reload the page.') + '</div>');
-                                }
-                            });
+                            conflictAlert.append(btnReload);
+                            feedback.empty().append(conflictAlert);
                             return;
                         }
-                        feedback.html('<div class="alert alert-danger py-1 px-2 mb-0">' + escapeText(err.message || 'Failed to update details.') + '</div>');
+                        feedback.html($('<div class="alert alert-danger py-1 px-2 mb-0"></div>').text(err.message || err.error_message || 'Failed to save details.'));
                     }
                 });
             });
 
-            footer.append(btnCancel).append(btnSave);
-            body.append(footer);
+            previewBtn.on('click', function () {
+                if (isDirty || !norm.canPrepareProposal) return;
+                previewBtn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm mr-1"></span>Generating Preview...');
+                saveBtn.prop('disabled', true);
+                feedback.empty();
+
+                $.ajax({
+                    url: aiBaseUrl + '/workflow-tasks/' + currentTaskId + '/prepare-proposal',
+                    method: 'POST',
+                    headers: baseHeaders(true),
+                    data: JSON.stringify({ expected_revision: currentRev }),
+                    success: function (resPrep) {
+                        if (resPrep && resPrep.proposal && !resPrep.proposal.is_stale) {
+                            refreshView('proposal', resPrep);
+                        } else {
+                            refreshView('clarification', resPrep);
+                        }
+                    },
+                    error: function (xhr) {
+                        saveBtn.prop('disabled', false);
+                        updateFooterButtonStates();
+                        const err = xhr.responseJSON || {};
+                        feedback.html($('<div class="alert alert-danger py-1 px-2 mb-0"></div>').text(err.message || err.error_message || 'Failed to generate proposal preview.'));
+                    }
+                });
+            });
+
+            updateFooterButtonStates();
+            body.append(formRoot).append(feedback).append(footer);
             card.append(body);
         }
 
-        // Initialize view based on initial status
-        const initialStatus = res.status || ((res.clarification || (res.task && res.task.status === 'needs_input')) ? 'needs_input' : 'proposal_created');
-        if (initialStatus === 'needs_input') {
-            refreshView('clarification', res);
+        // Initial view routing based on canonical status
+        if (currentNorm.status === 'completed' || currentNorm.receipt) {
+            refreshView('booked', currentNorm.raw);
+        } else if (currentNorm.status === 'cancelled' || currentNorm.status === 'expired') {
+            refreshView('terminal_unavailable', currentNorm.raw);
+        } else if (currentNorm.proposal && !currentNorm.proposal.is_stale && currentNorm.status === 'proposal_created') {
+            refreshView('proposal', currentNorm.raw);
         } else {
-            refreshView('proposal', res);
+            refreshView('clarification', currentNorm.raw);
         }
     }
 

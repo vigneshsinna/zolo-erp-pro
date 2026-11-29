@@ -177,7 +177,7 @@
                                     <td>{{ $metric['used'] }} / {{ $metric['limit'] }}</td>
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
-                                            <div class="progress flex-grow-1" style="height: 6px; min-width: 60px;">
+                                            <div class="progress flex-grow-1 dev-quota-progress">
                                                 <div class="progress-bar {{ $metric['pct'] >= 95 ? 'bg-danger' : 'bg-warning' }}" role="progressbar" style="width: {{ min(100, $metric['pct']) }}%" aria-valuenow="{{ $metric['pct'] }}" aria-valuemin="0" aria-valuemax="100"></div>
                                             </div>
                                             <span class="small font-weight-bold">{{ $metric['pct'] }}%</span>
@@ -286,7 +286,7 @@
                     <tbody>
                         @forelse($audits->take(6) as $a)
                             <tr>
-                                <td class="small text-muted" style="white-space: nowrap;">
+                                <td class="small text-muted u-ws-nowrap">
                                     {{ $a->created_at ? $a->created_at->format('M d, H:i') : '—' }}
                                 </td>
                                 <td class="small">
@@ -295,7 +295,7 @@
                                 <td>
                                     <span class="badge badge-light font-weight-bold">{{ $a->action }}</span>
                                 </td>
-                                <td class="small text-truncate" style="max-width: 200px;" title="{{ $a->summary }}">
+                                <td class="small text-truncate u-maxw-200px" title="{{ $a->summary }}">
                                     {{ $a->summary ?: '—' }}
                                 </td>
                             </tr>

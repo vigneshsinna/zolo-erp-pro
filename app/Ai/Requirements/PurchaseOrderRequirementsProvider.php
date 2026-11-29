@@ -52,9 +52,9 @@ final class PurchaseOrderRequirementsProvider implements ActionRequirementsProvi
                 helpText: 'Destination warehouse for order fulfillment.',
                 resolutionPolicy: 'exact_or_candidates',
                 defaultPolicy: function (WorkflowTaskContext $ctx): ?int {
-                    // Conversational POs require explicit warehouse selection,
+                    // Conversational PO threads require explicit warehouse selection,
                     // even if there is only one warehouse in this branch.
-                    if (config('erp_ai.conversation_enabled', false)) {
+                    if ($this->isConversationalThread($ctx)) {
                         return null;
                     }
                     if (!$ctx->companyId()) {
@@ -104,7 +104,7 @@ final class PurchaseOrderRequirementsProvider implements ActionRequirementsProvi
                         inputControl: 'number',
                         helpText: 'Agreed unit price or product master cost.',
                         dependencies: ['product_id'],
-                        requiredWhen: fn(): bool => (bool) config('erp_ai.conversation_enabled', false), // Ask for confirmed rate in conversational POs
+                        requiredWhen: fn(): bool => $this->isConversationalThread($context), // Ask for confirmed rate in conversational POs
                     ),
                     new ActionFieldRequirement(
                         fieldPath: 'purchase_unit_id',
@@ -141,9 +141,9 @@ final class PurchaseOrderRequirementsProvider implements ActionRequirementsProvi
             ),
             new ActionFieldRequirement(fieldPath: 'payment_terms_type', label: 'Cash or Credit', inputControl: 'select',
                 dependencies: ['supplier_id'], helpText: 'Commercial terms only. No payment is posted.',
-                requiredWhen: fn (): bool => (bool) config('erp_ai.conversation_enabled', false),
+                requiredWhen: fn (): bool => $this->isConversationalThread($context),
                 defaultPolicy: function (WorkflowTaskContext $ctx, array $slots) use ($supplierDays): ?string {
-                    if (config('erp_ai.conversation_enabled', false)) {
+                    if ($this->isConversationalThread($ctx)) {
                         return null; // The user must confirm Cash or Credit.
                     }
                     $supplier = Supplier::where('company_id', $ctx->companyId())->where('is_active', true)->whereKey($slots['supplier_id'] ?? 0)->first();
@@ -154,7 +154,7 @@ final class PurchaseOrderRequirementsProvider implements ActionRequirementsProvi
                 dependencies: ['supplier_id', 'payment_terms_type'],
                 requiredWhen: fn (array $slots): bool => ($slots['payment_terms_type'] ?? '') === 'credit',
                 defaultPolicy: fn (WorkflowTaskContext $ctx, array $slots) => ($slots['payment_terms_type'] ?? '') === 'cash'
-                    ? 0 : (config('erp_ai.conversation_enabled', false) ? null : $supplierDays($ctx, $slots))),
+                    ? 0 : ($this->isConversationalThread($ctx) ? null : $supplierDays($ctx, $slots))),
             new ActionFieldRequirement(
                 fieldPath: 'order_discount',
                 label: 'Order Discount',
@@ -248,5 +248,20 @@ final class PurchaseOrderRequirementsProvider implements ActionRequirementsProvi
         }
 
         return $errors;
+    }
+
+    private function isConversationalThread(WorkflowTaskContext $ctx): bool
+    {
+        if (!config('erp_ai.conversation_enabled', false) || !$ctx->threadId || !$ctx->companyId()) {
+            return false;
+        }
+
+        return \Illuminate\Support\Facades\DB::table('ai_thread_scopes')
+            ->where('id', $ctx->threadId)
+            ->where('company_id', $ctx->companyId())
+            ->where('branch_id', $ctx->branchId())
+            ->where('financial_year_id', $ctx->financialYearId())
+            ->where('user_id', $ctx->actorId())
+            ->exists();
     }
 }

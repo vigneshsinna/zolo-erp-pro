@@ -10,6 +10,7 @@ use App\Services\ERP\SaleService;
 use App\Services\Platform\CapabilityCatalog;
 use App\Services\Platform\CapabilityService;
 use App\Services\Platform\CompanyContext;
+use App\Services\Platform\CompanyDirectoryService;
 use App\Services\Platform\CompanySetupService;
 use App\Services\Platform\LicenseService;
 use Illuminate\Database\Schema\Blueprint;
@@ -678,5 +679,111 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
         // Authenticated developer without active company session accessing dashboard redirects to /developer
         session()->forget(['company_id', 'branch_id', 'financial_year_id']);
         $this->get('/dashboard')->assertRedirect(route('developer.index'));
+    }
+
+    public function test_tenant_admin_login_enters_provisioned_company_and_invalidates_directory_cache(): void
+    {
+        $dev = $this->makeDeveloperUser();
+        $this->actingAs($dev, 'web');
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+
+        Cache::flush();
+        $this->assertSame(1, (int) Cache::get('company_directory_global_version', 1));
+
+        $this->post('/developer/tenants', [
+            'legal_name' => 'Lenzbreeze Opticals Pvt Ltd',
+            'trade_name' => 'Lenzbreeze',
+            'code' => 'LENZBREEZE',
+            'industry' => 'opticals',
+            'subtype' => 'optical_retail',
+            'saas_plan' => 'growth',
+            'billing_cycle' => 'yearly',
+            'timezone' => 'Asia/Kolkata',
+            'fy_start' => '2026-04-01',
+            'fy_end' => '2027-03-31',
+            'admin_name' => 'Lenz Admin',
+            'admin_email' => 'admin@lenzbreeze.test',
+            'admin_password' => 'Passw0rd123',
+        ])->assertRedirect();
+
+        $afterProvisionVersion = (int) Cache::get('company_directory_global_version', 1);
+        $this->assertGreaterThan(1, $afterProvisionVersion);
+
+        $lenz = Company::where('code', 'LENZBREEZE')->firstOrFail();
+
+        // Provisioned admin logs in and auto-enters Lenzbreeze without hitting empty company state.
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+        $this->post('/login', [
+            'name' => 'admin@lenzbreeze.test',
+            'password' => 'Passw0rd123',
+        ])->assertRedirect(route('company.select'));
+
+        $this->get('/select-company')->assertRedirect('/dashboard');
+        $this->assertSame($lenz->id, (int) session('company_id'));
+
+        // Assigning an existing admin to Lenzbreeze via Developer Portal also bumps directory cache version.
+        $this->actingAs($dev, 'web');
+        $this->post('/developer/admins/1/companies', [
+            'company_ids' => [$this->company->id, $lenz->id],
+        ])->assertRedirect();
+        $this->assertGreaterThan($afterProvisionVersion, (int) Cache::get('company_directory_global_version', 1));
+    }
+
+    public function test_login_blocks_deleted_and_inactive_users_and_prefers_active_reused_email(): void
+    {
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+
+        // Deleted user sharing email must not hijack login when an active non-deleted user exists.
+        User::create([
+            'name' => 'Old Deleted User',
+            'email' => 'reused@lenzbreeze.test',
+            'password' => bcrypt('OldPass123'),
+            'role_id' => 4,
+            'is_active' => false,
+            'is_deleted' => true,
+        ]);
+        $active = User::create([
+            'name' => 'Active User',
+            'email' => 'reused@lenzbreeze.test',
+            'password' => bcrypt('ActivePass123'),
+            'role_id' => 1,
+            'is_active' => true,
+            'is_deleted' => false,
+        ]);
+
+        // Deleted user's password cannot sign in.
+        $this->post('/login', [
+            'name' => 'reused@lenzbreeze.test',
+            'password' => 'OldPass123',
+        ])->assertRedirect(route('login'));
+        $this->assertGuest('web');
+
+        // Active user sharing the same email signs in cleanly as the active account.
+        $this->post('/login', [
+            'name' => 'reused@lenzbreeze.test',
+            'password' => 'ActivePass123',
+        ])->assertRedirect(route('company.select'));
+        $this->assertAuthenticatedAs($active, 'web');
+
+        // Inactive (non-deleted) user is rejected at login instead of reaching /select-company.
+        $this->post('/logout')->assertRedirect('/login');
+        User::create([
+            'name' => 'Inactive Staff',
+            'email' => 'inactive@lenzbreeze.test',
+            'password' => bcrypt('StaffPass123'),
+            'role_id' => 4,
+            'is_active' => false,
+            'is_deleted' => false,
+        ]);
+
+        $this->post('/login', [
+            'name' => 'inactive@lenzbreeze.test',
+            'password' => 'StaffPass123',
+        ])->assertRedirect(route('login'))->assertSessionHas('error');
+        $this->assertGuest('web');
     }
 }

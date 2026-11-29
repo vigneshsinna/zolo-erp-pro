@@ -13,6 +13,7 @@ use App\Ai\Services\ActionProposalService;
 use App\Ai\Services\BatchRecordResolutionService;
 use App\Ai\Services\ClarificationResponseBuilder;
 use App\Ai\Services\InputCompletenessEvaluator;
+use App\Ai\Services\WorkflowReviewPresenter;
 use App\Ai\Services\WorkflowTaskStateService;
 use App\Models\AiMediaAsset;
 use App\Models\AiMediaExtraction;
@@ -25,6 +26,8 @@ use App\Services\Platform\CompanyContext;
  */
 final class NormalizedInputWorkflowBridge
 {
+    private readonly WorkflowReviewPresenter $presenter;
+
     public function __construct(
         protected AiMediaAssetPolicy $policy,
         protected NormalizedInputBuilder $normalizedBuilder,
@@ -35,7 +38,10 @@ final class NormalizedInputWorkflowBridge
         protected InputCompletenessEvaluator $evaluator,
         protected ClarificationResponseBuilder $clarificationBuilder,
         protected ActionProposalService $proposalService,
-    ) {}
+        ?WorkflowReviewPresenter $presenter = null,
+    ) {
+        $this->presenter = $presenter ?? app(WorkflowReviewPresenter::class);
+    }
 
     /**
      * @return array<string, mixed>
@@ -233,17 +239,16 @@ final class NormalizedInputWorkflowBridge
             );
 
             $asset->update(['workflow_task_id' => (string) $task['id']]);
-            $clarification = $this->clarificationBuilder->build($updatedTask, $evaluation);
+            $envelope = $this->presenter->presentTask($principal, $updatedTask, $evaluation, [
+                'include_media' => true,
+                'normalized_input' => $normalized->toArray(),
+                'status_override' => 'needs_input',
+            ]);
 
-            return [
-                'status' => 'needs_input',
+            return array_merge($envelope, [
                 'media_id' => $asset->id,
                 'extraction_id' => $extraction->id,
-                'action_key' => $actionKey,
-                'task' => $updatedTask,
-                'clarification' => $clarification,
-                'normalized_input' => $normalized->toArray(),
-            ];
+            ]);
         }
 
         $proposal = $this->proposalService->create(
@@ -255,23 +260,19 @@ final class NormalizedInputWorkflowBridge
 
         $this->taskState->linkProposal((string) $task['id'], (string) $proposal['id']);
         $asset->update(['workflow_task_id' => (string) $task['id']]);
+        $linkedTask = $this->taskState->getTask($principal, (string) $task['id']);
 
-        $preview = json_decode((string) ($proposal['preview_json'] ?? '{}'), true) ?? [];
+        $envelope = $this->presenter->presentTask($principal, $linkedTask, $evaluation, [
+            'proposal' => $proposal,
+            'include_media' => true,
+            'normalized_input' => $normalized->toArray(),
+            'status_override' => 'proposal_created',
+        ]);
 
-        return [
-            'status' => 'proposal_created',
+        return array_merge($envelope, [
             'media_id' => $asset->id,
             'extraction_id' => $extraction->id,
-            'action_key' => $actionKey,
-            'task_id' => (string) $task['id'],
-            'proposal' => [
-                'proposal_id' => (string) $proposal['id'],
-                'version' => (int) ($proposal['version'] ?? 1),
-                'action_key' => $actionKey,
-                'preview' => $preview,
-            ],
-            'normalized_input' => $normalized->toArray(),
-        ];
+        ]);
     }
 }
 

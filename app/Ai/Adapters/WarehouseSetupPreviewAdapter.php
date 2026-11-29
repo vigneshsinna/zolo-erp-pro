@@ -30,6 +30,9 @@ final class WarehouseSetupPreviewAdapter implements ActionPreviewAdapterInterfac
         }
         $name = trim((string) ($slots['name'] ?? ''));
         $address = trim((string) ($slots['address'] ?? '-'));
+        if ($address === '') {
+            $address = '-';
+        }
 
         $branch = CompanyBranch::where('company_id', $context->companyId)->whereKey($branchId)->first();
         if (!$branch) {

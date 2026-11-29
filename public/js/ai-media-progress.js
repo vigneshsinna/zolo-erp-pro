@@ -133,6 +133,8 @@
                 epoch: deps.getScopeEpoch(),
                 lastVersion: 0,
                 lastState: 'uploading',
+                lastEtag: null,
+                lastCompositeKey: null,
                 lastSnapshot: null,
                 renderedReviewKey: null,
                 networkErrors: 0,
@@ -367,6 +369,16 @@
             }
         }
 
+        function buildCompositeKey(snapshot) {
+            const ver = Number(snapshot.state_version || 0);
+            const st = String(snapshot.state || '');
+            const wfRev = Number(snapshot.parent_task_revision ?? snapshot.result?.task?.revision ?? snapshot.result?.task_revision ?? 0);
+            const propVer = Number(snapshot.proposal_version ?? snapshot.result?.proposal?.version ?? 0);
+            const propStatus = String(snapshot.proposal_status ?? snapshot.result?.proposal?.status ?? '');
+            const revState = String(snapshot.review_state ?? snapshot.result?.status ?? '');
+            return [ver, st, wfRev, propVer, propStatus, revState].join(':');
+        }
+
         function applySnapshot(entry, snapshot) {
             if (!snapshot || !snapshot.processing_task_id) return;
             if (!deps.isResponseCurrent(entry.epoch, snapshot.thread_id)) {
@@ -376,9 +388,16 @@
 
             const incomingVer = Number(snapshot.state_version || 0);
             if (incomingVer > 0 && incomingVer < entry.lastVersion) {
+                if (!isTerminalState(entry.lastState)) {
+                    scheduleNextPoll(entry, computePollDelay(entry, entry.lastSnapshot));
+                }
                 return;
             }
-            if (incomingVer === entry.lastVersion && entry.lastState === snapshot.state) {
+            const compositeKey = buildCompositeKey(snapshot);
+            if (incomingVer === entry.lastVersion && entry.lastCompositeKey === compositeKey) {
+                if (!isTerminalState(entry.lastState)) {
+                    scheduleNextPoll(entry, computePollDelay(entry, entry.lastSnapshot));
+                }
                 return;
             }
 
@@ -386,13 +405,19 @@
             tasksById.set(entry.taskId, entry);
             entry.lastVersion = incomingVer;
             entry.lastState = snapshot.state;
+            entry.lastCompositeKey = compositeKey;
             entry.lastSnapshot = snapshot;
             entry.networkErrors = 0;
 
             entry.card.attr('data-task-id', entry.taskId).attr('data-state', snapshot.state);
             entry.titleEl.text(snapshot.header_title || 'Preparing your document');
 
-            const badgeMeta = STATE_BADGES[snapshot.state] || { text: snapshot.state, cls: 'is-processing' };
+            const effectiveBadgeState = (snapshot.review_state === 'completed' || snapshot.proposal_status === 'completed')
+                ? 'completed'
+                : snapshot.state;
+            const badgeMeta = effectiveBadgeState === 'completed'
+                ? { text: 'Completed', cls: 'is-ready' }
+                : (STATE_BADGES[snapshot.state] || { text: snapshot.state, cls: 'is-processing' });
             entry.badgeEl.attr('class', 'ai-task-state-pill ' + badgeMeta.cls).text(badgeMeta.text);
 
             renderMetaLine(entry, snapshot);
@@ -410,8 +435,7 @@
 
             if (isAwaitingHumanState(snapshot.state) && snapshot.result) {
                 stopPolling(entry);
-                const wfRev = snapshot.result.task?.revision || snapshot.result.task_revision || 0;
-                const dedupeKey = entry.taskId + ':' + incomingVer + ':' + wfRev;
+                const dedupeKey = entry.taskId + ':' + compositeKey;
                 if (entry.renderedReviewKey !== dedupeKey) {
                     entry.renderedReviewKey = dedupeKey;
                     deps.onTerminalResult(snapshot, entry);
@@ -471,8 +495,8 @@
 
             const statusUrl = deps.processingTaskUrl(entry.taskId);
             const headers = deps.baseHeaders(false);
-            if (entry.lastVersion > 0) {
-                headers['If-None-Match'] = '"task-' + entry.taskId + '-v' + entry.lastVersion + '"';
+            if (entry.lastEtag) {
+                headers['If-None-Match'] = entry.lastEtag;
             }
 
             entry.inFlightXhr = $.ajax({
@@ -481,10 +505,16 @@
                 headers: headers,
                 success: function (res, _textStatus, xhr) {
                     entry.inFlightXhr = null;
-                    if (xhr && xhr.status === 304) {
-                        entry.networkErrors = 0;
-                        scheduleNextPoll(entry, computePollDelay(entry, entry.lastSnapshot));
-                        return;
+                    if (xhr) {
+                        const etag = xhr.getResponseHeader && xhr.getResponseHeader('ETag');
+                        if (etag) {
+                            entry.lastEtag = etag;
+                        }
+                        if (xhr.status === 304) {
+                            entry.networkErrors = 0;
+                            scheduleNextPoll(entry, computePollDelay(entry, entry.lastSnapshot));
+                            return;
+                        }
                     }
                     applySnapshot(entry, res);
                 },
@@ -706,6 +736,25 @@
             });
         }
 
+        function syncWorkflowState(workflowTaskId, revision, proposalVersion, proposalStatus, reviewState) {
+            if (!workflowTaskId) return;
+            tasksById.forEach(function (entry) {
+                const snap = entry.lastSnapshot;
+                const parentId = snap?.parent_workflow_task_id || snap?.result?.task_id || snap?.result?.task?.id || null;
+                if (parentId !== workflowTaskId) return;
+                entry.lastEtag = null;
+                if (snap) {
+                    if (revision !== undefined && revision !== null) snap.parent_task_revision = Number(revision);
+                    if (proposalVersion !== undefined && proposalVersion !== null) snap.proposal_version = Number(proposalVersion);
+                    if (proposalStatus !== undefined && proposalStatus !== null) snap.proposal_status = String(proposalStatus);
+                    if (reviewState !== undefined && reviewState !== null) snap.review_state = String(reviewState);
+                    const nextKey = buildCompositeKey(snap);
+                    entry.lastCompositeKey = nextKey;
+                    entry.renderedReviewKey = entry.taskId + ':' + nextKey;
+                }
+            });
+        }
+
         function disposeAll() {
             tasksById.forEach(function (entry) {
                 stopPolling(entry);
@@ -726,6 +775,7 @@
             retryTask: retryTask,
             cancelTask: cancelTask,
             applySnapshot: applySnapshot,
+            syncWorkflowState: syncWorkflowState,
             disposeAll: disposeAll,
             getActiveTasks: function () { return tasksById; },
         };

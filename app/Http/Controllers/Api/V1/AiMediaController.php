@@ -520,10 +520,10 @@ class AiMediaController extends Controller
                 resolutionMode: $request->input('resolution_mode'),
             );
 
-            return response()->json([
+            return response()->json(array_merge($result, [
                 'status' => $result['status'] ?? 'ok',
-                'media' => $this->presentAsset($asset->fresh()),
-                'extraction' => $this->presentExtraction($extraction->fresh()),
+                'media' => $result['media'] ?? $this->presentAsset($asset->fresh()),
+                'extraction' => $result['extraction'] ?? $this->presentExtraction($extraction->fresh()),
                 'action_key' => $result['action_key'] ?? null,
                 'decision' => $result['decision'] ?? null,
                 'task_id' => $result['task_id'] ?? ($result['task']['id'] ?? null),
@@ -532,7 +532,7 @@ class AiMediaController extends Controller
                 'clarification' => $result['clarification'] ?? null,
                 'normalized_input' => $result['normalized_input'] ?? null,
                 'message' => $result['message'] ?? null,
-            ], 200);
+            ]), 200);
         } catch (Throwable $e) {
             return $this->handleException($e);
         }
@@ -637,7 +637,7 @@ class AiMediaController extends Controller
         try {
             $principal = $this->resolveAuthorizedPrincipal($request);
             $task = $this->taskService->findOwnedTask($principal, $taskId);
-            $etag = '"task-' . $task->id . '-v' . $task->state_version . '"';
+            $etag = $this->taskService->computeSnapshotEtag($principal, $task);
 
             if ($request->header('If-None-Match') === $etag) {
                 return response()->json(null, 304, ['ETag' => $etag]);
