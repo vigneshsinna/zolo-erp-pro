@@ -110,6 +110,8 @@ final class WorkflowTaskStateService
         ?array $issues = null,
         ?string $status = null,
         ?array $patch = null,
+        bool $supersedeLinkedProposal = false,
+        array $eventMetadata = [],
     ): array {
         $task = $this->getTask($principal, $taskId);
 
@@ -133,8 +135,12 @@ final class WorkflowTaskStateService
         if ($status !== null) {
             $updates['status'] = $status;
         }
+        $supersededProposalId = null;
+        if ($supersedeLinkedProposal && $patch !== null && !empty($task['linked_proposal_id'])) {
+            $supersededProposalId = (string) $task['linked_proposal_id'];
+        }
 
-        $updated = DB::transaction(function () use ($taskId, $expectedRevision, $updates, $principal, $newRevision, $patch): bool {
+        $updated = DB::transaction(function () use ($taskId, $expectedRevision, $updates, $principal, $newRevision, $patch, $supersededProposalId, $eventMetadata): bool {
             $count = DB::table('ai_workflow_tasks')
                 ->where('id', $taskId)
                 ->where('actor_id', $principal->actorId)
@@ -145,6 +151,17 @@ final class WorkflowTaskStateService
                 return false;
             }
 
+            if ($supersededProposalId !== null) {
+                DB::table('ai_action_proposals')
+                    ->where('id', $supersededProposalId)
+                    ->where('company_id', $principal->companyId)
+                    ->whereIn('status', ['pending', 'approved'])
+                    ->update([
+                        'status' => 'superseded',
+                        'updated_at' => now('UTC'),
+                    ]);
+            }
+
             DB::table('ai_workflow_task_events')->insert([
                 'id' => (string) Str::uuid(),
                 'task_id' => $taskId,
@@ -152,7 +169,7 @@ final class WorkflowTaskStateService
                 'event_type' => 'patched',
                 'revision' => $newRevision,
                 'patch_json' => $patch ? json_encode($patch, JSON_THROW_ON_ERROR) : null,
-                'metadata_json' => json_encode(['status' => $updates['status'] ?? null], JSON_THROW_ON_ERROR),
+                'metadata_json' => json_encode(array_merge($eventMetadata, ['status' => $updates['status'] ?? null]), JSON_THROW_ON_ERROR),
                 'created_at' => now(),
             ]);
 

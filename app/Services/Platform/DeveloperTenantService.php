@@ -123,7 +123,7 @@ class DeveloperTenantService
             'admin_password' => 'nullable|required_with:admin_email|string|min:8|max:100',
         ])->validate();
 
-        return DB::transaction(function () use ($validated, $data, $actor) {
+        $result = DB::transaction(function () use ($validated, $data, $actor) {
             $company = $this->directory->createCompany($actor, [
                 'company_group_id' => $validated['company_group_id'] ?? null,
                 'legal_name' => $validated['legal_name'],
@@ -167,6 +167,9 @@ class DeveloperTenantService
 
             return ['company' => $company, 'license' => $license, 'admin' => $admin];
         });
+        CompanyDirectoryService::clearCache();
+
+        return $result;
     }
 
     public function createGroup(array $data): CompanyGroup
@@ -223,13 +226,20 @@ class DeveloperTenantService
             return;
         }
         $developerIds = User::where('is_deleted', false)->where('is_developer', true)->pluck('id');
+        $changed = false;
         foreach ($developerIds as $devId) {
-            $this->grantUserToCompany((int) $devId, $companyId, false);
+            if ($this->grantUserToCompany((int) $devId, $companyId, false)) {
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            CompanyDirectoryService::clearCache();
         }
     }
 
-    private function grantUserToCompany(int $userId, int $companyId, bool $isDefault): void
+    private function grantUserToCompany(int $userId, int $companyId, bool $isDefault): bool
     {
+        $changed = false;
         if (!DB::table('company_user')->where(['company_id' => $companyId, 'user_id' => $userId])->exists()) {
             $hasDefault = DB::table('company_user')->where('user_id', $userId)->where('is_default', true)->exists();
             DB::table('company_user')->insert([
@@ -239,12 +249,21 @@ class DeveloperTenantService
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+            $changed = true;
         }
         foreach (DB::table('company_branches')->where('company_id', $companyId)->where('is_active', true)->pluck('id') as $branchId) {
-            DB::table('company_user_branches')->updateOrInsert(
-                ['company_id' => $companyId, 'user_id' => $userId, 'branch_id' => $branchId],
-                ['created_at' => now(), 'updated_at' => now()]
-            );
+            if (!DB::table('company_user_branches')->where(['company_id' => $companyId, 'user_id' => $userId, 'branch_id' => $branchId])->exists()) {
+                DB::table('company_user_branches')->insert([
+                    'company_id' => $companyId,
+                    'user_id' => $userId,
+                    'branch_id' => $branchId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $changed = true;
+            }
         }
+
+        return $changed;
     }
 }

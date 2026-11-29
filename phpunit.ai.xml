@@ -15,6 +15,7 @@
     <env name="ERP_COMPLIANCE_ENABLED" value="false" force="true"/>
     <env name="SESSION_DRIVER" value="array" force="true"/>
     <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+    <env name="AI_MEDIA_ASYNC_ENABLED" value="false" force="true"/>
     <env name="ERP_TEST_MYSQL" value="1" force="true"/>
     <env name="ERP_TEST_MYSQL_DATABASE" value="zolo_test_ai_release" force="true"/>
     <env name="DB_DATABASE" value="zolo_test_ai_release" force="true"/>

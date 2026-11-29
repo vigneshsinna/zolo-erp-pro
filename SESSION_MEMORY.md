@@ -1,5 +1,118 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Tenant Directory Cache Invalidation & Login Active/Deleted Guard Fix — 2026-11-29
+
+- **Root Cause & Fixes:**
+  - `CompanyDirectoryService::clearCache()` called `Cache::increment('company_directory_global_version')` without seeding `1` first, so on a cold cache `increment()` initialized the key to `1` (matching `Cache::get(..., 1)` and leaving `user_company_directory_{$userId}_v1` stale for 300s). Fixed with `Cache::add('company_directory_global_version', 1, 86400 * 30)` before incrementing.
+  - `CompanyDirectoryService::createCompany()` had `self::clearCache()` as unreachable dead code after `return DB::transaction(...)` (and a duplicate `provisionCompanyDefaults()` call). Fixed to execute `self::clearCache()` after transaction commit.
+  - `DeveloperTenantService::createTenant()`, `DeveloperTenantService::grantAllDevelopersAccess()`, `DeveloperController` (`storeAdmin`, `status`, `companies`), `UserController` (`grantCompanyAccess`, `update`, `toggleStatus`), `EmployeeController`, and `SaleAgentController` now call `CompanyDirectoryService::clearCache()` when company memberships or user active status change.
+  - `LoginController::login()` now enforces `'is_deleted' => false` in `auth()->attempt(...)` (preventing soft-deleted user rows sharing reused email/name from hijacking sign-in) and rejects `is_active = false` accounts at login with a clear error instead of forwarding them to `/select-company`.
+- **Verification:**
+  - `php -l` on all 8 modified PHP files: 0 syntax errors.
+  - `php vendor/phpunit/phpunit/phpunit tests/Feature/DeveloperLicensingPortalTest.php tests/Feature/CompanyContextTest.php`: **OK (74 tests, 482 assertions)**.
+  - `php vendor/phpunit/phpunit/phpunit tests/Unit/DesignTokensTest.php`: **OK (4 tests, 4 assertions)**.
+
+---
+
+## ZOLOERP Copilot Clarification Completion, Unified Workflow Card & Real-Browser E2E (R19–R27) — 2026-11-28
+
+- **Scope & Baseline:** Implemented specs `01`–`06` (`R19`–`R27`, covering `W01–W10`, `M01–M14`, `C01–C18`, `S01–S15`, `B01–B26`) from [docs/zoloERP_Copilot_Clarification_Completion/06_BROWSER_AND_INTEGRATION_TESTS.md](docs/zoloERP_Copilot_Clarification_Completion/06_BROWSER_AND_INTEGRATION_TESTS.md) on branch `feat/developer-licensing` (`HEAD` `6525b2b9743ae2b325f887eca3b38c3651684df0`), keeping all changes uncommitted pending user review, installing Playwright packages (`npm.cmd ci --no-audit --no-fund --prefer-offline`, `@playwright/test` `1.64.0`), and resolving `DesignTokensTest` inline-style violations in `resources/views/backend/developer/dashboard.blade.php`.
+- **Key Deliverables Implemented:**
+  1. **R19 / R20 — Canonical `contract_version=2` Workflow Review Envelope & Presenter:** Added [app/Ai/Services/WorkflowReviewPresenter.php](app/Ai/Services/WorkflowReviewPresenter.php) (retaining backwards-compatible `preview_json` alongside structured `preview`) and wired [ClarificationResponseBuilder.php](app/Ai/Services/ClarificationResponseBuilder.php), [NormalizedInputWorkflowBridge.php](app/Ai/Multimodal/Services/NormalizedInputWorkflowBridge.php), [AiMediaController.php](app/Http/Controllers/Api/V1/AiMediaController.php), and [AiWorkflowTaskController.php](app/Http/Controllers/Api/V1/AiWorkflowTaskController.php) across all 7 commercial actions (`purchase_bill.create.v1`, `purchase_order.create.v1`, `sales_order.create.v1`, `sales_invoice.create.v1`, `grn.create.v1`, `payment_received.record.v1`, `payment_made.record.v1`).
+  2. **R21 / R23 — Dependent Master Continuation & Lossless Corrections:** Hardened [DependentMasterOrchestrator.php](app/Ai/Services/DependentMasterOrchestrator.php) (`resolveFieldEntity()` supporting both bracket `items[line].field` and dot `items.line.field`, cross-branch/company warehouse validation), [WarehouseSetupPreviewAdapter.php](app/Ai/Adapters/WarehouseSetupPreviewAdapter.php), [TaskCorrectionService.php](app/Ai/Services/TaskCorrectionService.php) (`client_line_id` support, canonical conflict path check, explicit rate preservation), and [WorkflowTaskStateService.php](app/Ai/Services/WorkflowTaskStateService.php); fixed blank-rate fabrication in [InputCompletenessEvaluator.php](app/Ai/Services/InputCompletenessEvaluator.php) and [PurchaseOrderRequirementsProvider.php](app/Ai/Requirements/PurchaseOrderRequirementsProvider.php).
+  3. **R20 / R22 / R24 — Unified Copilot Review Workbench, Inline Masters & Async Polling:** Refactored [public/js/ai-media-input.js](public/js/ai-media-input.js) around `renderUnifiedWorkflowCard` (`Save Details` vs gated `Generate Preview`, `409` conflict `Reload Latest`, unsaved DOM snapshot/restore across inline master creation, optical Rx grid, legacy picker hook classes `ai-entity-picker-slot`, `ai-btn-browse-warehouse`, `ai-edit-picker-container`), upgraded [public/js/ai-master-create.js](public/js/ai-master-create.js) (all 5 entity types without `cost <-> price` copying or hidden `/prepare-proposal`), fixed [public/js/ai-media-progress.js](public/js/ai-media-progress.js) (ETag polling continuation + green `Completed` badge on completed review/proposal state) alongside [MediaProcessingTaskService.php](app/Ai/Multimodal/Services/MediaProcessingTaskService.php) and [public/css/pages/ai-workspace.css](public/css/pages/ai-workspace.css).
+  4. **R25 — Design Token Fix & Test Flag Isolation:** Replaced 3 inline width styles in [resources/views/backend/developer/dashboard.blade.php](resources/views/backend/developer/dashboard.blade.php) with `.dev-quota-progress` in [public/css/pages/developer.css](public/css/pages/developer.css) and isolated `AI_MEDIA_ASYNC_ENABLED=false` in [phpunit.ai.xml](phpunit.ai.xml).
+  5. **R26 / R27 — Backend Integration Suites & Real-Browser E2E Harness:**
+     - Added [CanonicalWorkflowReviewContractTest.php](tests/Feature/Ai/Clarification/CanonicalWorkflowReviewContractTest.php), [OpticalDependentMasterContinuationTest.php](tests/Feature/Ai/Clarification/OpticalDependentMasterContinuationTest.php), [OpticalLinePatchIntegrityTest.php](tests/Feature/Ai/Clarification/OpticalLinePatchIntegrityTest.php), and [MediaParentRevisionRestoreTest.php](tests/Feature/Ai/Multimodal/MediaParentRevisionRestoreTest.php).
+     - Updated [copilot-media-progress.spec.mjs](tests/Browser/Ai/copilot-media-progress.spec.mjs) (`UI01–UI14`) and built live-server/queue-worker E2E harness ([fake-nvidia-server.mjs](tests/Browser/Ai/fake-nvidia-server.mjs) with Node 24 `checkExpectation` handling, [seed-sales-invoice-browser-fixture.php](tests/Browser/Ai/seed-sales-invoice-browser-fixture.php) guarded by `ERP_TEST_MYSQL=1` and `zolo_test_*`, and [copilot-sales-invoice.spec.mjs](tests/Browser/Ai/copilot-sales-invoice.spec.mjs) covering `B01–B26`).
+- **Final Post-Edit Verification (`zolo_test_ai_release`, `BypassSandbox: true`, 2026-11-28):**
+  - Syntax checks: `php -l` across all 17 modified/created PHP files (`0` errors) and `node --check` across all 6 modified/created JS/MJS files (`0` errors).
+  - Design tokens: `php vendor/phpunit/phpunit/phpunit tests/Unit/DesignTokensTest.php` -> **OK (4 tests, 4 assertions)**.
+  - Full AI PHPUnit suite (`php vendor/phpunit/phpunit/phpunit -c phpunit.ai.xml` after clean `migrate:fresh` on isolated `zolo_test_ai_release`):
+    - `AI_CONVERSATION_ENABLED=false`: **OK (666 tests, 6616 assertions)**.
+    - `AI_CONVERSATION_ENABLED=true`: **OK (666 tests, 6616 assertions)**.
+  - Browser progress contract (`node tests/Browser/Ai/copilot-media-progress.spec.mjs`): **PASS (`UI01-UI14`)**.
+  - Live Sales Invoice E2E (`node tests/Browser/Ai/copilot-sales-invoice.spec.mjs` against real `php artisan serve --no-reload`, `queue:work ai_media_database`, local deterministic `fake-nvidia-server.mjs`, isolated company `#882` on `zolo_test_ai_release`): **PASS (`B01-B26`)** — `sale_id=33`, `reference_no="SINV-000001"`, `grand_total=1596`, `customer_id=154`, `provider_attempts=1`, balanced journal (`id=156`, `debit=2564`, `credit=2564`), `nvidia_calls=1`, zero uncaught page/console/HTTP errors after accounting for the intentional B17 `409` conflict and benign static `/logo` `404`s; screenshots captured in `C:\Users\vigne\.gemini\antigravity\brain\7a188359-d98d-49a0-a936-23ecc8977119\scratch\browser-proof\` (`01-clarification-initial.png`..`05-mobile-dark-booked.png`).
+  - Cache cleanup: `php artisan optimize:clear` clean; dev DB `zoloerp` untouched.
+- **Remaining External Release Gates (out of scope locally):** Live NVIDIA API validation / production corpus (`R10` / [07_RELEASE_ACCEPTANCE_AND_GATES.md](docs/zoloERP_Copilot_Clarification_Completion/07_RELEASE_ACCEPTANCE_AND_GATES.md)), `k6` load run (`R11`), and human owner/deployment signoffs (`R06`/`R12`/`R18`).
+
+---
+
+## ZOLOERP Async Media Pipeline, Timeout/Credit Safety & Six-Stage Copilot UI (R13–R18) — 2026-11-27
+
+- **Scope:** Implemented work packages `R13`–`R17` and offline automated suite `R18` from [docs/zoloERP_Async_Copilot_Remaining_Fixes/00_START_HERE.md](docs/zoloERP_Async_Copilot_Remaining_Fixes/00_START_HERE.md) on branch `feat/developer-licensing`, keeping all new switches default-off (`false`) and preserving pre-existing working-tree files (`DeveloperController.php`, `developer.css`, `dashboard.blade.php`).
+- **Key Deliverables Implemented:**
+  1. **R13 / R14 — Dedicated Queue, Config Validation & Additive Schema:** Added `ai_media_database` and `ai_media_redis` connections (`retry_after=240`) in `config/queue.php`, `async` config block and `connect_timeout_seconds`/`adaptive_jpeg_for_photos` in `config/ai_multimodal.php` and `.env.example`, `MediaQueueConfigValidator` (fail-closed against `sync` driver or `retry_after <= job_timeout`, plus worker heartbeat cache listeners in `AiServiceProvider`), and migrated `2026_11_27_000200_create_ai_media_processing_tasks_tables.php` (`ai_media_processing_tasks`, `ai_media_processing_events`, `ai_media_provider_attempts`, plus `raw_private_key`/`preprocessing_metrics_json` on `ai_media_assets`) onto `zolo_test_ai_release`.
+  2. **R13 / R15 — Bounded Admission & Measured Preprocessing:** Separated raw admission (`MediaIngestionService::admitRaw`) from worker preprocessing (`MediaIngestionService::preprocessAdmittedAsset`) and added lossless optical preservation + adaptive JPEG metrics and buffer cleanup in `MediaPreprocessingService`. Extended `CleanupExpiredMediaJob` to purge `raw_private_key` and scrub encrypted companion instructions on purged/abandoned tasks.
+  3. **R14 / R16 — Provider Deadline Clamping, Per-Page Checkpointing, Recovery & Credit Safety:** Updated `NvidiaOmniPerceptionClient` (deadline clamping, configurable immediate retries, RFC 7231 `Retry-After` HTTP-date/integer parsing, `x-request-id` capture, `request_sent` classification), `ApprovedModelGateway` (running invocation & `ai_media_provider_attempts` tracking, `unknown_billability` credit hold for uncertain post-send timeouts vs clean `releaseUnsent` on unsent errors), `AiCreditReconciliationService` (live-lease protection and attempt-aware sweep), `MediaExtractionService::extractForTask()` (per-page checkpoint reuse without re-calling completed pages), `MediaProcessingTaskService`, `MediaProcessingOrchestrator`, `ProcessMediaTaskJob` (`$tries = 1`), and `MediaTaskRecoveryService` (`php artisan ai:reconcile-media-tasks` scheduled every minute in `routes/console.php`).
+  4. **R13 / R17 — Protected Async API & Real Six-Stage Copilot UI:** Added `/processing-tasks` endpoints (`index`, `store`, `show` with `ETag`, `retry`, `cancel`) in `routes/web.php`, `routes/api.php`, and `AiMediaController` (with feature-on `prepare()`/`prepareExisting()` delegation). Built `public/js/ai-media-progress.js`, scoped styles in `public/css/pages/ai-workspace.css`, removed old single-line spinner literals from `public/js/ai-media-input.js`, and wired async task admission/polling/restoration/cancellation/retry in `resources/views/backend/ai/workspace.blade.php`.
+- **Verification (`zolo_test_ai_release`, `AI_CONVERSATION_ENABLED=false`, `BypassSandbox: true`):**
+  - `tests/Unit/Ai/Multimodal` + `tests/Feature/Ai/Multimodal`: **79 / 79 passed (558 assertions)** including `AsyncMediaAdmissionTest`, `MediaProcessingTaskStateTest`, `MediaProviderBudgetTest`, `MediaWorkerRecoveryMysqlTest`, `MediaCreditReconciliationTest`, and `CopilotMediaProgressUiContractTest`.
+  - `tests/Feature/Ai/Optical` + `tests/Feature/Ai/Knowledge` + `tests/Feature/Ai/Billing`: **72 / 72 passed (430 assertions)**.
+  - Syntax & caches: `php -l` (0 errors), `node --check` on `ai-media-progress.js`, `ai-media-input.js`, `tests/Browser/Ai/copilot-media-progress.spec.mjs` (0 errors), `route:cache` & `view:cache` clean.
+  - External/environment gaps not run locally: `playwright-core` absent in `node_modules` (so `copilot-media-progress.spec.mjs` could not execute in browser), live NVIDIA 250-case evaluation (`R10`), `k6` staging concurrency load run (`R11`), and human owner signoffs (`R06`/`R12`).
+
+---
+
+## ZOLOERP Main AI Completion & Copilot UI Implementation (R01–R12) — 2026-11-27
+
+- **Scope:** Implemented work packages `R01`–`R09` and automated offline verification for `R10`–`R12` from [docs/ZOLOERP_MAIN_AI_COMPLETION_AND_COPILOT_UI_IMPLEMENTATION.md](docs/ZOLOERP_MAIN_AI_COMPLETION_AND_COPILOT_UI_IMPLEMENTATION.md), keeping all release switches default-off (`false`) and preserving pre-existing working-tree fixes (`ApprovedModelGateway`, `NvidiaOmniPerceptionClient`, `MultimodalException`, `MediaExtractionService` timeout, `OmniRequestPayloadTest`).
+- **Key Deliverables Implemented & Verified:**
+  1. **R01 — Transaction Intent Contract:** Added `TransactionIntentDecision`, `TransactionIntentResolver`, `CompanyDocumentRoleClassifier`, and `TransactionIntentResolverTest`; updated `VoiceIntentResolver`, `NormalizedInputV1`, `InvoiceExtractionV1`, `NormalizedInputBuilder`, `NormalizedInputWorkflowBridge`, `AiMediaController`, and `ConversationTurnRouter` so explicit purchase vs. sales phrases route deterministically without falling back to `purchase_bill.create.v1`.
+  2. **R02 — Governed Media-to-Sales-Invoice:** Added default-off `AI_MULTIMODAL_ALLOW_DIRECT_SALES_INVOICE=false` in `config/ai_multimodal.php` and `.env.example`; wired sales-invoice media routing in `NormalizedInputBuilder`, `CommercialDocumentAdapter::preview()`, `PurchaseBillPreviewAdapter`, and `SalesInvoiceMediaWorkflowTest`.
+  3. **R03 — Optical Media Perception & Security:** Updated `config/ai_multimodal.php` (`media.invoice.optical.v2`, `prompt.invoice.optical.v2`), `InvoiceExtractionV1` (`ALLOWED_ROW_ROLES`, `UNTRUSTED_AUTHORITY_KEYS` stripping model `user_confirmed`/authority keys, optical line normalization distinguishing `PL`->`0.00` vs null without guessing missing axis, `rx_sheet`/`lab_slip` monetary suppression, page coverage & field evidence sanitization), `MediaExtractionService` (`class_exists(IndustryContextResolver::class)` fix), `ExtractionRevisionService`, `NormalizedInputBuilder` (`incomplete_document_coverage`), and `OpticalMediaPerceptionTest`.
+  4. **R04 — End-to-End Optical Provenance & Proposal Invalidation:** Migrated `2026_11_27_000100_add_optical_spec_columns_to_commercial_order_items.php` onto `zolo_test_ai_release`; updated `CommercialOrderItem`, `OrderLifecycleService`, `PurchaseOrderCommandAdapter`, `SalesOrderCommandAdapter` (preserving optical lines), `EntityDirectorySearchService`/`AiMediaController`/`TaskCorrectionService`, `WorkflowTaskStateService`, `ActionProposalService`, and `ActionPreparationService` (patching via `TaskCorrectionService` immediately marks linked proposals `superseded` to block stale `v1` approval while keeping task linkage so re-preparation increments `v1 -> v2`), verified by `OpticalRoundTripAndInvalidationTest`.
+  5. **R05 — Copilot UX, Conflict Cards & Exact Optical Lookup:** Updated `EntityDirectorySearchService`, `AiEntityLookupController`, `AiEntityOptionsController` (`type=product` delegated to optical-aware directory search), `public/js/ai-entity-picker.js`, `public/js/ai-media-input.js` (scope-epoch reset, conflict/confirmation cards without Purchase Bill Review, sales invoice review cards, source-vs-ERP total diff badge, inline optical editor), `workspace.blade.php`, and `OpticalLookupAndUiContractTest`.
+  6. **R06 — Knowledge Governance & Planner Hardening:** Documented all 95 draft definitions across 10 active JSON packs (`0` reviewed; `pending_owner_signoff` untouched) in [KNOWLEDGE_COVERAGE_REGISTER.md](docs/zoloerp-ai-agent-implementation/KNOWLEDGE_COVERAGE_REGISTER.md); hardened `BusinessKnowledgeRegistry::forAction()` profile/subtype/date scoping, `BusinessWorkflowPlanner` (`requiresCapabilities()`, `knowledge_drifted`, `assertWorkflowDefinitionCurrent()`), `BusinessWorkflowProgress` (`skipNotApplicableStep()` restricted to `optional: true` steps, drift enforcement on progress/reconciliation), and `KnowledgePlannerHardeningTest`.
+  7. **R07 — Optical Lab Allocation & Reversal Hardening:** Migrated `2026_11_27_000101_create_optical_rx_job_allocations_table.php` onto `zolo_test_ai_release`; hardened `OpticalRxJobService` to record `qc_inspector_id`, enforce `qty_packed <= qty_accepted`, validate physical DC/Sale customer + optical identity + stock movement (rejecting service-only sales and preventing DC->Sale settlement double-counting via `material_settlements`), enforce DB-verified `returns`/`sales`/`production_orders`/`job_work_orders` cancellation proofs, and release allocations on cancellation (`OpticalRxHardeningTest`).
+  8. **R08 — Commercial & Optical Reconciliation Parity:** Verified all existing commercial/optical parity suites and added `OpticalCommercialReconciliationAndParityTest` proving manual vs. approved AI sales invoice stock-movement, balanced journal, open-item AR, partial receipt allocation, zero-movement service sales, and blocked expense-only AP.
+  9. **R09 — Selective MCP & Automation Gating:** Configured default-off optical reads (`optical.lens_candidates.v1`, `optical.power_matrix.v1`) and commercial prepare capabilities (`purchase_bill.create.v1`, `sales_order.create.v1`, `sales_invoice.create.v1` behind `AI_MCP_COMMERCIAL_PREPARE_ENABLED=false`) in `config/ai_capabilities.php`, `config/ai_infrastructure.php`, `.env.example`, `CapabilityExposurePolicy`, and `McpClientBindingService`, plus `OpticalMcpAndAutomationExpansionTest` and `OpticalDeterministicTriggers` zero-LLM verification.
+  10. **R10–R12 Automated Offline Checks & External Blockers:** Fixed undefined `baseUrl`/`headers` bug in `tests/k6/ai_business_workflow_concurrency.js` `optical_mixed` scenario. Final post-edit PHPUnit run (`AI_CONVERSATION_ENABLED=false` against `zolo_test_ai_release`): **93 / 93** feature tests passed (`741` assertions across `Optical`, `Knowledge`, `Multimodal`, `SharedCapabilityDiscovery`, `McpAndAsyncInfrastructure`, `McpGovernedProposals`), **100%** JS syntax (`node --check` on all 12 `public/js/ai-*.js`), `DesignTokensTest` **4 / 4** passed, `route:cache`/`view:cache` clean. Unexecuted due to external environment gaps: live NVIDIA Omni corpus (`R10`, no live `NVIDIA` key in `.env`), `k6` load execution (`R11`, `k6` not installed), Playwright browser suite (`R12`, `node_modules/@playwright/test` absent), and human owner signoffs (`resources/ai/knowledge/governance/review-manifest.json` + UAT/deploy signoffs).
+
+---
+
+## Developer Login & Root Redirect Directly to Developer Portal (`/developer`) — 2026-11-27
+
+- **Problem Identified:**
+  - When developer user logged in at `/login` or hit root domain (`/`), the system previously redirected them to `company.select` (`/select-company`) or `/dashboard`.
+  - Developer portal users are system architects managing SaaS licensing, plans, and tenants across companies, so forcing them into tenant company selection on login was erroneous.
+  - Additionally, `User::$fillable` was missing `'is_developer'`, preventing developer user creation/updates via mass-assignment.
+- **Root Cause & Fixes:**
+  1. **`app/Http/Controllers/Auth/LoginController.php`:**
+     - Updated `login()` post-authentication hook and added `redirectTo()`: if `MenuSwitches::isDeveloper(auth()->user())`, redirect immediately to `route('developer.index')`; non-developer accounts still redirect to `route('company.select')`.
+  2. **`app/Http/Middleware/RedirectIfAuthenticated.php`:**
+     - When an authenticated developer accesses `/login` or guest routes, redirect to `route('developer.index')` instead of `/dashboard`.
+  3. **`app/Http/Controllers/HomeController.php`:**
+     - In `index()`, redirect developer users to `route('developer.index')`.
+  4. **`app/Http/Middleware/ResolveLegacyCompanyContext.php`:**
+     - When unselected company validation occurs for developer, redirect to `route('developer.index')` instead of `company.select`.
+  5. **`app/Models/User.php`:**
+     - Added `'is_developer'` to `$fillable`.
+  6. **`tests/Feature/DeveloperLicensingPortalTest.php`:**
+     - Added `test_developer_login_and_root_redirect_directly_to_developer_portal()` covering non-dev login redirect (`company.select`), developer login redirect (`/developer`), root `/` redirect, `/login` redirect, and unselected session `/dashboard` redirect. All 11 tests (202 assertions) passed.
+  7. **Pull Request:**
+     - PR #51 opened: `https://github.com/vigneshsinna/zolo-erp-pro/pull/51`.
+
+---
+
+## Multimodal `PROVIDER_TIMEOUT` Root Cause Fix (`cURL error 60` + Error Classification) — 2026-11-27
+
+- **Root Cause Identified:**
+  - Browser `/ai` media preparation (`POST /api/v1/ai/media/prepare`) for `samplebill.png` (`bda90825-f93b-4488-9774-bbf6a5cb8073`, 5.9 MB) failed in `931 ms` (`ai_model_invocations` ID `ded2f03a-5432-4079-8962-eb087f69c16d`) with `PROVIDER_TIMEOUT`.
+  - EnvKit's PHP 8.5.12 configs (`C:\ProgramData\envkit\conf\php\php.ini` and `C:\ProgramData\envkit\services\php\8.5.12\php.ini`) had empty `curl.cainfo` and `openssl.cafile`, causing immediate `cURL error 60: SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)` against `https://integrate.api.nvidia.com/v1/chat/completions`.
+  - `NvidiaOmniPerceptionClient::dispatchPerception()` caught every `Illuminate\Http\Client\ConnectionException`, retried non-transient SSL failures, discarded the cURL error code, and reported `PROVIDER_TIMEOUT`; `ApprovedModelGateway::admitPerceptionDispatch()` also hardcoded `httpAttempts: 1` on failures.
+- **Changes Applied:**
+  1. **EnvKit PHP Config (`C:\ProgramData\envkit\conf\php\php.ini`):** Added `curl.cainfo = "C:/ProgramData/envkit/certs/cacert.pem"`, `openssl.cafile = "C:/ProgramData/envkit/certs/cacert.pem"`, and `max_execution_time = 180`; ran `envkit apply`, `envkit stop php`, `envkit start php` (verified `http_code=200`, `curl_errno=0` against `https://integrate.api.nvidia.com/v1/models`).
+  2. **`app/Ai/Multimodal/Clients/NvidiaOmniPerceptionClient.php`:** Added `classifyConnectionException()` to separate SSL/TLS errors (`PROVIDER_SSL_ERROR`, HTTP 502, fails fast without retries), actual timeouts (`PROVIDER_TIMEOUT`, HTTP 504, cURL 28 / timeout), and network errors (`PROVIDER_CONNECTION_FAILED`, HTTP 503), passing `http_attempts` in `MultimodalException::$details`.
+  3. **`app/Ai/Multimodal/Exceptions/MultimodalException.php`, `app/Ai/Gateway/ApprovedModelGateway.php`, `app/Ai/Multimodal/Services/MediaExtractionService.php`:** Propagated `details` on `providerUnavailable()`, logged actual `http_attempts` on perception failures, and marked `PROVIDER_SSL_ERROR` and `PROVIDER_AUTH_FAILED` non-retryable in per-page extraction failures.
+  4. **`tests/Unit/Ai/Multimodal/OmniRequestPayloadTest.php`:** Added 3 unit tests covering `cURL error 60` (`PROVIDER_SSL_ERROR`, 1 attempt), `cURL error 28` (`PROVIDER_TIMEOUT`, 3 attempts), and `cURL error 7` (`PROVIDER_CONNECTION_FAILED`, 2 attempts).
+- **Verification:**
+  - `php -l` on all 5 edited PHP files: 0 syntax errors.
+  - `php vendor/phpunit/phpunit/phpunit -c phpunit.ai.xml tests/Unit/Ai/Multimodal`: **20 / 20 passed (93 assertions)**.
+  - `php vendor/phpunit/phpunit/phpunit -c phpunit.ai.xml tests/Feature/Ai/Multimodal`: **33 / 33 passed (269 assertions)**.
+
+---
+
 ## Merge of `feature/ai-unified-input-clarification` (`ai-unified`) into `main` — 2026-11-26
 
 - **Merge Summary (`d84b75fc` on local `main`):**
@@ -8455,6 +8568,47 @@
 
 # zoloERP Pro — Persistent Session Memory & State
 
+## ZOLOERP Main AI Completion & Copilot UI Implementation (R01–R12) — 2026-11-27
+
+- **Scope:** Implemented work packages `R01`–`R09` and automated offline verification for `R10`–`R12` from [docs/ZOLOERP_MAIN_AI_COMPLETION_AND_COPILOT_UI_IMPLEMENTATION.md](docs/ZOLOERP_MAIN_AI_COMPLETION_AND_COPILOT_UI_IMPLEMENTATION.md), keeping all release switches default-off (`false`) and preserving pre-existing working-tree fixes (`ApprovedModelGateway`, `NvidiaOmniPerceptionClient`, `MultimodalException`, `MediaExtractionService` timeout, `OmniRequestPayloadTest`).
+- **Key Deliverables Implemented & Verified:**
+  1. **R01 — Transaction Intent Contract:** Added `TransactionIntentDecision`, `TransactionIntentResolver`, `CompanyDocumentRoleClassifier`, and `TransactionIntentResolverTest`; updated `VoiceIntentResolver`, `NormalizedInputV1`, `InvoiceExtractionV1`, `NormalizedInputBuilder`, `NormalizedInputWorkflowBridge`, `AiMediaController`, and `ConversationTurnRouter` so explicit purchase vs. sales phrases route deterministically without falling back to `purchase_bill.create.v1`.
+  2. **R02 — Governed Media-to-Sales-Invoice:** Added default-off `AI_MULTIMODAL_ALLOW_DIRECT_SALES_INVOICE=false` in `config/ai_multimodal.php` and `.env.example`; wired sales-invoice media routing in `NormalizedInputBuilder`, `CommercialDocumentAdapter::preview()`, `PurchaseBillPreviewAdapter`, and `SalesInvoiceMediaWorkflowTest`.
+  3. **R03 — Optical Media Perception & Security:** Updated `config/ai_multimodal.php` (`media.invoice.optical.v2`, `prompt.invoice.optical.v2`), `InvoiceExtractionV1` (`ALLOWED_ROW_ROLES`, `UNTRUSTED_AUTHORITY_KEYS` stripping model `user_confirmed`/authority keys, optical line normalization distinguishing `PL`->`0.00` vs null without guessing missing axis, `rx_sheet`/`lab_slip` monetary suppression, page coverage & field evidence sanitization), `MediaExtractionService` (`class_exists(IndustryContextResolver::class)` fix), `ExtractionRevisionService`, `NormalizedInputBuilder` (`incomplete_document_coverage`), and `OpticalMediaPerceptionTest`.
+  4. **R04 — End-to-End Optical Provenance & Proposal Invalidation:** Migrated `2026_11_27_000100_add_optical_spec_columns_to_commercial_order_items.php` onto `zolo_test_ai_release`; updated `CommercialOrderItem`, `OrderLifecycleService`, `PurchaseOrderCommandAdapter`, `SalesOrderCommandAdapter` (preserving optical lines), `EntityDirectorySearchService`/`AiMediaController`/`TaskCorrectionService`, `WorkflowTaskStateService`, `ActionProposalService`, and `ActionPreparationService` (patching via `TaskCorrectionService` immediately marks linked proposals `superseded` to block stale `v1` approval while keeping task linkage so re-preparation increments `v1 -> v2`), verified by `OpticalRoundTripAndInvalidationTest`.
+  5. **R05 — Copilot UX, Conflict Cards & Exact Optical Lookup:** Updated `EntityDirectorySearchService`, `AiEntityLookupController`, `AiEntityOptionsController` (`type=product` delegated to optical-aware directory search), `public/js/ai-entity-picker.js`, `public/js/ai-media-input.js` (scope-epoch reset, conflict/confirmation cards without Purchase Bill Review, sales invoice review cards, source-vs-ERP total diff badge, inline optical editor), `workspace.blade.php`, and `OpticalLookupAndUiContractTest`.
+  6. **R06 — Knowledge Governance & Planner Hardening:** Documented all 95 draft definitions across 10 active JSON packs (`0` reviewed; `pending_owner_signoff` untouched) in [KNOWLEDGE_COVERAGE_REGISTER.md](docs/zoloerp-ai-agent-implementation/KNOWLEDGE_COVERAGE_REGISTER.md); hardened `BusinessKnowledgeRegistry::forAction()` profile/subtype/date scoping, `BusinessWorkflowPlanner` (`requiresCapabilities()`, `knowledge_drifted`, `assertWorkflowDefinitionCurrent()`), `BusinessWorkflowProgress` (`skipNotApplicableStep()` restricted to `optional: true` steps, drift enforcement on progress/reconciliation), and `KnowledgePlannerHardeningTest`.
+  7. **R07 — Optical Lab Allocation & Reversal Hardening:** Migrated `2026_11_27_000101_create_optical_rx_job_allocations_table.php` onto `zolo_test_ai_release`; hardened `OpticalRxJobService` to record `qc_inspector_id`, enforce `qty_packed <= qty_accepted`, validate physical DC/Sale customer + optical identity + stock movement (rejecting service-only sales and preventing DC->Sale settlement double-counting via `material_settlements`), enforce DB-verified `returns`/`sales`/`production_orders`/`job_work_orders` cancellation proofs, and release allocations on cancellation (`OpticalRxHardeningTest`).
+  8. **R08 — Commercial & Optical Reconciliation Parity:** Verified all existing commercial/optical parity suites and added `OpticalCommercialReconciliationAndParityTest` proving manual vs. approved AI sales invoice stock-movement, balanced journal, open-item AR, partial receipt allocation, zero-movement service sales, and blocked expense-only AP.
+  9. **R09 — Selective MCP & Automation Gating:** Configured default-off optical reads (`optical.lens_candidates.v1`, `optical.power_matrix.v1`) and commercial prepare capabilities (`purchase_bill.create.v1`, `sales_order.create.v1`, `sales_invoice.create.v1` behind `AI_MCP_COMMERCIAL_PREPARE_ENABLED=false`) in `config/ai_capabilities.php`, `config/ai_infrastructure.php`, `.env.example`, `CapabilityExposurePolicy`, and `McpClientBindingService`, plus `OpticalMcpAndAutomationExpansionTest` and `OpticalDeterministicTriggers` zero-LLM verification.
+  10. **R10–R12 Automated Offline Checks & External Blockers:** Fixed undefined `baseUrl`/`headers` bug in `tests/k6/ai_business_workflow_concurrency.js` `optical_mixed` scenario. Final post-edit PHPUnit run (`AI_CONVERSATION_ENABLED=false` against `zolo_test_ai_release`): **93 / 93** feature tests passed (`741` assertions across `Optical`, `Knowledge`, `Multimodal`, `SharedCapabilityDiscovery`, `McpAndAsyncInfrastructure`, `McpGovernedProposals`), **100%** JS syntax (`node --check` on all 12 `public/js/ai-*.js`), `DesignTokensTest` **4 / 4** passed, `route:cache`/`view:cache` clean. Unexecuted due to external environment gaps: live NVIDIA Omni corpus (`R10`, no live `NVIDIA` key in `.env`), `k6` load execution (`R11`, `k6` not installed), Playwright browser suite (`R12`, `node_modules/@playwright/test` absent), and human owner signoffs (`resources/ai/knowledge/governance/review-manifest.json` + UAT/deploy signoffs).
+
+---
+
+## Developer Login & Root Redirect Directly to Developer Portal (`/developer`) — 2026-11-27
+
+- **Problem Identified:**
+  - When developer user logged in at `/login` or hit root domain (`/`), the system previously redirected them to `company.select` (`/select-company`) or `/dashboard`.
+  - Developer portal users are system architects managing SaaS licensing, plans, and tenants across companies, so forcing them into tenant company selection on login was erroneous.
+  - Additionally, `User::$fillable` was missing `'is_developer'`, preventing developer user creation/updates via mass-assignment.
+- **Root Cause & Fixes:**
+  1. **`app/Http/Controllers/Auth/LoginController.php`:**
+     - Updated `login()` post-authentication hook and added `redirectTo()`: if `MenuSwitches::isDeveloper(auth()->user())`, redirect immediately to `route('developer.index')`; non-developer accounts still redirect to `route('company.select')`.
+  2. **`app/Http/Middleware/RedirectIfAuthenticated.php`:**
+     - When an authenticated developer accesses `/login` or guest routes, redirect to `route('developer.index')` instead of `/dashboard`.
+  3. **`app/Http/Controllers/HomeController.php`:**
+     - In `index()`, redirect developer users to `route('developer.index')`.
+  4. **`app/Http/Middleware/ResolveLegacyCompanyContext.php`:**
+     - When unselected company validation occurs for developer, redirect to `route('developer.index')` instead of `company.select`.
+  5. **`app/Models/User.php`:**
+     - Added `'is_developer'` to `$fillable`.
+  6. **`tests/Feature/DeveloperLicensingPortalTest.php`:**
+     - Added `test_developer_login_and_root_redirect_directly_to_developer_portal()` covering non-dev login redirect (`company.select`), developer login redirect (`/developer`), root `/` redirect, `/login` redirect, and unselected session `/dashboard` redirect. All 11 tests (202 assertions) passed.
+  7. **Pull Request:**
+     - PR #51 opened: `https://github.com/vigneshsinna/zolo-erp-pro/pull/51`.
+
+---
+
 ## Chat Replay Preservation, Product GST Defaults & Session Continuity Resolved — 2026-11-12 (`feature/ai-unified-input-clarification`)
 
 - **Incidents & Symptoms Reported (with User Screenshots):**
@@ -8786,6 +8940,47 @@
 ---
 
 # zoloERP Pro — Persistent Session Memory & State
+
+## ZOLOERP Main AI Completion & Copilot UI Implementation (R01–R12) — 2026-11-27
+
+- **Scope:** Implemented work packages `R01`–`R09` and automated offline verification for `R10`–`R12` from [docs/ZOLOERP_MAIN_AI_COMPLETION_AND_COPILOT_UI_IMPLEMENTATION.md](docs/ZOLOERP_MAIN_AI_COMPLETION_AND_COPILOT_UI_IMPLEMENTATION.md), keeping all release switches default-off (`false`) and preserving pre-existing working-tree fixes (`ApprovedModelGateway`, `NvidiaOmniPerceptionClient`, `MultimodalException`, `MediaExtractionService` timeout, `OmniRequestPayloadTest`).
+- **Key Deliverables Implemented & Verified:**
+  1. **R01 — Transaction Intent Contract:** Added `TransactionIntentDecision`, `TransactionIntentResolver`, `CompanyDocumentRoleClassifier`, and `TransactionIntentResolverTest`; updated `VoiceIntentResolver`, `NormalizedInputV1`, `InvoiceExtractionV1`, `NormalizedInputBuilder`, `NormalizedInputWorkflowBridge`, `AiMediaController`, and `ConversationTurnRouter` so explicit purchase vs. sales phrases route deterministically without falling back to `purchase_bill.create.v1`.
+  2. **R02 — Governed Media-to-Sales-Invoice:** Added default-off `AI_MULTIMODAL_ALLOW_DIRECT_SALES_INVOICE=false` in `config/ai_multimodal.php` and `.env.example`; wired sales-invoice media routing in `NormalizedInputBuilder`, `CommercialDocumentAdapter::preview()`, `PurchaseBillPreviewAdapter`, and `SalesInvoiceMediaWorkflowTest`.
+  3. **R03 — Optical Media Perception & Security:** Updated `config/ai_multimodal.php` (`media.invoice.optical.v2`, `prompt.invoice.optical.v2`), `InvoiceExtractionV1` (`ALLOWED_ROW_ROLES`, `UNTRUSTED_AUTHORITY_KEYS` stripping model `user_confirmed`/authority keys, optical line normalization distinguishing `PL`->`0.00` vs null without guessing missing axis, `rx_sheet`/`lab_slip` monetary suppression, page coverage & field evidence sanitization), `MediaExtractionService` (`class_exists(IndustryContextResolver::class)` fix), `ExtractionRevisionService`, `NormalizedInputBuilder` (`incomplete_document_coverage`), and `OpticalMediaPerceptionTest`.
+  4. **R04 — End-to-End Optical Provenance & Proposal Invalidation:** Migrated `2026_11_27_000100_add_optical_spec_columns_to_commercial_order_items.php` onto `zolo_test_ai_release`; updated `CommercialOrderItem`, `OrderLifecycleService`, `PurchaseOrderCommandAdapter`, `SalesOrderCommandAdapter` (preserving optical lines), `EntityDirectorySearchService`/`AiMediaController`/`TaskCorrectionService`, `WorkflowTaskStateService`, `ActionProposalService`, and `ActionPreparationService` (patching via `TaskCorrectionService` immediately marks linked proposals `superseded` to block stale `v1` approval while keeping task linkage so re-preparation increments `v1 -> v2`), verified by `OpticalRoundTripAndInvalidationTest`.
+  5. **R05 — Copilot UX, Conflict Cards & Exact Optical Lookup:** Updated `EntityDirectorySearchService`, `AiEntityLookupController`, `AiEntityOptionsController` (`type=product` delegated to optical-aware directory search), `public/js/ai-entity-picker.js`, `public/js/ai-media-input.js` (scope-epoch reset, conflict/confirmation cards without Purchase Bill Review, sales invoice review cards, source-vs-ERP total diff badge, inline optical editor), `workspace.blade.php`, and `OpticalLookupAndUiContractTest`.
+  6. **R06 — Knowledge Governance & Planner Hardening:** Documented all 95 draft definitions across 10 active JSON packs (`0` reviewed; `pending_owner_signoff` untouched) in [KNOWLEDGE_COVERAGE_REGISTER.md](docs/zoloerp-ai-agent-implementation/KNOWLEDGE_COVERAGE_REGISTER.md); hardened `BusinessKnowledgeRegistry::forAction()` profile/subtype/date scoping, `BusinessWorkflowPlanner` (`requiresCapabilities()`, `knowledge_drifted`, `assertWorkflowDefinitionCurrent()`), `BusinessWorkflowProgress` (`skipNotApplicableStep()` restricted to `optional: true` steps, drift enforcement on progress/reconciliation), and `KnowledgePlannerHardeningTest`.
+  7. **R07 — Optical Lab Allocation & Reversal Hardening:** Migrated `2026_11_27_000101_create_optical_rx_job_allocations_table.php` onto `zolo_test_ai_release`; hardened `OpticalRxJobService` to record `qc_inspector_id`, enforce `qty_packed <= qty_accepted`, validate physical DC/Sale customer + optical identity + stock movement (rejecting service-only sales and preventing DC->Sale settlement double-counting via `material_settlements`), enforce DB-verified `returns`/`sales`/`production_orders`/`job_work_orders` cancellation proofs, and release allocations on cancellation (`OpticalRxHardeningTest`).
+  8. **R08 — Commercial & Optical Reconciliation Parity:** Verified all existing commercial/optical parity suites and added `OpticalCommercialReconciliationAndParityTest` proving manual vs. approved AI sales invoice stock-movement, balanced journal, open-item AR, partial receipt allocation, zero-movement service sales, and blocked expense-only AP.
+  9. **R09 — Selective MCP & Automation Gating:** Configured default-off optical reads (`optical.lens_candidates.v1`, `optical.power_matrix.v1`) and commercial prepare capabilities (`purchase_bill.create.v1`, `sales_order.create.v1`, `sales_invoice.create.v1` behind `AI_MCP_COMMERCIAL_PREPARE_ENABLED=false`) in `config/ai_capabilities.php`, `config/ai_infrastructure.php`, `.env.example`, `CapabilityExposurePolicy`, and `McpClientBindingService`, plus `OpticalMcpAndAutomationExpansionTest` and `OpticalDeterministicTriggers` zero-LLM verification.
+  10. **R10–R12 Automated Offline Checks & External Blockers:** Fixed undefined `baseUrl`/`headers` bug in `tests/k6/ai_business_workflow_concurrency.js` `optical_mixed` scenario. Final post-edit PHPUnit run (`AI_CONVERSATION_ENABLED=false` against `zolo_test_ai_release`): **93 / 93** feature tests passed (`741` assertions across `Optical`, `Knowledge`, `Multimodal`, `SharedCapabilityDiscovery`, `McpAndAsyncInfrastructure`, `McpGovernedProposals`), **100%** JS syntax (`node --check` on all 12 `public/js/ai-*.js`), `DesignTokensTest` **4 / 4** passed, `route:cache`/`view:cache` clean. Unexecuted due to external environment gaps: live NVIDIA Omni corpus (`R10`, no live `NVIDIA` key in `.env`), `k6` load execution (`R11`, `k6` not installed), Playwright browser suite (`R12`, `node_modules/@playwright/test` absent), and human owner signoffs (`resources/ai/knowledge/governance/review-manifest.json` + UAT/deploy signoffs).
+
+---
+
+## Developer Login & Root Redirect Directly to Developer Portal (`/developer`) — 2026-11-27
+
+- **Problem Identified:**
+  - When developer user logged in at `/login` or hit root domain (`/`), the system previously redirected them to `company.select` (`/select-company`) or `/dashboard`.
+  - Developer portal users are system architects managing SaaS licensing, plans, and tenants across companies, so forcing them into tenant company selection on login was erroneous.
+  - Additionally, `User::$fillable` was missing `'is_developer'`, preventing developer user creation/updates via mass-assignment.
+- **Root Cause & Fixes:**
+  1. **`app/Http/Controllers/Auth/LoginController.php`:**
+     - Updated `login()` post-authentication hook and added `redirectTo()`: if `MenuSwitches::isDeveloper(auth()->user())`, redirect immediately to `route('developer.index')`; non-developer accounts still redirect to `route('company.select')`.
+  2. **`app/Http/Middleware/RedirectIfAuthenticated.php`:**
+     - When an authenticated developer accesses `/login` or guest routes, redirect to `route('developer.index')` instead of `/dashboard`.
+  3. **`app/Http/Controllers/HomeController.php`:**
+     - In `index()`, redirect developer users to `route('developer.index')`.
+  4. **`app/Http/Middleware/ResolveLegacyCompanyContext.php`:**
+     - When unselected company validation occurs for developer, redirect to `route('developer.index')` instead of `company.select`.
+  5. **`app/Models/User.php`:**
+     - Added `'is_developer'` to `$fillable`.
+  6. **`tests/Feature/DeveloperLicensingPortalTest.php`:**
+     - Added `test_developer_login_and_root_redirect_directly_to_developer_portal()` covering non-dev login redirect (`company.select`), developer login redirect (`/developer`), root `/` redirect, `/login` redirect, and unselected session `/dashboard` redirect. All 11 tests (202 assertions) passed.
+  7. **Pull Request:**
+     - PR #51 opened: `https://github.com/vigneshsinna/zolo-erp-pro/pull/51`.
+
+---
 
 ## Chat Replay Preservation, Product GST Defaults & Session Continuity Resolved — 2026-11-12 (`feature/ai-unified-input-clarification`)
 
