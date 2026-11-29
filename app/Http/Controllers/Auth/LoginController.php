@@ -72,8 +72,14 @@ class LoginController extends Controller
 
         $fieldType = filter_var($request->name, FILTER_VALIDATE_EMAIL) ? 'email' : 'name';
 
-        if(auth()->attempt(array($fieldType => $input['name'], 'password' => $input['password'])))
+        if(auth()->attempt(array($fieldType => $input['name'], 'password' => $input['password'], 'is_deleted' => false)))
         {
+            if (!auth()->user()->is_active) {
+                auth()->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                return redirect()->route('login')->with('error', 'Your account is blocked or inactive. Contact your administrator.');
+            }
             setcookie('login_now', 1, time() + (86400 * 1), "/");
             $request->session()->regenerate();
             // Every sign-in starts at the company picker; it forwards to the intended page once a company is chosen.
