@@ -143,7 +143,7 @@
               </button>
             </form>
 
-            @if($general_setting->disable_signup == 0)
+            @if(($general_setting->disable_signup ?? 0) == 0)
             <p class="register-section">
               {{__('db.Do not have an account?')}}
               <a href="{{url('register')}}" class="signup">{{__('db.Register')}}</a>
