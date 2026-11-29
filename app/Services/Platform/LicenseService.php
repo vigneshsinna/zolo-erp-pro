@@ -155,6 +155,9 @@ class LicenseService
                 ->where('company_user.company_id', $companyId)
                 ->where('users.is_deleted', false)
                 ->where('users.is_active', true);
+            if ($schema->hasColumn($conn, 'company_user', 'is_active')) {
+                $query->where('company_user.is_active', true);
+            }
             if ($schema->hasColumn($conn, 'users', 'is_developer')) {
                 $query->where('users.is_developer', false);
             }
@@ -277,9 +280,69 @@ class LicenseService
         }
     }
 
+    public function allowedVerticals(int $companyId): ?array
+    {
+        $conn = DB::connection();
+        $schema = app(SchemaCache::class);
+        if (!$this->tablesReady() || !$schema->hasColumn($conn, 'company_licenses', 'allowed_verticals_json')) {
+            return null;
+        }
+        $license = CompanyLicense::with('plan')->where('company_id', $companyId)->first();
+        if (!$license) {
+            return null;
+        }
+        $list = $license->allowed_verticals_json;
+        if ($list === null && $license->plan && $schema->hasColumn($conn, 'saas_plans', 'allowed_verticals_json')) {
+            $list = $license->plan->allowed_verticals_json;
+        }
+        if ($list === null || !is_array($list) || $list === [] || in_array('*', $list, true)) {
+            return null;
+        }
+
+        return array_values(array_unique(array_map('strval', $list)));
+    }
+
+    public function allowsVertical(int $companyId, string $verticalKey): bool
+    {
+        $allowed = $this->allowedVerticals($companyId);
+        if ($allowed === null) {
+            return true;
+        }
+
+        return in_array($verticalKey, $allowed, true);
+    }
+
     public function assertCanAddUser(int $companyId): void
     {
         $this->assertQuota($companyId, 'users', 'User seat limit reached for this company license.');
+    }
+
+    public function assertCanAddUserToBranch(int $companyId, int $branchId): void
+    {
+        $this->assertCanAddUser($companyId);
+        $conn = DB::connection();
+        $schema = app(SchemaCache::class);
+        if (!$schema->hasColumn($conn, 'company_branches', 'max_users')) {
+            return;
+        }
+        $maxUsers = DB::table('company_branches')->where('company_id', $companyId)->where('id', $branchId)->value('max_users');
+        if ($maxUsers === null || (int) $maxUsers <= 0) {
+            return;
+        }
+        $used = DB::table('company_user_branches as access')
+            ->join('users', 'users.id', '=', 'access.user_id')
+            ->where('access.company_id', $companyId)
+            ->where('access.branch_id', $branchId)
+            ->where('users.is_deleted', false)
+            ->where('users.is_active', true)
+            ->when($schema->hasColumn($conn, 'users', 'is_developer'), fn ($q) => $q->where('users.is_developer', false))
+            ->when($schema->hasColumn($conn, 'company_user_branches', 'is_active'), fn ($q) => $q->where('access.is_active', true))
+            ->distinct()->count('access.user_id');
+        if ($used >= (int) $maxUsers) {
+            throw ValidationException::withMessages([
+                'branch_id' => "Branch user seat limit reached ({$used}/{$maxUsers} used).",
+            ]);
+        }
     }
 
     public function assertCanAddBranch(int $companyId): void
@@ -287,9 +350,30 @@ class LicenseService
         $this->assertQuota($companyId, 'branches', 'Branch limit reached for this company license.');
     }
 
-    public function assertCanAddWarehouse(int $companyId): void
+    public function assertCanAddWarehouse(int $companyId, ?int $branchId = null): void
     {
         $this->assertQuota($companyId, 'warehouses', 'Warehouse / godown limit reached for this company license.');
+        if ($branchId === null) {
+            return;
+        }
+        $conn = DB::connection();
+        $schema = app(SchemaCache::class);
+        if (!$schema->hasColumn($conn, 'company_branches', 'max_warehouses')) {
+            return;
+        }
+        $maxWarehouses = DB::table('company_branches')->where('company_id', $companyId)->where('id', $branchId)->value('max_warehouses');
+        if ($maxWarehouses === null || (int) $maxWarehouses <= 0) {
+            return;
+        }
+        $used = (int) DB::table('warehouses')->where('company_id', $companyId)->where('branch_id', $branchId)
+            ->when($schema->hasColumn($conn, 'warehouses', 'is_active'), fn ($q) => $q->where('is_active', true))
+            ->when($schema->hasColumn($conn, 'warehouses', 'external_job_order_id'), fn ($q) => $q->whereNull('external_job_order_id'))
+            ->count();
+        if ($used >= (int) $maxWarehouses) {
+            throw ValidationException::withMessages([
+                'branch_id' => "Branch warehouse limit reached ({$used}/{$maxWarehouses} used).",
+            ]);
+        }
     }
 
     public function assertCanIssueInvoice(int $companyId): void
@@ -344,30 +428,40 @@ class LicenseService
                 $status = 'active';
             }
 
+            $conn = DB::connection();
+            $schema = app(SchemaCache::class);
+            $licensePayload = [
+                'saas_plan_id' => $plan?->id,
+                'license_key' => $existing?->license_key ?: $this->generateLicenseKey(),
+                'status' => $status,
+                'billing_cycle' => $cycle,
+                'starts_at' => $startsAt,
+                'expires_at' => $expiresAt,
+                'grace_ends_at' => $graceEndsAt,
+                'suspended_at' => $status === 'suspended' ? now() : null,
+                'suspension_reason' => $status === 'suspended' ? ($options['suspension_reason'] ?? 'Suspended by developer') : null,
+                'max_users' => $this->nullableInt($options['max_users'] ?? null),
+                'max_branches' => $this->nullableInt($options['max_branches'] ?? null),
+                'max_warehouses' => $this->nullableInt($options['max_warehouses'] ?? null),
+                'max_monthly_invoices' => $this->nullableInt($options['max_monthly_invoices'] ?? null),
+                'ai_monthly_credits' => $this->nullableQuotaInt($options['ai_monthly_credits'] ?? null),
+                'ai_monthly_media_pages' => $this->nullableQuotaInt($options['ai_monthly_media_pages'] ?? null),
+                'ai_max_concurrent_runs' => $this->nullableQuotaInt($options['ai_max_concurrent_runs'] ?? null),
+                'ai_daily_token_limit' => $this->nullableQuotaInt($options['ai_daily_token_limit'] ?? null),
+                'ai_read_only' => array_key_exists('ai_read_only', $options) ? $this->nullableBool($options['ai_read_only']) : null,
+                'notes' => $options['notes'] ?? $existing?->notes,
+                'managed_by' => $actor,
+            ];
+            if ($schema->hasColumn($conn, 'company_licenses', 'allowed_verticals_json') && array_key_exists('allowed_verticals', $options)) {
+                $licensePayload['allowed_verticals_json'] = $this->normalizeVerticalList($options['allowed_verticals']);
+            }
+            if ($schema->hasColumn($conn, 'company_licenses', 'seat_limits_json') && array_key_exists('seat_limits', $options)) {
+                $licensePayload['seat_limits_json'] = $options['seat_limits'] ?: null;
+            }
+
             $license = CompanyLicense::updateOrCreate(
                 ['company_id' => $company->id],
-                [
-                    'saas_plan_id' => $plan?->id,
-                    'license_key' => $existing?->license_key ?: $this->generateLicenseKey(),
-                    'status' => $status,
-                    'billing_cycle' => $cycle,
-                    'starts_at' => $startsAt,
-                    'expires_at' => $expiresAt,
-                    'grace_ends_at' => $graceEndsAt,
-                    'suspended_at' => $status === 'suspended' ? now() : null,
-                    'suspension_reason' => $status === 'suspended' ? ($options['suspension_reason'] ?? 'Suspended by developer') : null,
-                    'max_users' => $this->nullableInt($options['max_users'] ?? null),
-                    'max_branches' => $this->nullableInt($options['max_branches'] ?? null),
-                    'max_warehouses' => $this->nullableInt($options['max_warehouses'] ?? null),
-                    'max_monthly_invoices' => $this->nullableInt($options['max_monthly_invoices'] ?? null),
-                    'ai_monthly_credits' => $this->nullableQuotaInt($options['ai_monthly_credits'] ?? null),
-                    'ai_monthly_media_pages' => $this->nullableQuotaInt($options['ai_monthly_media_pages'] ?? null),
-                    'ai_max_concurrent_runs' => $this->nullableQuotaInt($options['ai_max_concurrent_runs'] ?? null),
-                    'ai_daily_token_limit' => $this->nullableQuotaInt($options['ai_daily_token_limit'] ?? null),
-                    'ai_read_only' => array_key_exists('ai_read_only', $options) ? $this->nullableBool($options['ai_read_only']) : null,
-                    'notes' => $options['notes'] ?? $existing?->notes,
-                    'managed_by' => $actor,
-                ]
+                $licensePayload
             );
 
             if (empty($options['keep_overrides'])) {
@@ -593,7 +687,7 @@ class LicenseService
                 throw ValidationException::withMessages(['code' => "Plan code '{$code}' already exists."]);
             }
 
-            $plan->fill([
+            $planAttributes = [
                 'code' => $plan->exists && $plan->is_system ? $plan->code : $code,
                 'name' => trim((string) $data['name']),
                 'description' => $data['description'] ?? null,
@@ -616,7 +710,16 @@ class LicenseService
                 'modules_json' => array_keys($target),
                 'is_active' => array_key_exists('is_active', $data) ? (bool) $data['is_active'] : ($plan->exists ? $plan->is_active : true),
                 'sort_order' => (int) ($data['sort_order'] ?? ($plan->exists ? $plan->sort_order : 10)),
-            ])->save();
+            ];
+            $schema = app(SchemaCache::class);
+            $conn = DB::connection();
+            if ($schema->hasColumn($conn, 'saas_plans', 'allowed_verticals_json') && array_key_exists('allowed_verticals', $data)) {
+                $planAttributes['allowed_verticals_json'] = $this->normalizeVerticalList($data['allowed_verticals']);
+            }
+            if ($schema->hasColumn($conn, 'saas_plans', 'seat_limits_json') && array_key_exists('seat_limits', $data)) {
+                $planAttributes['seat_limits_json'] = $data['seat_limits'] ?: null;
+            }
+            $plan->fill($planAttributes)->save();
 
             $affectedCompanies = CompanyLicense::where('saas_plan_id', $plan->id)->pluck('company_id')->all();
             foreach ($affectedCompanies as $cid) {
@@ -710,6 +813,7 @@ class LicenseService
     {
         Cache::forget($this->cacheKey($companyId));
         app(CapabilityService::class)->forgetCompany($companyId);
+        app(EffectiveEntitlementService::class)->bumpVersion($companyId);
     }
 
     public function generateLicenseKey(): string
@@ -852,6 +956,7 @@ class LicenseService
                 'daily_token_limit' => $license->ai_daily_token_limit,
                 'read_only' => $license->ai_read_only,
             ],
+            'allowed_verticals' => $this->allowedVerticals($companyId),
             'modules' => $modules,
         ];
     }
@@ -898,8 +1003,25 @@ class LicenseService
                 'daily_token_limit' => null,
                 'read_only' => null,
             ],
+            'allowed_verticals' => null,
             'modules' => $modules,
         ];
+    }
+
+    private function normalizeVerticalList(mixed $value): ?array
+    {
+        if ($value === null || $value === '' || $value === []) {
+            return null;
+        }
+        $list = is_array($value) ? $value : explode(',', (string) $value);
+        $list = array_values(array_unique(array_filter(array_map('trim', $list), fn ($v) => $v !== '')));
+        if ($list === [] || in_array('*', $list, true)) {
+            return null;
+        }
+        $validKeys = array_keys(IndustryCatalog::SUBTYPES);
+        $filtered = array_values(array_intersect($list, $validKeys));
+
+        return $filtered ?: null;
     }
 
     private function moduleDependenciesLicensed(string $key, array $modules): bool

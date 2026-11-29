@@ -51,13 +51,58 @@ class MenuSwitches
         return $context?->companyId;
     }
 
-    /** menu_key => ['label' => ..., 'paths' => [...]] switched off for the company. */
-    public function off(?int $companyId = null): array
+    /** menu_key => ['label' => ..., 'paths' => [...]] switched off for the active company/branch/role scope. */
+    public function off(?int $companyId = null, ?int $branchId = null, ?int $roleId = null): array
     {
-        $companyId ??= $this->companyId();
+        $context = request()->attributes->get(CompanyContext::class);
+        $companyId ??= $context?->companyId;
         if (!$companyId || !self::ready('table')) return [];
-        return $this->offByCompany[$companyId] ??= DB::table('company_menu_switches')->where('company_id', $companyId)->get()
-            ->mapWithKeys(fn ($row) => [$row->menu_key => ['label' => $row->label, 'paths' => json_decode($row->paths, true) ?: []]])->all();
+
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+        $hasScopedCols = $schema->hasColumn($conn, 'company_menu_switches', 'branch_id')
+            && $schema->hasColumn($conn, 'company_menu_switches', 'role_id');
+
+        if (!$hasScopedCols) {
+            return $this->offByCompany[$companyId] ??= DB::table('company_menu_switches')->where('company_id', $companyId)->get()
+                ->mapWithKeys(fn ($row) => [$row->menu_key => ['label' => $row->label, 'paths' => json_decode($row->paths, true) ?: []]])->all();
+        }
+
+        $branchId ??= $context?->branchId;
+        if ($roleId === null && Auth::check()) {
+            $roleId = app(EffectiveEntitlementService::class)->effectiveRoleId((int) Auth::id(), $companyId, $branchId);
+        }
+
+        $cacheKey = $companyId.':'.($branchId ?? 0).':'.($roleId ?? 0);
+        if (isset($this->offByCompany[$cacheKey])) {
+            return $this->offByCompany[$cacheKey];
+        }
+
+        $rows = DB::table('company_menu_switches')
+            ->where('company_id', $companyId)
+            ->where(function ($q) use ($branchId) {
+                $q->whereNull('branch_id');
+                if ($branchId) {
+                    $q->orWhere('branch_id', $branchId);
+                }
+            })
+            ->where(function ($q) use ($roleId) {
+                $q->whereNull('role_id');
+                if ($roleId) {
+                    $q->orWhere('role_id', $roleId);
+                }
+            })
+            ->get();
+
+        $merged = [];
+        foreach ($rows as $row) {
+            $merged[$row->menu_key] = [
+                'label' => $row->label,
+                'paths' => json_decode($row->paths, true) ?: [],
+            ];
+        }
+
+        return $this->offByCompany[$cacheKey] = $merged;
     }
 
     /** Switches apply to the signed-in user (developers see and open everything so they can manage it). */
@@ -180,8 +225,8 @@ class MenuSwitches
         return $sections;
     }
 
-    /** Store exactly these switched-off keys for the company, resolved against the catalog the developer saw. */
-    public function save(int $companyId, array $offKeys, array $catalog, int $actor): void
+    /** Store exactly these switched-off keys for the company (optionally scoped by branch or role). */
+    public function save(int $companyId, array $offKeys, array $catalog, int $actor, ?int $branchId = null, ?int $roleId = null): void
     {
         $rows = [];
         foreach ($catalog as $section) {
@@ -195,14 +240,37 @@ class MenuSwitches
                 }
             }
         }
-        DB::transaction(function () use ($companyId, $rows, $actor) {
-            DB::table('company_menu_switches')->where('company_id', $companyId)->delete();
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+        $hasScopedCols = $schema->hasColumn($conn, 'company_menu_switches', 'branch_id')
+            && $schema->hasColumn($conn, 'company_menu_switches', 'role_id');
+
+        DB::transaction(function () use ($companyId, $branchId, $roleId, $rows, $actor, $hasScopedCols) {
+            $del = DB::table('company_menu_switches')->where('company_id', $companyId);
+            if ($hasScopedCols) {
+                $branchId === null ? $del->whereNull('branch_id') : $del->where('branch_id', $branchId);
+                $roleId === null ? $del->whereNull('role_id') : $del->where('role_id', $roleId);
+            }
+            $del->delete();
             foreach ($rows as $key => $row) {
-                DB::table('company_menu_switches')->insert(['company_id' => $companyId, 'menu_key' => $key, 'label' => mb_substr($row['label'], 0, 150),
-                    'paths' => json_encode(array_values($row['paths'])), 'switched_off_by' => $actor, 'created_at' => now(), 'updated_at' => now()]);
+                $payload = [
+                    'company_id' => $companyId,
+                    'menu_key' => $key,
+                    'label' => mb_substr($row['label'], 0, 150),
+                    'paths' => json_encode(array_values($row['paths'])),
+                    'switched_off_by' => $actor,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
+                if ($hasScopedCols) {
+                    $payload['branch_id'] = $branchId;
+                    $payload['role_id'] = $roleId;
+                }
+                DB::table('company_menu_switches')->insert($payload);
             }
         });
-        unset($this->offByCompany[$companyId]);
+        $this->offByCompany = [];
+        app(EffectiveEntitlementService::class)->bumpVersion($companyId);
     }
 
     /** [['path' => '/employees', 'query' => []]] for a sidebar href; nothing for anchors, javascript: and protected paths. */

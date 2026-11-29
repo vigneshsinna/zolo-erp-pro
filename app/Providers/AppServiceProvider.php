@@ -119,16 +119,20 @@ class AppServiceProvider extends ServiceProvider
             if (!$user) {
                 return false;
             }
-            if ($user->role_id == 1) {
+            $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+            $roleId = $context instanceof \App\Services\Platform\CompanyContext
+                ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId)
+                : (int) $user->role_id;
+            if ($roleId == 1) {
                 return true;
             }
             $role_has_permissions_list = Cache::remember(
-                'role_has_permissions_list' . $user->role_id,
+                'role_has_permissions_list' . $roleId,
                 60 * 60 * 24 * 365,
-                function () use ($user) {
+                function () use ($roleId) {
                     return DB::table('permissions')
                         ->join('role_has_permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
-                        ->where('role_id', $user->role_id)
+                        ->where('role_id', $roleId)
                         ->select('permissions.name')
                         ->get();
                 }

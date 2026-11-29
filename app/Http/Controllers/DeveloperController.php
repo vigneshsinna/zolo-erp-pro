@@ -16,7 +16,9 @@ use App\Services\Platform\CapabilityService;
 use App\Services\Platform\CompanyContext;
 use App\Services\Platform\CompanyContextResolver;
 use App\Services\Platform\CompanyDirectoryService;
+use App\Services\Platform\CompanySetupService;
 use App\Services\Platform\DeveloperTenantService;
+use App\Services\Platform\EffectiveEntitlementService;
 use App\Services\Platform\LicenseService;
 use App\Services\Platform\MenuSwitches;
 use Carbon\CarbonImmutable;
@@ -101,6 +103,17 @@ class DeveloperController extends Controller
 
         $groups = Schema::hasTable('company_groups')
             ? CompanyGroup::where('status', 'active')->orderBy('name')->get(['id', 'code', 'name'])
+            : collect();
+        $eligibleGroups = $selectedCompanyId
+            ? $this->tenants->eligibleGroupsForCompany((int) $selectedCompanyId)
+            : collect();
+        $branchUserMatrix = $selectedCompanyId
+            ? $this->tenants->companyBranchesAndUsers((int) $selectedCompanyId)
+            : ['branches' => collect(), 'warehouses' => collect(), 'members' => collect()];
+        $roles = Schema::hasTable('roles')
+            ? DB::table('roles')->where('is_active', true)->orderBy('id')
+                ->get(Schema::hasColumn('roles', 'name') ? ['id', 'name'] : ['id'])
+                ->map(fn ($r) => (object) ['id' => (int) $r->id, 'name' => $r->name ?? ('Role #'.$r->id)])
             : collect();
         $groupedCounts = $allTenants->whereNotNull('group_id')->countBy('group_id');
         $independentCount = $allTenants->whereNull('group_id')->count();
@@ -229,6 +242,10 @@ class DeveloperController extends Controller
             'actorNames' => $actorNames,
             'companyNames' => $companyNames,
             'groups' => $groups,
+            'eligibleGroups' => $eligibleGroups,
+            'branchUserMatrix' => $branchUserMatrix,
+            'roles' => $roles,
+            'seatTypes' => EffectiveEntitlementService::SEAT_TYPES,
             'groupedCounts' => $groupedCounts,
             'independentCount' => $independentCount,
             'renewalWatchlist' => $renewalWatchlist,
@@ -321,9 +338,15 @@ class DeveloperController extends Controller
             'ai_max_concurrent_runs' => 'nullable|integer|min:0',
             'ai_daily_token_limit' => 'nullable|integer|min:0',
             'ai_read_only' => 'nullable|in:0,1',
+            'allowed_verticals' => 'nullable|array',
+            'allowed_verticals.*' => ['string', Rule::in(array_merge(['*'], array_keys(IndustryCatalog::SUBTYPES)))],
             'keep_overrides' => 'sometimes|boolean',
             'notes' => 'nullable|string|max:2000',
         ]);
+
+        if ($request->has('allowed_verticals_submitted') && !array_key_exists('allowed_verticals', $data)) {
+            $data['allowed_verticals'] = [];
+        }
 
         $license = $this->licenses->assignPlan($company, $data['saas_plan'] ?? null, $data, (int) Auth::id());
 
@@ -400,6 +423,68 @@ class DeveloperController extends Controller
             ->with('message', 'Industry preset applied within licensed entitlements.');
     }
 
+    public function storeBranch(Request $request, int $company, CompanySetupService $setup)
+    {
+        $this->authorizeDeveloper();
+        $data = $request->validate([
+            'code' => 'required|string|max:50|regex:/^[A-Za-z0-9_-]+$/',
+            'name' => 'required|string|max:255',
+        ]);
+        $this->tenants->grantAllDevelopersAccess($company);
+        $branch = $setup->branch((int) Auth::id(), $company, [
+            'code' => strtoupper($data['code']),
+            'name' => $data['name'],
+        ]);
+
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+            ->with('message', 'Branch '.$branch->name.' ('.$branch->code.') ready.');
+    }
+
+    public function updateBranchGate(Request $request, int $company, int $branch)
+    {
+        $this->authorizeDeveloper();
+        $this->tenants->updateBranchGate($company, $branch, $request->all(), (int) Auth::id());
+
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+            ->with('message', 'Branch gating rules updated.');
+    }
+
+    public function updateUserMatrix(Request $request, int $company, int $user)
+    {
+        $this->authorizeDeveloper();
+        $payload = $request->all();
+        if (!$request->has('member_active')) {
+            $payload['member_active'] = false;
+        }
+        $this->tenants->updateUserMatrix($company, $user, $payload, (int) Auth::id());
+
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+            ->with('message', 'User branch, role & AI access matrix updated.');
+    }
+
+    public function approvePendingUser(Request $request, int $user)
+    {
+        $this->authorizeDeveloper();
+        $data = $request->validate([
+            'company_id' => 'required|integer|exists:companies,id',
+            'branch_ids' => 'required|array|min:1',
+            'branch_ids.*' => 'integer|min:1',
+            'role_id' => 'nullable|integer|exists:roles,id',
+            'seat_type' => ['nullable', Rule::in(array_keys(EffectiveEntitlementService::SEAT_TYPES))],
+        ]);
+        $this->tenants->approvePendingUser(
+            (int) $data['company_id'],
+            $user,
+            $data['branch_ids'],
+            !empty($data['role_id']) ? (int) $data['role_id'] : null,
+            $data['seat_type'] ?? 'standard_operator',
+            (int) Auth::id()
+        );
+
+        return redirect()->route('developer.index', ['tab' => 'admins', 'filter' => 'pending'])
+            ->with('message', 'User activated and bound exclusively to the selected company & branches.');
+    }
+
     public function storePlan(Request $request)
     {
         $this->authorizeDeveloper();
@@ -438,6 +523,7 @@ class DeveloperController extends Controller
             'company_ids' => 'required|array|min:1',
             'company_ids.*' => 'integer|exists:companies,id',
         ], ['company_ids.required' => 'Tick at least one company for the new admin.']);
+        $this->tenants->assertSameSubscriberForCompanyIds($data['company_ids']);
         DB::transaction(function () use ($data) {
             $user = User::create([
                 'name' => $data['name'],
@@ -484,6 +570,7 @@ class DeveloperController extends Controller
             'company_ids' => 'required|array|min:1',
             'company_ids.*' => 'integer|exists:companies,id',
         ], ['company_ids.required' => 'An admin needs at least one company. Block the login instead to stop all access.']);
+        $this->tenants->assertSameSubscriberForCompanyIds($data['company_ids']);
         DB::transaction(fn () => $this->syncCompanies($admin->id, $data['company_ids']));
 
         return redirect()->route('developer.index', ['tab' => 'admins'])
@@ -499,7 +586,12 @@ class DeveloperController extends Controller
         }
         abort_unless($companyId > 0, 409, 'Choose a company first.');
 
-        $data = $request->validate(['on' => 'sometimes|array', 'on.*' => 'string|max:120']);
+        $data = $request->validate([
+            'on' => 'sometimes|array',
+            'on.*' => 'string|max:120',
+            'branch_id' => 'nullable|integer|min:1',
+            'role_id' => 'nullable|integer|min:1',
+        ]);
         $catalog = $switches->catalog($this->sidebar($companyId));
         $keys = [];
         foreach ($catalog as $section) {
@@ -509,7 +601,9 @@ class DeveloperController extends Controller
             }
         }
         $off = array_values(array_diff($keys, $data['on'] ?? []));
-        $switches->save($companyId, $off, $catalog, (int) Auth::id());
+        $branchId = !empty($data['branch_id']) ? (int) $data['branch_id'] : null;
+        $roleId = !empty($data['role_id']) ? (int) $data['role_id'] : null;
+        $switches->save($companyId, $off, $catalog, (int) Auth::id(), $branchId, $roleId);
 
         return redirect()->route('developer.index', ['company' => $companyId, 'tab' => 'tenants'])
             ->with('message', 'Screen switches saved for this company. Everyone except developers sees the change on their next page.');

@@ -51,7 +51,13 @@ class WarehouseController extends Controller
 
     public function edit($id)
     {
-        $lims_warehouse_data = Warehouse::findOrFail($id);
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        $query = Warehouse::query();
+        if ($context instanceof \App\Services\Platform\CompanyContext) {
+            app(\App\Services\Platform\BranchAccess::class)->assertWarehouse((int) $id, $context, selectedOnly: false);
+            $query->where('company_id', $context->companyId);
+        }
+        $lims_warehouse_data = $query->findOrFail($id);
         return $lims_warehouse_data;
     }
 
@@ -66,7 +72,13 @@ class WarehouseController extends Controller
             ],
         ]);
         $input = $request->all();
-        $lims_warehouse_data = Warehouse::find($input['warehouse_id']);
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        if ($context instanceof \App\Services\Platform\CompanyContext) {
+            app(\App\Services\Platform\BranchAccess::class)->assertWarehouse((int) $input['warehouse_id'], $context, selectedOnly: false);
+            $lims_warehouse_data = Warehouse::where('company_id', $context->companyId)->findOrFail($input['warehouse_id']);
+        } else {
+            $lims_warehouse_data = Warehouse::findOrFail($input['warehouse_id']);
+        }
         $lims_warehouse_data->update($input);
         $this->cacheForget('warehouse_list');
         return redirect('warehouse')->with('message', __('db.Data updated successfully'));
@@ -116,9 +128,15 @@ class WarehouseController extends Controller
 
     public function deleteBySelection(Request $request)
     {
-        $warehouse_id = $request['warehouseIdArray'];
+        $warehouse_id = (array) $request['warehouseIdArray'];
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
         foreach ($warehouse_id as $id) {
-            $lims_warehouse_data = Warehouse::find($id);
+            if ($context instanceof \App\Services\Platform\CompanyContext) {
+                app(\App\Services\Platform\BranchAccess::class)->assertWarehouse((int) $id, $context, selectedOnly: false);
+                $lims_warehouse_data = Warehouse::where('company_id', $context->companyId)->findOrFail($id);
+            } else {
+                $lims_warehouse_data = Warehouse::findOrFail($id);
+            }
             $lims_warehouse_data->deactivate();
         }
         $this->cacheForget('warehouse_list');
@@ -127,7 +145,13 @@ class WarehouseController extends Controller
 
     public function destroy($id)
     {
-        $lims_warehouse_data = Warehouse::findOrFail($id);
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        if ($context instanceof \App\Services\Platform\CompanyContext) {
+            app(\App\Services\Platform\BranchAccess::class)->assertWarehouse((int) $id, $context, selectedOnly: false);
+            $lims_warehouse_data = Warehouse::where('company_id', $context->companyId)->findOrFail($id);
+        } else {
+            $lims_warehouse_data = Warehouse::findOrFail($id);
+        }
         $lims_warehouse_data->deactivate();
         $this->cacheForget('warehouse_list');
         return redirect('warehouse')->with('not_permitted', __('db.Data deleted successfully'));
@@ -135,13 +159,24 @@ class WarehouseController extends Controller
 
     public function warehouseAll()
     {
-        if(Auth::user()->role_id > 2)
-            $lims_warehouse_list = DB::table('warehouses')->where([
-            ['is_active', true],
-            ['id', Auth::user()->warehouse_id]
-        ])->get();
-        else
-            $lims_warehouse_list = DB::table('warehouses')->where('is_active', true)->get();
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        $roleId = $context instanceof \App\Services\Platform\CompanyContext
+            ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) Auth::id(), $context->companyId, $context->branchId)
+            : (int) Auth::user()->role_id;
+
+        if ($context instanceof \App\Services\Platform\CompanyContext) {
+            $branchIds = app(\App\Services\Platform\BranchAccess::class)->authorizedBranchIds($context);
+            $query = DB::table('warehouses')
+                ->where('company_id', $context->companyId)
+                ->where('is_active', true)
+                ->whereIn('branch_id', $branchIds ?: [0]);
+            if ($roleId > 2 && Auth::user()->warehouse_id) {
+                $query->where('id', Auth::user()->warehouse_id);
+            }
+            $lims_warehouse_list = $query->get();
+        } else {
+            $lims_warehouse_list = collect();
+        }
 
         $html = '';
         foreach($lims_warehouse_list as $warehouse){

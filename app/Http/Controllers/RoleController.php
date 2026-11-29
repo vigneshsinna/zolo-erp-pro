@@ -11,9 +11,23 @@ use Spatie\Permission\Models\Permission;
 
 class RoleController extends Controller
 {
+    private function isAdminRole(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        $roleId = $context instanceof \App\Services\Platform\CompanyContext
+            ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId)
+            : (int) $user->role_id;
+
+        return $roleId <= 2;
+    }
+
     public function index()
     {
-        if(Auth::user()->role_id <= 2) {
+        if($this->isAdminRole()) {
             $lims_role_all = Roles::where('is_active', true)->get();
             return view('backend.role.create', compact('lims_role_all'));
         }
@@ -39,7 +53,7 @@ class RoleController extends Controller
 
     public function edit($id)
     {
-        if(Auth::user()->role_id <= 2) {
+        if($this->isAdminRole()) {
             $lims_role_data = Roles::find($id);
             return $lims_role_data;
         }
@@ -66,7 +80,7 @@ class RoleController extends Controller
 
     public function permission($id)
     {
-        if(Auth::user()->role_id <= 2) {
+        if($this->isAdminRole()) {
             $lims_role_data = Roles::findOrFail($id);
             $permissions = Role::findByName($lims_role_data->name)->permissions;
             foreach ($permissions as $permission)
@@ -83,7 +97,7 @@ class RoleController extends Controller
 
     public function setPermission(Request $request)
     {
-        abort_unless(Auth::user()->role_id <= 2, 403);
+        abort_unless($this->isAdminRole(), 403);
         if(!config('app.user_verified'))
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
         

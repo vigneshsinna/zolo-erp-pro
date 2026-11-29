@@ -22,7 +22,7 @@ class Common
         // Scoped reads stay fresh while legacy installation caches retain their invalidation keys.
         $remember = fn ($key, $ttl, $read) => $context ? $read() : Cache::remember($key, $ttl, $read);
         $roleId = $context
-            ? (DB::table('company_user')->where('company_id', $context->companyId)->where('user_id', Auth::id())->value('role_id_override') ?? Auth::user()->role_id)
+            ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) Auth::id(), $context->companyId, $context->branchId)
             : Auth::user()->role_id;
 
         // Installation settings remain shared; company identity comes from trusted context.
@@ -165,10 +165,9 @@ class Common
             ->join('role_has_permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
             ->where('role_id', $roleId)->select('permissions.name')->get();
         View::share('role_has_permissions_list', $role_has_permissions_list);
-        $categories_list = $remember('category_list', 60*60*24*365, function () use ($context) {
-            return DB::table('categories')->when($context, fn ($q) => $q->where('company_id', $context->companyId))
-                ->where('is_active', true)->get();
-        });
+        $categories_list = $context
+            ? DB::table('categories')->where('company_id', $context->companyId)->where('is_active', true)->get()
+            : collect();
         View::share('categories_list', $categories_list);
 
         return $next($request);

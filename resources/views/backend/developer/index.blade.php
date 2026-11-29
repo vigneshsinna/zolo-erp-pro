@@ -297,16 +297,20 @@
                         </div>
                         <div class="dev-hero-actions">
                             <span class="dev-badge {{ $badgeClass($lic['status']) }}">{{ strtoupper(str_replace('_', ' ', $lic['status'])) }}</span>
-                            <form method="POST" action="{{ route('developer.tenants.group', $selId) }}" class="dev-hero-group-form">
-                                @csrf
-                                <select name="company_group_id" class="form-control form-control-sm" aria-label="Company group ownership">
-                                    <option value="" @selected(!$selectedTenant['group_id'])>Independent Company</option>
-                                    @foreach($groups as $grp)
-                                        <option value="{{ $grp->id }}" @selected((int) ($selectedTenant['group_id'] ?? 0) === (int) $grp->id)>Group: {{ $grp->name }} ({{ $grp->code }})</option>
-                                    @endforeach
-                                </select>
-                                <button type="submit" class="btn btn-secondary btn-sm">Move</button>
-                            </form>
+                            @if($selectedTenant['group_id'] || $eligibleGroups->isNotEmpty())
+                                <form method="POST" action="{{ route('developer.tenants.group', $selId) }}" class="dev-hero-group-form">
+                                    @csrf
+                                    <select name="company_group_id" class="form-control form-control-sm" aria-label="Company group ownership">
+                                        <option value="" @selected(!$selectedTenant['group_id'])>Independent Company</option>
+                                        @foreach($eligibleGroups as $grp)
+                                            <option value="{{ $grp->id }}" @selected((int) ($selectedTenant['group_id'] ?? 0) === (int) $grp->id)>Group: {{ $grp->name }} ({{ $grp->code }})</option>
+                                        @endforeach
+                                    </select>
+                                    <button type="submit" class="btn btn-secondary btn-sm">Move</button>
+                                </form>
+                            @else
+                                <span class="dev-badge dev-badge-neutral" title="Isolated Independent Subscriber">Independent Subscriber · Isolated</span>
+                            @endif
                             <form method="POST" action="{{ route('developer.tenants.lifecycle', $selId) }}" class="dev-inline">
                                 @csrf
                                 <input type="hidden" name="action" value="renew">
@@ -459,6 +463,20 @@
                                 </div>
                             </div>
 
+                            @php $allowedVerticals = $lic['allowed_verticals'] ?? null; @endphp
+                            <div class="mt-2">
+                                <input type="hidden" name="allowed_verticals_submitted" value="1">
+                                <div class="dev-quota-top mb-1">
+                                    <span>Licensed Industry Verticals (Leave unticked to allow all verticals)</span>
+                                    <span class="dev-muted">{{ $allowedVerticals ? implode(', ', $allowedVerticals) : 'All Verticals Permitted' }}</span>
+                                </div>
+                                <div class="dev-company-ticks">
+                                    @foreach($industries as $vKey => $vLabel)
+                                        <label><input type="checkbox" name="allowed_verticals[]" value="{{ $vKey }}" @checked($allowedVerticals && in_array($vKey, $allowedVerticals, true))> {{ $vLabel }}</label>
+                                    @endforeach
+                                </div>
+                            </div>
+
                             <div class="dev-inline mt-2">
                                 <input name="notes" class="form-control form-control-sm" value="{{ $lic['notes'] }}" placeholder="Contract / renewal notes">
                                 <label class="mb-0 dev-muted"><input type="checkbox" name="keep_overrides" value="1"> Keep custom module overrides</label>
@@ -562,6 +580,163 @@
                             </div>
                         </form>
                     </details>
+
+                    {{-- Strict Branch & Vertical Gating (#branch-gates) --}}
+                    <div class="dev-card" id="branch-gates">
+                        <div class="dev-card-head">
+                            <div>
+                                <h2><i class="dripicons-location" aria-hidden="true"></i> Branches, Vertical Locks &amp; Branch Capability Gates</h2>
+                                <p class="dev-muted">Monotonically narrow access mode, vertical specialization, seat caps, and module access per physical branch.</p>
+                            </div>
+                            <form method="POST" action="{{ route('developer.tenants.branches.store', $selId) }}" class="dev-inline">
+                                @csrf
+                                <input name="code" class="form-control form-control-sm" placeholder="BR-02" required maxlength="50">
+                                <input name="name" class="form-control form-control-sm" placeholder="Branch name" required maxlength="255">
+                                <button type="submit" class="btn btn-primary btn-sm">+ Add Branch</button>
+                            </form>
+                        </div>
+
+                        <div class="dev-table-wrap">
+                            @foreach($branchUserMatrix['branches'] as $br)
+                                <form id="dev-br-gate-{{ $br['id'] }}" method="POST" action="{{ route('developer.tenants.branches.gates', ['company' => $selId, 'branch' => $br['id']]) }}">@csrf</form>
+                            @endforeach
+                            <table class="table table-sm dev-table">
+                                <thead>
+                                    <tr>
+                                        <th>Branch</th>
+                                        <th>Mode &amp; Vertical Specialization</th>
+                                        <th>Sub-Quotas</th>
+                                        <th>Disabled Modules in Branch</th>
+                                        <th>Save</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($branchUserMatrix['branches'] as $br)
+                                        @php $fId = 'dev-br-gate-'.$br['id']; @endphp
+                                        <tr>
+                                            <td>
+                                                <strong>{{ $br['name'] }}</strong><br>
+                                                <code>{{ $br['code'] }}</code> ·
+                                                <span class="dev-muted">{{ $br['users_count'] }} users · {{ $br['warehouses']->count() }} warehouses</span>
+                                            </td>
+                                            <td>
+                                                <div class="dev-inline mb-1">
+                                                    <select name="access_mode" form="{{ $fId }}" class="form-control form-control-sm" aria-label="Branch mode">
+                                                        @foreach(\App\Services\Platform\EffectiveEntitlementService::BRANCH_MODES as $mode)
+                                                            <option value="{{ $mode }}" @selected($br['access_mode'] === $mode)>{{ ucfirst(str_replace('_', ' ', $mode)) }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                    <select name="vertical_profile_key" form="{{ $fId }}" class="form-control form-control-sm" aria-label="Branch vertical">
+                                                        <option value="">Inherit Company ({{ $selectedTenant['industry_label'] }})</option>
+                                                        @foreach($industries as $vKey => $vLabel)
+                                                            @if(!$allowedVerticals || in_array($vKey, $allowedVerticals, true))
+                                                                <option value="{{ $vKey }}" @selected($br['vertical_profile_key'] === $vKey)>{{ $vLabel }}</option>
+                                                            @endif
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                <input name="vertical_subtype" form="{{ $fId }}" class="form-control form-control-sm" value="{{ $br['vertical_subtype'] }}" placeholder="Optional subtype (e.g. optical_retail, lens_manufacturing)">
+                                            </td>
+                                            <td>
+                                                <div class="dev-inline">
+                                                    <input type="number" min="0" name="max_users" form="{{ $fId }}" class="form-control form-control-sm" value="{{ $br['max_users'] }}" placeholder="Max Users">
+                                                    <input type="number" min="0" name="max_warehouses" form="{{ $fId }}" class="form-control form-control-sm" value="{{ $br['max_warehouses'] }}" placeholder="Max WH">
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="dev-company-ticks">
+                                                    @foreach(collect($moduleCatalog)->where('is_core', false)->take(12) as $mod)
+                                                        @php $isBrDisabled = ($br['capability_overrides'][$mod['key']] ?? null) === 'disable'; @endphp
+                                                        <label><input type="checkbox" name="disable_capabilities[]" form="{{ $fId }}" value="{{ $mod['key'] }}" @checked($isBrDisabled)> Block {{ $mod['name'] }}</label>
+                                                    @endforeach
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <button type="submit" form="{{ $fId }}" class="btn btn-secondary btn-sm">Apply Gate</button>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {{-- User x Branch x Role x AI Matrix (#user-matrix) --}}
+                    <div class="dev-card" id="user-matrix">
+                        <div class="dev-card-head">
+                            <div>
+                                <h2><i class="dripicons-user-group" aria-hidden="true"></i> User × Branch × Role × Warehouse Matrix</h2>
+                                <p class="dev-muted">Strictly binds each user seat to authorized branches, branch-level role overrides, warehouse allow-lists, and AI mode.</p>
+                            </div>
+                        </div>
+
+                        <div class="dev-table-wrap">
+                            @foreach($branchUserMatrix['members'] as $mem)
+                                <form id="dev-um-{{ $mem['id'] }}" method="POST" action="{{ route('developer.tenants.users.matrix', ['company' => $selId, 'user' => $mem['id']]) }}">@csrf</form>
+                            @endforeach
+                            <table class="table table-sm dev-table">
+                                <thead>
+                                    <tr>
+                                        <th>User &amp; Company Seat</th>
+                                        <th>AI Policy &amp; Verticals</th>
+                                        <th>Branch Grants &amp; Role Overrides</th>
+                                        <th>Save</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($branchUserMatrix['members'] as $mem)
+                                        @php $uFormId = 'dev-um-'.$mem['id']; @endphp
+                                        <tr>
+                                            <td>
+                                                <strong>{{ $mem['name'] }}</strong><br>
+                                                <span class="dev-muted">{{ $mem['email'] }}</span>
+                                                <div class="mt-1">
+                                                    <label class="mb-0"><input type="checkbox" name="member_active" form="{{ $uFormId }}" value="1" @checked($mem['member_active'])> Active in Company</label>
+                                                </div>
+                                                <select name="seat_type" form="{{ $uFormId }}" class="form-control form-control-sm mt-1">
+                                                    @foreach($seatTypes as $sKey => $sLabel)
+                                                        <option value="{{ $sKey }}" @selected($mem['seat_type'] === $sKey)>{{ $sLabel }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </td>
+                                            <td>
+                                                <select name="ai_access_mode" form="{{ $uFormId }}" class="form-control form-control-sm mb-1">
+                                                    @foreach(\App\Services\Platform\EffectiveEntitlementService::AI_MODES as $aiMode)
+                                                        <option value="{{ $aiMode }}" @selected($mem['ai_access_mode'] === $aiMode)>AI: {{ ucfirst(str_replace('_', ' ', $aiMode)) }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <div class="dev-company-ticks">
+                                                    @foreach($industries as $vKey => $vLabel)
+                                                        <label><input type="checkbox" name="allowed_verticals[]" form="{{ $uFormId }}" value="{{ $vKey }}" @checked($mem['allowed_verticals'] && in_array($vKey, $mem['allowed_verticals'], true))> {{ $vLabel }}</label>
+                                                    @endforeach
+                                                </div>
+                                            </td>
+                                            <td>
+                                                @foreach($branchUserMatrix['branches'] as $br)
+                                                    @php $cub = $mem['branches'][$br['id']] ?? null; @endphp
+                                                    <div class="dev-inline mb-1">
+                                                        <label class="mb-0"><input type="checkbox" name="branches[{{ $br['id'] }}][assigned]" form="{{ $uFormId }}" value="1" @checked($cub !== null)> <strong>{{ $br['code'] }}</strong></label>
+                                                        <label class="mb-0"><input type="checkbox" name="branches[{{ $br['id'] }}][is_active]" form="{{ $uFormId }}" value="1" @checked($cub ? $cub['is_active'] : true)> On</label>
+                                                        <select name="branches[{{ $br['id'] }}][role_id_override]" form="{{ $uFormId }}" class="form-control form-control-sm">
+                                                            <option value="">Role: Default</option>
+                                                            @foreach($roles as $r)
+                                                                <option value="{{ $r->id }}" @selected($cub && (int) ($cub['role_id_override'] ?? 0) === (int) $r->id)>{{ $r->name ?? ('Role #'.$r->id) }}</option>
+                                                            @endforeach
+                                                        </select>
+                                                    </div>
+                                                @endforeach
+                                            </td>
+                                            <td>
+                                                <button type="submit" form="{{ $uFormId }}" class="btn btn-primary btn-sm">Save Matrix</button>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="4" class="dev-muted">No non-developer seats assigned to this company yet.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             @endif
         </div>
@@ -673,10 +848,71 @@
         </div>
     @endif
 
-    {{-- TAB 3: ADMIN LOGINS --}}
+    {{-- TAB 3: ADMIN LOGINS & PENDING ACTIVATIONS --}}
     @if($tab === 'admins')
+        @if($pendingUsers->isNotEmpty())
+            <div class="dev-card mb-3">
+                <div class="dev-card-head">
+                    <h2><i class="dripicons-user-id" aria-hidden="true"></i> Pending Self-Registered User Activations ({{ $pendingUsers->count() }})</h2>
+                    <span class="dev-badge dev-badge-warning">Requires Explicit Company &amp; Branch Binding</span>
+                </div>
+                <div class="dev-table-wrap">
+                    @foreach($pendingUsers as $pu)
+                        <form id="dev-pending-{{ $pu->id }}" method="POST" action="{{ route('developer.activations.approve', $pu->id) }}">@csrf</form>
+                    @endforeach
+                    <table class="table table-sm dev-table">
+                        <thead><tr><th>User &amp; Registration Company</th><th>Bind to Company &amp; Branch</th><th>Seat &amp; Role</th><th>Action</th></tr></thead>
+                        <tbody>
+                        @foreach($pendingUsers as $pu)
+                            @php $pId = 'dev-pending-'.$pu->id; @endphp
+                            <tr>
+                                <td>
+                                    <strong>{{ $pu->name }}</strong> ({{ $pu->email }})<br>
+                                    <span class="dev-muted">Requested Company: {{ $pu->company_name ?: 'Not specified' }}</span>
+                                </td>
+                                <td>
+                                    <select name="company_id" form="{{ $pId }}" class="form-control form-control-sm mb-1" required>
+                                        @foreach($allTenants as $t)
+                                            <option value="{{ $t['id'] }}" @selected($selectedTenant && (int) $selectedTenant['id'] === (int) $t['id'])>{{ $t['label'] }} ({{ $t['group_name'] ?? 'Independent' }})</option>
+                                        @endforeach
+                                    </select>
+                                    @if($branchUserMatrix['branches']->isNotEmpty())
+                                        <div class="dev-company-ticks">
+                                            @foreach($branchUserMatrix['branches'] as $br)
+                                                <label><input type="checkbox" name="branch_ids[]" form="{{ $pId }}" value="{{ $br['id'] }}" checked> {{ $br['code'] }}</label>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                </td>
+                                <td>
+                                    <select name="seat_type" form="{{ $pId }}" class="form-control form-control-sm mb-1">
+                                        @foreach($seatTypes as $sKey => $sLabel)
+                                            <option value="{{ $sKey }}" @selected($sKey === 'tenant_admin')>{{ $sLabel }}</option>
+                                        @endforeach
+                                    </select>
+                                    <select name="role_id" form="{{ $pId }}" class="form-control form-control-sm">
+                                        <option value="">Keep Registered Role</option>
+                                        @foreach($roles as $r)
+                                            <option value="{{ $r->id }}" @selected((int) $pu->role_id === (int) $r->id)>{{ $r->name ?? ('Role #'.$r->id) }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td>
+                                    <button type="submit" form="{{ $pId }}" class="btn btn-primary btn-sm">Approve &amp; Bind</button>
+                                </td>
+                            </tr>
+                        @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
         <div class="dev-card">
-            <h2><i class="dripicons-user-group" aria-hidden="true"></i> Tenant Admin Logins</h2>
+            <div class="dev-card-head">
+                <h2><i class="dripicons-user-group" aria-hidden="true"></i> Tenant Admin Logins</h2>
+                <span class="dev-badge dev-badge-neutral">Cross-Subscriber Assignment Strictly Blocked</span>
+            </div>
             <form method="POST" action="{{ route('developer.admins.store') }}" class="dev-add-admin">
                 @csrf
                 <div class="dev-field"><label>Name *</label><input name="name" class="form-control" value="{{ old('name') }}" required maxlength="255"></div>

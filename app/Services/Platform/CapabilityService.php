@@ -12,6 +12,12 @@ class CapabilityService
 {
     public function enabled(string $key, CompanyContext|int|null $company = null): bool
     {
+        if ($company instanceof CompanyContext && $company->branchId && auth()->id()) {
+            return app(EffectiveEntitlementService::class)
+                ->resolve((int) auth()->id(), $company->companyId, $company->branchId)
+                ->allows($key);
+        }
+
         return (bool) ($this->snapshot($this->companyId($company))[$key]['enabled'] ?? false);
     }
 
@@ -49,6 +55,12 @@ class CapabilityService
             }
         }
         $company ??= request()->attributes->get(CompanyContext::class);
+        if ($company instanceof CompanyContext && $company->branchId && auth()->id()) {
+            $states = app(EffectiveEntitlementService::class)
+                ->resolve((int) auth()->id(), $company->companyId, $company->branchId)
+                ->capabilityStates;
+            return array_keys(array_filter($states, fn ($state) => !empty($state['enabled'])));
+        }
         return array_keys(array_filter($this->snapshot($this->companyId($company)), fn ($state) => $state['enabled']));
     }
 
@@ -72,7 +84,12 @@ class CapabilityService
 
     public function applyProfile(string $key, ?CompanyContext $context = null, ?int $actor = null): void
     {
-        $this->change($context, $actor, function () use ($key) {
+        $resolver = app(CompanyContextResolver::class);
+        $resolvedContext = $resolver->forActor($context, $actor);
+        if (!MenuSwitches::isDeveloper() && !app(LicenseService::class)->allowsVertical($resolvedContext->companyId, $key)) {
+            throw new AuthorizationException("Industry vertical '{$key}' is not included in this company's subscription plan.");
+        }
+        $this->change($resolvedContext, $actor, function () use ($key) {
             $profile = DB::table('business_profiles')->where('key', $key)->first();
             if (!$profile) {
                 (new \Database\Seeders\CapabilitySeeder)->run();
@@ -100,6 +117,12 @@ class CapabilityService
         $this->change($context, $actor, fn (array $states) => $states, importOnly: true);
     }
 
+    /** Pure company-level snapshot used by EffectiveEntitlementService without circular branch resolution. */
+    public function companyLevelSnapshot(int $companyId): array
+    {
+        return $this->snapshot($companyId);
+    }
+
     public function snapshot(int $companyId): array
     {
         $states = DB::transactionLevel() > 0 ? $this->load($companyId)
@@ -120,6 +143,7 @@ class CapabilityService
     public function forgetCompany(int $companyId): void
     {
         Cache::forget($this->cacheKey($companyId));
+        app(EffectiveEntitlementService::class)->forget();
     }
 
     /**

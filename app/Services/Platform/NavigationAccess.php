@@ -22,9 +22,9 @@ final class NavigationAccess
     {
         $this->capabilities = app(CapabilityService::class)->forNavigation();
         $this->context = request()->attributes->get(CompanyContext::class);
-        $roleId = $this->context
-            ? (DB::table('company_user')->where('company_id', $this->context->companyId)->where('user_id', Auth::id())->value('role_id_override') ?? Auth::user()->role_id)
-            : Auth::user()->role_id;
+        $roleId = ($this->context && Auth::check())
+            ? app(EffectiveEntitlementService::class)->effectiveRoleId((int) Auth::id(), $this->context->companyId, $this->context->branchId)
+            : (Auth::user()?->role_id ?? 0);
         $this->isAdmin = Auth::check() && in_array((int) $roleId, [1, 2], true);
         $this->permissions = $this->context
             ? ($permissionsList ?? DB::table('permissions')
