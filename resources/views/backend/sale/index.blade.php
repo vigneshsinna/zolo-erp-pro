@@ -2100,7 +2100,8 @@
         }
     @endphp
 
-    CommercialProductLookup.enabled = @json(config('commercial.enabled'));
+    CommercialProductLookup.enabled = @json($productSearchEnabled ?? config('commercial.enabled'));
+    CommercialProductLookup.includeLocalMatches = @json(!config('commercial.enabled'));
     var allProducts = @json($jsProductList);
     function ensureProductCached(p) {
         if (!p || !p.id) return;

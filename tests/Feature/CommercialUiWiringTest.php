@@ -36,6 +36,25 @@ class CommercialUiWiringTest extends CommercialTestCase
     }
 
     #[DataProvider('kinds')]
+    public function test_catalog_search_remains_available_with_legacy_posting(string $kind): void
+    {
+        config(['commercial.enabled' => false]);
+        $product = $this->stock(0)->forceFill([
+            'name' => 'Finished Red Lens',
+            'code' => 'LENZ-123',
+            'type' => 'standard',
+            'unit_id' => 1,
+            'is_variant' => false,
+        ]);
+        $product->save();
+
+        $this->getJson("/commercial/{$kind}/search/products?q=Red")
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $product->id);
+        $this->postJson("/commercial/{$kind}/preview")->assertServiceUnavailable();
+    }
+
+    #[DataProvider('kinds')]
     public function test_paid_document_details_and_replacement_retry_preserve_history(string $kind): void
     {
         $product = $this->stock(100)->forceFill(['unit_id' => 1]); $product->save();
