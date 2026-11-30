@@ -16,14 +16,17 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
- * Phase 2.2: Orchestrates intelligent dependent master data creation and workflow resumption.
+ * Phase 2.2+: Orchestrates intelligent dependent master data creation and workflow resumption.
  * Manages the Three-Way Disambiguation Triad, master setup sub-flows, separate approval gates,
  * and automatic resumption of parent workflow tasks upon master creation.
  */
 class DependentMasterOrchestrator
 {
+    private readonly WorkflowReviewPresenter $presenter;
+
     public function __construct(
         private readonly ActionCapabilityRegistry $capabilityRegistry,
         private readonly ActionRequirementsRegistry $requirementsRegistry,
@@ -34,7 +37,9 @@ class DependentMasterOrchestrator
         private readonly ApprovedActionExecutor $actionExecutor,
         private readonly CommercialPermission $permissions,
         private readonly AiPrincipalFactory $principalFactory,
+        ?WorkflowReviewPresenter $presenter = null,
     ) {
+        $this->presenter = $presenter ?? app(WorkflowReviewPresenter::class);
     }
 
     /**
@@ -44,13 +49,23 @@ class DependentMasterOrchestrator
      */
     public function resolveFieldEntity(string $field): array
     {
-        $clientLineId = null;
-        if (preg_match('/^items\[([a-zA-Z0-9\-_]+)\]\.product_id$/', $field, $matches)) {
+        if (preg_match('/^items(?:\[([a-zA-Z0-9\-_]+)\]|\.(?!\.)([a-zA-Z0-9\-_]+))\.product_id$/', $field, $matches)) {
+            $lineId = $matches[1] !== '' ? $matches[1] : ($matches[2] ?? null);
             return [
                 'entity_type' => 'product',
                 'capability_key' => 'setup.product.create.v1',
                 'permission' => 'products-add',
-                'client_line_id' => $matches[1],
+                'client_line_id' => $lineId,
+            ];
+        }
+
+        if (preg_match('/^items(?:\[([a-zA-Z0-9\-_]+)\]|\.(?!\.)([a-zA-Z0-9\-_]+))\.(?:sale_unit_id|purchase_unit_id|unit_id)$/', $field, $matches)) {
+            $lineId = $matches[1] !== '' ? $matches[1] : ($matches[2] ?? null);
+            return [
+                'entity_type' => 'unit',
+                'capability_key' => 'setup.unit.create.v1',
+                'permission' => 'unit',
+                'client_line_id' => $lineId,
             ];
         }
 
@@ -97,9 +112,16 @@ class DependentMasterOrchestrator
      *
      * @return array<string, mixed>
      */
-    public function spawnMasterRequirements(WorkflowTaskContext $context, string $taskId, string $field): array
-    {
+    public function spawnMasterRequirements(
+        WorkflowTaskContext $context,
+        string $taskId,
+        string $field,
+        ?int $expectedParentRevision = null,
+    ): array {
         $task = $this->getAuthorizedTask($context, $taskId);
+        if ($expectedParentRevision !== null && (int) $task->revision !== $expectedParentRevision) {
+            throw new ConflictHttpException("Parent workflow task changed (expected revision {$expectedParentRevision}, current {$task->revision}).");
+        }
         $entityMeta = $this->resolveFieldEntity($field);
         $companyContext = new CompanyContext($context->companyId(), $context->branchId(), $context->financialYearId());
 
@@ -107,20 +129,39 @@ class DependentMasterOrchestrator
         $this->permissions->assert($entityMeta['permission'], $companyContext, $context->actorId());
 
         $slots = json_decode((string) $task->slots_json, true) ?? [];
-        $prefilled = $this->extractPrefilledSlots($field, $entityMeta, $slots, $companyContext);
-        if ($entityMeta['entity_type'] === 'product' && $this->isConversationTask($context, $task)) {
+        $linkedMasters = json_decode((string) ($task->dependent_masters_json ?? '{}'), true) ?? [];
+        $conversational = (bool) ($linkedMasters[$field]['conversation'] ?? false);
+        $prefilled = $this->extractPrefilledSlots($field, $entityMeta, $slots, $companyContext, (string) $task->action_key);
+        if ($entityMeta['entity_type'] === 'product' && $conversational) {
             unset($prefilled['unit_id'], $prefilled['tax_category_id'], $prefilled['hsn_code'], $prefilled['code']);
         }
         $tenantDefaults = $this->loadTenantDefaults($entityMeta['entity_type'], $companyContext);
 
+        $schemaFields = [];
+        if ($this->requirementsRegistry->has($entityMeta['capability_key'])) {
+            $reqProvider = $this->requirementsRegistry->get($entityMeta['capability_key']);
+            foreach ($reqProvider->requirements($context, $prefilled) as $req) {
+                $schemaFields[] = [
+                    'field' => $req->fieldPath,
+                    'label' => $req->label,
+                    'data_type' => $req->dataType,
+                    'input_control' => $req->inputControl,
+                    'required' => $req->isRequired($prefilled, $context),
+                    'help_text' => $req->helpText,
+                ];
+            }
+        }
+
         return [
             'task_id' => $taskId,
+            'parent_task_revision' => (int) $task->revision,
             'field' => $field,
             'entity_type' => $entityMeta['entity_type'],
             'capability_key' => $entityMeta['capability_key'],
             'required_permission' => $entityMeta['permission'],
             'prefilled' => $prefilled,
             'tenant_defaults' => $tenantDefaults,
+            'schema_requirements' => $schemaFields,
         ];
     }
 
@@ -134,9 +175,13 @@ class DependentMasterOrchestrator
         WorkflowTaskContext $context,
         string $taskId,
         string $field,
-        array $masterData
+        array $masterData,
+        ?int $expectedParentRevision = null,
     ): array {
         $task = $this->getAuthorizedTask($context, $taskId);
+        if ($expectedParentRevision !== null && (int) $task->revision !== $expectedParentRevision) {
+            throw new ConflictHttpException("Parent workflow task changed (expected revision {$expectedParentRevision}, current {$task->revision}).");
+        }
         $entityMeta = $this->resolveFieldEntity($field);
         $companyContext = new CompanyContext($context->companyId(), $context->branchId(), $context->financialYearId());
 
@@ -146,13 +191,16 @@ class DependentMasterOrchestrator
         $principal = $this->resolvePrincipal($context);
 
         $linkedMasters = json_decode((string) ($task->dependent_masters_json ?? '{}'), true) ?? [];
-        $conversational = (bool) ($linkedMasters[$field]['conversation'] ?? false) || $this->isConversationTask($context, $task);
+        $conversational = (bool) ($linkedMasters[$field]['conversation'] ?? false);
         if ($conversational && $entityMeta['entity_type'] === 'product') {
-            validator($masterData, ['code' => 'required|string', 'unit_id' => 'required|integer|min:1',
-                'tax_category_id' => 'required|integer|min:1', 'hsn_code' => 'required|string'])->validate();
+            validator($masterData, [
+                'code' => 'required|string',
+                'unit_id' => 'required|integer|min:1',
+                'tax_category_id' => 'required|integer|min:1',
+                'hsn_code' => 'required|string'
+            ])->validate();
         }
 
-        // Ensure sensible defaults for warehouse and customer when missing
         if ($entityMeta['entity_type'] === 'warehouse') {
             unset($masterData['branch_id']);
             if (empty($masterData['address'])) {
@@ -175,18 +223,20 @@ class DependentMasterOrchestrator
             'proposal_id' => $proposal['id'],
             'action_key' => $entityMeta['capability_key'],
             'entity_type' => $entityMeta['entity_type'],
+            'expected_parent_revision' => (int) $task->revision,
             'updated_at' => now()->toIso8601String(),
             'conversation' => $conversational,
         ];
 
         DB::table('ai_workflow_tasks')->where('company_id', $context->companyId())->where('branch_id', $context->branchId())
             ->where('financial_year_id', $context->financialYearId())->where('actor_id', $context->actorId())->where('id', $taskId)->update([
-            'dependent_masters_json' => json_encode($dependentMasters),
-            'updated_at' => now(),
-        ]);
+                    'dependent_masters_json' => json_encode($dependentMasters),
+                    'updated_at' => now(),
+                ]);
 
         return [
             'parent_task_id' => $taskId,
+            'parent_task_revision' => (int) $task->revision,
             'field' => $field,
             'proposal' => $proposal,
         ];
@@ -203,7 +253,8 @@ class DependentMasterOrchestrator
         string $taskId,
         string $field,
         string $masterProposalId,
-        int $expectedVersion = 1
+        int $expectedVersion = 1,
+        ?int $expectedParentRevision = null,
     ): array {
         $parent = $this->getAuthorizedTask($context, $taskId);
         $entityMeta = $this->resolveFieldEntity($field);
@@ -219,6 +270,15 @@ class DependentMasterOrchestrator
         if (($bindings[$field]['proposal_id'] ?? null) !== $masterProposalId) {
             throw new AuthorizationException('Master proposal is not bound to this parent field.');
         }
+
+        if (
+            $expectedParentRevision !== null
+            && (int) $parent->revision !== $expectedParentRevision
+            && ($bindings[$field]['status'] ?? '') !== 'completed'
+        ) {
+            throw new ConflictHttpException("Parent workflow task changed (expected revision {$expectedParentRevision}, current {$parent->revision}).");
+        }
+
         $proposal = $this->proposalService->getOwned($principal, $masterProposalId);
         if ($proposal['action_key'] !== $entityMeta['capability_key'] || (int) $proposal['version'] !== $expectedVersion) {
             throw ValidationException::withMessages(['master_proposal' => 'Master proposal type or version changed.']);
@@ -229,93 +289,156 @@ class DependentMasterOrchestrator
             $this->approvalService->approve($principal, $masterProposalId, $expectedVersion);
         }
 
-        // 2. Execute the master proposal through authoritative ERP domain command adapter
+        // 2. Execute the master proposal through authoritative ERP domain command adapter (idempotent on completed receipt)
         $executionResult = $this->actionExecutor->execute($principal, $masterProposalId, $expectedVersion);
 
         $receipt = $executionResult['receipt'] ?? [];
         $createdResourceId = (int) ($receipt['resource_id'] ?? $receipt['details']['company_id'] ?? 0);
         $createdResourceType = (string) ($receipt['resource_type'] ?? $entityMeta['entity_type']);
+        $createdName = $receipt['details']['name'] ?? $receipt['details']['code'] ?? $receipt['details']['unit_name'] ?? null;
 
         if ($createdResourceId <= 0) {
             throw new \RuntimeException('Master execution completed without returning a valid ERP resource ID.');
         }
 
+        $newlyCreated = [
+            'field' => $field,
+            'resource_type' => $createdResourceType,
+            'resource_id' => $createdResourceId,
+            'name' => $createdName,
+        ];
+        $masterResult = $newlyCreated + [
+            'entity_type' => $entityMeta['entity_type'],
+            'capability_key' => $entityMeta['capability_key'],
+            'master_proposal_id' => $masterProposalId,
+            'master_proposal_version' => $expectedVersion,
+            'receipt' => $receipt,
+        ];
+
         // 3. Resumption: Atomically update parent workflow task with newly created ERP resource ID
         try {
-            return DB::transaction(function () use ($context, $taskId, $field, $entityMeta, $masterProposalId, $createdResourceId, $createdResourceType, $receipt): array {
-            $task = DB::table('ai_workflow_tasks')
-                ->where('id', $taskId)
-                ->where('company_id', $context->companyId())
-                ->where('branch_id', $context->branchId())
-                ->where('financial_year_id', $context->financialYearId())
-                ->where('actor_id', $context->actorId())
-                ->lockForUpdate()
-                ->first();
+            return DB::transaction(function () use ($principal, $context, $taskId, $field, $entityMeta, $masterProposalId, $createdResourceId, $createdResourceType, $newlyCreated, $masterResult): array {
+                $taskRow = DB::table('ai_workflow_tasks')
+                    ->where('id', $taskId)
+                    ->where('company_id', $context->companyId())
+                    ->where('branch_id', $context->branchId())
+                    ->where('financial_year_id', $context->financialYearId())
+                    ->where('actor_id', $context->actorId())
+                    ->lockForUpdate()
+                    ->first();
 
-            if (!$task) {
-                throw new AuthorizationException('Workflow task not accessible for resumption.');
-            }
+                if (!$taskRow) {
+                    throw new AuthorizationException('Workflow task not accessible for resumption.');
+                }
 
-            $slots = json_decode((string) $task->slots_json, true) ?? [];
-            $dependentMasters = json_decode((string) ($task->dependent_masters_json ?? '{}'), true) ?? [];
-            if (($dependentMasters[$field]['status'] ?? '') === 'completed'
-                && ($dependentMasters[$field]['proposal_id'] ?? '') === $masterProposalId) {
-                return ['status' => 'resumed', 'parent_task_id' => $taskId, 'revision' => (int) $task->revision,
-                    'replayed' => true, 'newly_created' => ['field' => $field, 'resource_type' => $createdResourceType,
-                        'resource_id' => $createdResourceId, 'name' => $receipt['details']['name'] ?? null],
-                    'can_prepare_proposal' => $task->status === 'ready'];
-            }
+                $slots = json_decode((string) $taskRow->slots_json, true) ?? [];
+                $dependentMasters = json_decode((string) ($taskRow->dependent_masters_json ?? '{}'), true) ?? [];
+                if (
+                    ($dependentMasters[$field]['status'] ?? '') === 'completed'
+                    && ($dependentMasters[$field]['proposal_id'] ?? '') === $masterProposalId
+                ) {
+                    $envelope = $this->presenter->presentTask($principal, (array) $taskRow, null, [
+                        'status_override' => 'resumed',
+                        'master_result' => $masterResult + ['replayed' => true],
+                        'include_media' => true,
+                    ]);
 
-            // Inject the new ID into the slots
-            $this->injectSlotValue($slots, $field, $entityMeta, $createdResourceId);
+                    return $envelope + [
+                        'parent_task_id' => $taskId,
+                        'revision' => (int) $taskRow->revision,
+                        'replayed' => true,
+                        'newly_created' => $newlyCreated,
+                    ];
+                }
 
-            // Record completed master in dependent_masters_json
-            $dependentMasters[$field] = [
-                'status' => 'completed',
-                'proposal_id' => $masterProposalId,
-                'created_resource_id' => $createdResourceId,
-                'created_resource_type' => $createdResourceType,
-                'completed_at' => now()->toIso8601String(),
-            ];
+                // Inject the new ID strictly into the targeted field / client_line_id
+                $this->injectSlotValue($slots, $field, $entityMeta, $createdResourceId);
 
-            // Re-resolve and re-evaluate completeness with the new slot bindings
-            $provider = $this->requirementsRegistry->get($task->action_key);
-            $batchResult = $this->batchResolver->resolveAll($context, $slots);
-            $evaluation = $this->evaluator->evaluate($provider, $context, $slots, $batchResult);
+                // Supersede any stale parent proposal prepared before master binding
+                if (!empty($taskRow->linked_proposal_id)) {
+                    DB::table('ai_action_proposals')
+                        ->where('id', $taskRow->linked_proposal_id)
+                        ->where('company_id', $context->companyId())
+                        ->whereIn('status', ['pending', 'approved'])
+                        ->update([
+                            'status' => 'superseded',
+                            'updated_at' => now('UTC'),
+                        ]);
+                }
 
-            $newRevision = (int) $task->revision + 1;
-            $newStatus = $evaluation->isReady() ? 'ready' : 'collecting';
+                // Record completed master in dependent_masters_json
+                $dependentMasters[$field] = [
+                    'status' => 'completed',
+                    'proposal_id' => $masterProposalId,
+                    'created_resource_id' => $createdResourceId,
+                    'created_resource_type' => $createdResourceType,
+                    'completed_at' => now()->toIso8601String(),
+                ];
 
-            DB::table('ai_workflow_tasks')->where('company_id', $context->companyId())->where('branch_id', $context->branchId())
-                ->where('financial_year_id', $context->financialYearId())->where('actor_id', $context->actorId())->where('id', $taskId)->update([
-                'slots_json' => json_encode($slots),
-                'resolution_json' => json_encode($batchResult->toArray()),
-                'issues_json' => json_encode($evaluation->issuesArray()),
-                'dependent_masters_json' => json_encode($dependentMasters),
-                'status' => $newStatus,
-                'revision' => $newRevision,
-                'updated_at' => now(),
-            ]);
+                // Re-resolve and re-evaluate completeness with the new slot bindings
+                $provider = $this->requirementsRegistry->get($taskRow->action_key);
+                $batchResult = $this->batchResolver->resolveAll($context, $slots);
+                $evaluation = $this->evaluator->evaluate($provider, $context, $slots, $batchResult);
 
-            return [
-                'status' => 'resumed',
-                'parent_task_id' => $taskId,
-                'revision' => $newRevision,
-                'newly_created' => [
-                    'field' => $field,
-                    'resource_type' => $createdResourceType,
-                    'resource_id' => $createdResourceId,
-                    'name' => $receipt['details']['name'] ?? $receipt['details']['code'] ?? null,
-                ],
-                'evaluation' => $evaluation->toArray(),
-                'can_prepare_proposal' => $evaluation->isReady(),
-            ];
+                $newRevision = (int) $taskRow->revision + 1;
+                $newStatus = $evaluation->isReady() ? 'ready' : 'collecting';
+
+                DB::table('ai_workflow_tasks')
+                    ->where('company_id', $context->companyId())
+                    ->where('branch_id', $context->branchId())
+                    ->where('financial_year_id', $context->financialYearId())
+                    ->where('actor_id', $context->actorId())
+                    ->where('id', $taskId)
+                    ->update([
+                        'slots_json' => json_encode($slots, JSON_THROW_ON_ERROR),
+                        'resolution_json' => json_encode($batchResult->toArray(), JSON_THROW_ON_ERROR),
+                        'issues_json' => json_encode($evaluation->issuesArray(), JSON_THROW_ON_ERROR),
+                        'dependent_masters_json' => json_encode($dependentMasters, JSON_THROW_ON_ERROR),
+                        'status' => $newStatus,
+                        'revision' => $newRevision,
+                        'updated_at' => now(),
+                    ]);
+
+                DB::table('ai_workflow_task_events')->insert([
+                    'id' => (string) Str::uuid(),
+                    'task_id' => $taskId,
+                    'actor_id' => $context->actorId(),
+                    'event_type' => 'master_resumed',
+                    'revision' => $newRevision,
+                    'patch_json' => json_encode(['field' => $field, 'resource_id' => $createdResourceId], JSON_THROW_ON_ERROR),
+                    'metadata_json' => json_encode(['master_proposal_id' => $masterProposalId, 'status' => $newStatus], JSON_THROW_ON_ERROR),
+                    'created_at' => now(),
+                ]);
+
+                $updatedRow = (array) DB::table('ai_workflow_tasks')->where('id', $taskId)->first();
+                $envelope = $this->presenter->presentTask($principal, $updatedRow, $evaluation, [
+                    'status_override' => 'resumed',
+                    'master_result' => $masterResult + ['replayed' => false],
+                    'include_media' => true,
+                ]);
+
+                return array_merge($envelope, [
+                    'status' => 'resumed',
+                    'parent_task_id' => $taskId,
+                    'revision' => $newRevision,
+                    'newly_created' => $newlyCreated,
+                    'evaluation' => $evaluation->toArray(),
+                    'can_prepare_proposal' => $evaluation->isReady(),
+                    'master_result' => $masterResult + ['replayed' => false],
+                ]);
             });
         } catch (\Throwable $error) {
-            return ['status' => 'master_created_parent_pending', 'parent_task_id' => $taskId,
-                'newly_created' => ['field' => $field, 'resource_type' => $createdResourceType, 'resource_id' => $createdResourceId],
-                'error_code' => 'PARENT_RESUMPTION_REQUIRED', 'can_prepare_proposal' => false,
-                'message' => 'The master was created. The parent draft needs correction before resumption; retry reuses the master receipt.'];
+            return [
+                'contract_version' => WorkflowReviewPresenter::CONTRACT_VERSION,
+                'status' => 'master_created_parent_pending',
+                'parent_task_id' => $taskId,
+                'task_id' => $taskId,
+                'newly_created' => $newlyCreated,
+                'master_result' => $masterResult + ['parent_resume_required' => true],
+                'error_code' => 'PARENT_RESUMPTION_REQUIRED',
+                'can_prepare_proposal' => false,
+                'message' => 'The master was created. The parent draft needs correction before resumption; retry reuses the master receipt.',
+            ];
         }
     }
 
@@ -328,22 +451,35 @@ class DependentMasterOrchestrator
             $clientLineId = $entityMeta['client_line_id'];
             $items = (array) ($slots['items'] ?? []);
 
-            // Locate matching item line by clientLineId or index
+            $targetKey = match ($entityMeta['entity_type']) {
+                'unit' => str_contains($field, 'sale_unit_id') ? 'sale_unit_id' : (str_contains($field, 'purchase_unit_id') ? 'purchase_unit_id' : 'unit_id'),
+                default => 'product_id',
+            };
+
+            // Locate matching item line strictly by clientLineId
             $matched = false;
             foreach ($items as $idx => $line) {
                 if (($line['client_line_id'] ?? null) === $clientLineId) {
-                    $items[$idx]['product_id'] = $resourceId;
+                    $items[$idx][$targetKey] = $resourceId;
+                    if ($targetKey === 'product_id') {
+                        unset($items[$idx]['product_query']);
+                    } else {
+                        unset($items[$idx]['uom']);
+                    }
                     $matched = true;
                     break;
                 }
             }
 
-            // Fallback: if clientLineId is line-0, check index 0
             if (!$matched && preg_match('/^line-(\d+)$/', $clientLineId, $m)) {
                 $idx = (int) $m[1];
                 if (isset($items[$idx])) {
-                    $items[$idx]['product_id'] = $resourceId;
-                    $matched = true;
+                    $items[$idx][$targetKey] = $resourceId;
+                    if ($targetKey === 'product_id') {
+                        unset($items[$idx]['product_query']);
+                    } else {
+                        unset($items[$idx]['uom']);
+                    }
                 }
             }
 
@@ -352,6 +488,7 @@ class DependentMasterOrchestrator
         }
 
         $slots[$field] = $resourceId;
+        unset($slots[$entityMeta['entity_type'] . '_query']);
     }
 
     /**
@@ -363,9 +500,16 @@ class DependentMasterOrchestrator
         string $field,
         array $entityMeta,
         array $slots,
-        CompanyContext $context
+        CompanyContext $context,
+        string $parentActionKey = '',
     ): array {
         $prefilled = [];
+        $isSalesParent = in_array($parentActionKey, [
+            'sales_invoice.create.v1',
+            'sales_order.create.v1',
+            'quotation.create.v1',
+            'delivery_challan.create.v1',
+        ], true);
 
         if ($entityMeta['entity_type'] === 'supplier') {
             $query = trim((string) ($slots['supplier_query'] ?? ''));
@@ -379,13 +523,17 @@ class DependentMasterOrchestrator
         } elseif ($entityMeta['entity_type'] === 'product') {
             $query = '';
             $unitCost = null;
+            $unitPrice = null;
+            $matchedLine = [];
 
             if ($entityMeta['client_line_id'] !== null) {
                 $clientLineId = $entityMeta['client_line_id'];
                 foreach ((array) ($slots['items'] ?? []) as $idx => $line) {
                     if (($line['client_line_id'] ?? "line-{$idx}") === $clientLineId) {
-                        $query = trim((string) ($line['product_query'] ?? ''));
-                        $unitCost = isset($line['net_unit_cost']) ? (float) $line['net_unit_cost'] : null;
+                        $matchedLine = is_array($line) ? $line : [];
+                        $query = trim((string) ($line['product_query'] ?? $line['product_name'] ?? ''));
+                        $unitCost = isset($line['net_unit_cost']) && is_numeric($line['net_unit_cost']) ? (float) $line['net_unit_cost'] : null;
+                        $unitPrice = isset($line['net_unit_price']) && is_numeric($line['net_unit_price']) ? (float) $line['net_unit_price'] : null;
                         break;
                     }
                 }
@@ -394,9 +542,18 @@ class DependentMasterOrchestrator
             $prefilled['name'] = $query !== '' ? $query : null;
             $cleanCode = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $query), 0, 10));
             $prefilled['code'] = $cleanCode !== '' ? "SKU-{$cleanCode}" : 'SKU-' . strtoupper(Str::random(6));
-            if ($unitCost !== null && $unitCost > 0) {
+            // Strictly keep purchase cost and selling price separate (never cross-copy cost -> price).
+            if ($unitCost !== null && $unitCost > 0 && !$isSalesParent) {
                 $prefilled['cost'] = $unitCost;
-                $prefilled['price'] = $unitCost;
+            }
+            if ($unitPrice !== null && $unitPrice > 0) {
+                $prefilled['price'] = $unitPrice;
+            }
+
+            foreach (['base', 'addition', 'lr', 'dia'] as $optAttr) {
+                if (!empty($matchedLine[$optAttr])) {
+                    $prefilled[$optAttr] = (string) $matchedLine[$optAttr];
+                }
             }
 
             // Default primary unit
@@ -438,6 +595,10 @@ class DependentMasterOrchestrator
         } elseif ($entityMeta['entity_type'] === 'customer') {
             $query = trim((string) ($slots['customer_query'] ?? ''));
             $prefilled['name'] = $query !== '' ? $query : null;
+            $company = DB::table('companies')->where('id', $context->companyId)->first();
+            if ($company?->state_code) {
+                $prefilled['state'] = (string) $company->state_code;
+            }
         }
 
         return array_filter($prefilled, static fn($v): bool => $v !== null && $v !== '');
@@ -452,13 +613,15 @@ class DependentMasterOrchestrator
     {
         $defaults = [];
 
-        if ($entityType === 'product') {
+        if ($entityType === 'product' || $entityType === 'unit') {
             $defaults['units'] = DB::table('units')
                 ->where('company_id', $context->companyId)
                 ->where('is_active', true)
                 ->get(['id', 'unit_name', 'unit_code'])
                 ->toArray();
+        }
 
+        if ($entityType === 'product') {
             if (Schema::hasTable('categories')) {
                 $defaults['categories'] = DB::table('categories')
                     ->where('company_id', $context->companyId)
@@ -487,12 +650,18 @@ class DependentMasterOrchestrator
                     ->where('hsn_code', '!=', '')
                     ->distinct()
                     ->pluck('hsn_code');
-                $defaults['hsn_codes'] = $productHsns->map(fn ($code) => (object) ['code' => (string) $code, 'description' => 'HSN ' . $code])->toArray();
+                $defaults['hsn_codes'] = $productHsns->map(fn($code) => (object) ['code' => (string) $code, 'description' => 'HSN ' . $code])->toArray();
             }
         } elseif ($entityType === 'warehouse') {
             $defaults['branches'] = DB::table('company_branches')
                 ->where('company_id', $context->companyId)
                 ->get(['id', 'name', 'code'])
+                ->toArray();
+        } elseif ($entityType === 'customer' && Schema::hasTable('customer_groups')) {
+            $defaults['customer_groups'] = DB::table('customer_groups')
+                ->where('company_id', $context->companyId)
+                ->where('is_active', true)
+                ->get(['id', 'name'])
                 ->toArray();
         }
 
@@ -514,7 +683,7 @@ class DependentMasterOrchestrator
             throw new AuthorizationException('Workflow task not accessible or does not exist.');
         }
 
-        if (! $task->expires_at || \Illuminate\Support\Carbon::parse($task->expires_at, 'UTC')->isPast()) {
+        if (!$task->expires_at || \Illuminate\Support\Carbon::parse($task->expires_at, 'UTC')->isPast()) {
             throw ValidationException::withMessages(['task' => 'Workflow task has expired.']);
         }
 

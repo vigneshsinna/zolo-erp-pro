@@ -72,22 +72,20 @@ class LoginController extends Controller
 
         $fieldType = filter_var($request->name, FILTER_VALIDATE_EMAIL) ? 'email' : 'name';
 
-        if(auth()->attempt(array($fieldType => $input['name'], 'password' => $input['password'])))
+        if(auth()->attempt([$fieldType => $input['name'], 'password' => $input['password'], 'is_deleted' => false]))
         {
             $user = auth()->user();
-            if ($user && ($user->is_deleted ?? false)) {
+            if (!$user->is_active) {
                 auth()->logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
-                return redirect()->route('login')->with('error', __('db.Username And Password Are Wrong.'));
+
+                return redirect()->route('login')->with('error', 'Your account is not active. Please contact your administrator.');
             }
             setcookie('login_now', 1, time() + (86400 * 1), "/");
             $request->session()->regenerate();
             // Every sign-in starts at the company picker; it forwards to the intended page once a company is chosen.
             $request->session()->forget(['company_id', 'branch_id', 'financial_year_id']);
-            if ($user && !$user->is_active) {
-                return redirect('/home');
-            }
             if (\App\Services\Platform\MenuSwitches::isDeveloper($user)) {
                 return redirect()->route('developer.index');
             }

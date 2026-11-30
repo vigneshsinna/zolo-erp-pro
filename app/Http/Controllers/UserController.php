@@ -149,6 +149,7 @@ class UserController extends Controller
                     ['company_id' => $context->companyId, 'user_id' => $user->id, 'branch_id' => $branchId], ['updated_at' => now(), 'created_at' => now()]);
             }
         });
+        \App\Services\Platform\CompanyDirectoryService::clearCache();
     }
 
     public function edit($id)
@@ -201,6 +202,7 @@ class UserController extends Controller
             if ($request->boolean('branch_access')) $this->syncBranchAccess($lims_user_data->id, (array) $request->input('branch_ids', []));
         });
 
+        \App\Services\Platform\CompanyDirectoryService::clearCache();
         cache()->forget('user_role');
         return redirect('user')->with('message2', __('db.Data updated successfullly'));
     }
@@ -220,6 +222,7 @@ class UserController extends Controller
         }
         $user->is_active = $request->boolean('is_active');
         $user->save();
+        \App\Services\Platform\CompanyDirectoryService::clearCache();
 
         return response()->json(['success' => true, 'message' => 'User status updated successfully.']);
     } 

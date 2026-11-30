@@ -15,6 +15,7 @@ use App\Ai\Services\ClarificationResponseBuilder;
 use App\Ai\Services\DependentMasterOrchestrator;
 use App\Ai\Services\InputCompletenessEvaluator;
 use App\Ai\Services\TaskCorrectionService;
+use App\Ai\Services\WorkflowReviewPresenter;
 use App\Ai\Services\WorkflowTaskStateService;
 use App\Http\Controllers\Controller;
 use App\Services\Commercial\CommercialPermission;
@@ -23,10 +24,12 @@ use App\Services\Platform\CompanyContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class AiWorkflowTaskController extends Controller
 {
+    private readonly WorkflowReviewPresenter $presenter;
+
     public function __construct(
         private readonly WorkflowTaskStateService $taskState,
         private readonly TaskCorrectionService $correctionService,
@@ -40,7 +43,9 @@ final class AiWorkflowTaskController extends Controller
         private readonly CommercialPermission $permissions,
         private readonly CompanyContextResolver $contextResolver,
         private readonly AiFeatureGate $featureGate,
+        ?WorkflowReviewPresenter $presenter = null,
     ) {
+        $this->presenter = $presenter ?? app(WorkflowReviewPresenter::class);
     }
 
     /**
@@ -85,16 +90,10 @@ final class AiWorkflowTaskController extends Controller
             status: $evaluation->isReady() ? 'ready' : 'collecting',
         );
 
-        return response()->json([
-            'task' => $this->formatTaskResponse($updatedTask),
-            'evaluation' => [
-                'is_ready' => $evaluation->isReady(),
-                'confirmed_fields' => $evaluation->confirmedFields,
-                'required_inputs' => $evaluation->issuesArray(),
-                'pending_checks' => $evaluation->pendingChecks,
-            ],
-            'clarification' => !$evaluation->isReady() ? $this->clarificationBuilder->build($updatedTask, $evaluation) : null,
-        ], 201);
+        return response()->json(
+            $this->presenter->presentTask($principal, $updatedTask, $evaluation, ['include_media' => true]),
+            201
+        );
     }
 
     /**
@@ -123,35 +122,9 @@ final class AiWorkflowTaskController extends Controller
         $batchResult = $this->batchResolver->resolveAll($taskContext, $slots);
         $evaluation = $this->evaluator->evaluate($provider, $taskContext, $slots, $batchResult);
 
-        $proposal = null;
-        if ($task['linked_proposal_id']) {
-            $owned = $this->proposalService->getOwned($principal, $task['linked_proposal_id']);
-            $proposal = array_intersect_key($owned, array_flip(['id', 'version', 'status', 'expires_at']));
-        }
-        $dependentMaster = null;
-        $masters = json_decode($task['dependent_masters_json'] ?? '{}', true);
-        $pendingMasters = array_filter($masters, fn ($master) => in_array($master['status'] ?? '', ['conversation_collecting', 'proposal_prepared'], true));
-        if (config('erp_ai.conversation_enabled', false) && count($pendingMasters) === 1) {
-            $field = array_key_first($pendingMasters);
-            $dependentMaster = ['field' => $field] + $pendingMasters[$field];
-            if (!empty($dependentMaster['proposal_id'])) {
-                $masterProposal = $this->proposalService->getOwned($principal, $dependentMaster['proposal_id']);
-                $dependentMaster['proposal'] = array_intersect_key($masterProposal, array_flip(['id', 'version', 'status']));
-                $dependentMaster['proposal']['preview'] = json_decode($masterProposal['preview_json'], true);
-            }
-        }
-        return response()->json([
-            'task' => $this->formatTaskResponse($task),
-            'proposal' => $proposal,
-            'dependent_master' => $dependentMaster,
-            'evaluation' => [
-                'is_ready' => $evaluation->isReady(),
-                'confirmed_fields' => $evaluation->confirmedFields,
-                'required_inputs' => $evaluation->issuesArray(),
-                'pending_checks' => $evaluation->pendingChecks,
-            ],
-            'clarification' => !$evaluation->isReady() ? $this->clarificationBuilder->build($task, $evaluation) : null,
-        ]);
+        return response()->json(
+            $this->presenter->presentTask($principal, $task, $evaluation, ['include_media' => true])
+        );
     }
 
     /**
@@ -165,11 +138,28 @@ final class AiWorkflowTaskController extends Controller
 
         $validated = $request->validate([
             'expected_revision' => ['required', 'integer', 'min:1'],
+            'client_request_id' => ['nullable', 'string', 'max:120'],
             'corrections' => ['required', 'array', 'min:1'],
-            'corrections.*.field' => ['required', 'string'],
+            'corrections.*.operation' => ['nullable', 'string', 'in:set,add_line,remove_line,replace_product'],
+            'corrections.*.line_id' => ['nullable', 'string', 'max:120'],
+            'corrections.*.client_line_id' => ['nullable', 'string', 'max:120'],
+            'corrections.*.field' => ['nullable', 'string'],
             'corrections.*.value' => ['nullable'],
             'corrections.*.confirmation' => ['nullable', 'string'],
+            'corrections.*.clear_rate' => ['nullable', 'boolean'],
         ]);
+
+        foreach ($validated['corrections'] as $idx => $item) {
+            $op = $item['operation'] ?? 'set';
+            if ($op === 'set' && empty($item['field'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "corrections.{$idx}.field" => 'The correction field path is required.',
+                ]);
+            }
+        }
+
+        $clientRequestId = $validated['client_request_id']
+            ?? ($request->header('X-Idempotency-Key') ?: null);
 
         try {
             $result = $this->correctionService->applyCorrections(
@@ -177,24 +167,21 @@ final class AiWorkflowTaskController extends Controller
                 taskId: $id,
                 expectedRevision: (int) $validated['expected_revision'],
                 corrections: $validated['corrections'],
+                clientRequestId: is_string($clientRequestId) ? $clientRequestId : null,
             );
-        } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e) {
+        } catch (ConflictHttpException $e) {
             return response()->json([
                 'error_code' => 'CONCURRENT_TASK_MODIFICATION',
                 'message' => $e->getMessage(),
             ], 409);
         }
 
-        return response()->json([
-            'task' => $this->formatTaskResponse($result['task']),
-            'evaluation' => [
-                'is_ready' => $result['evaluation']->isReady(),
-                'confirmed_fields' => $result['evaluation']->confirmedFields,
-                'required_inputs' => $result['evaluation']->issuesArray(),
-                'pending_checks' => $result['evaluation']->pendingChecks,
-            ],
-            'clarification' => $result['clarification'],
-        ]);
+        $envelope = $this->presenter->presentTask($principal, $result['task'], $result['evaluation'], ['include_media' => true]);
+        if (!empty($result['replayed'])) {
+            $envelope['replayed'] = true;
+        }
+
+        return response()->json($envelope);
     }
 
     /**
@@ -228,28 +215,27 @@ final class AiWorkflowTaskController extends Controller
             $evaluation = $this->evaluator->evaluate($provider, $taskContext, $slots, $batchResult);
 
             if (!$evaluation->isReady()) {
-                return response()->json([
-                    'status' => 'needs_input',
+                $blockedEnvelope = $this->presenter->presentTask($principal, $task, $evaluation, [
+                    'include_media' => true,
+                    'status_override' => 'needs_input',
                     'message' => 'Cannot prepare proposal; task has unresolved blockers.',
-                    'clarification' => $this->clarificationBuilder->build($task, $evaluation),
-                ], 422);
+                ]);
+
+                return response()->json($blockedEnvelope, 422);
             }
 
+            $hadProposalBefore = !empty($task['linked_proposal_id']);
             $prepared = $this->correctionService->prepareProposal($principal, $task, $evaluation);
             $proposal = $this->proposalService->getOwned($principal, $prepared['proposal_id']);
-            $preview = json_decode((string) ($proposal['preview_json'] ?? '{}'), true) ?? [];
+            $updatedTask = $this->taskState->getTask($principal, $id);
 
-            return response()->json([
-                'status' => 'proposal_created',
-                'proposal' => array_merge($proposal, [
-                    'proposal_id' => (string) $proposal['id'],
-                    'preview' => $preview,
-                ]),
-                'action_key' => $actionKey,
-                'task_id' => $id,
-                'task_revision' => (int) $task['revision'],
-                'task' => $this->formatTaskResponse($this->taskState->getTask($principal, $id)),
-            ], empty($task['linked_proposal_id']) ? 201 : 200);
+            $envelope = $this->presenter->presentTask($principal, $updatedTask, $evaluation, [
+                'proposal' => $proposal,
+                'include_media' => true,
+                'status_override' => 'proposal_created',
+            ]);
+
+            return response()->json($envelope, $hadProposalBefore ? 200 : 201);
         }, 3);
     }
 
@@ -263,12 +249,14 @@ final class AiWorkflowTaskController extends Controller
         $principal = $this->resolvePrincipal($request);
 
         $this->taskState->cancelTask($principal, $id);
+        $cancelledTask = $this->taskState->getTask($principal, $id);
 
-        return response()->json([
-            'status' => 'cancelled',
-            'task_id' => $id,
-            'message' => 'Workflow task cancelled.',
-        ]);
+        return response()->json(
+            $this->presenter->presentTask($principal, $cancelledTask, null, [
+                'status_override' => 'cancelled',
+                'message' => 'Workflow task cancelled.',
+            ])
+        );
     }
 
     /**
@@ -281,6 +269,7 @@ final class AiWorkflowTaskController extends Controller
 
         $validated = $request->validate([
             'field' => ['required', 'string'],
+            'expected_parent_revision' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $principal = $this->resolvePrincipal($request);
@@ -291,7 +280,19 @@ final class AiWorkflowTaskController extends Controller
             taskId: $id,
         );
 
-        $result = $this->masterOrchestrator->spawnMasterRequirements($taskContext, $id, $validated['field']);
+        try {
+            $result = $this->masterOrchestrator->spawnMasterRequirements(
+                $taskContext,
+                $id,
+                $validated['field'],
+                isset($validated['expected_parent_revision']) ? (int) $validated['expected_parent_revision'] : null,
+            );
+        } catch (ConflictHttpException $e) {
+            return response()->json([
+                'error_code' => 'CONCURRENT_TASK_MODIFICATION',
+                'message' => $e->getMessage(),
+            ], 409);
+        }
 
         return response()->json($result);
     }
@@ -307,6 +308,7 @@ final class AiWorkflowTaskController extends Controller
         $validated = $request->validate([
             'field' => ['required', 'string'],
             'data' => ['required', 'array'],
+            'expected_parent_revision' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $principal = $this->resolvePrincipal($request);
@@ -317,7 +319,20 @@ final class AiWorkflowTaskController extends Controller
             taskId: $id,
         );
 
-        $result = $this->masterOrchestrator->previewMasterProposal($taskContext, $id, $validated['field'], $validated['data']);
+        try {
+            $result = $this->masterOrchestrator->previewMasterProposal(
+                $taskContext,
+                $id,
+                $validated['field'],
+                $validated['data'],
+                isset($validated['expected_parent_revision']) ? (int) $validated['expected_parent_revision'] : null,
+            );
+        } catch (ConflictHttpException $e) {
+            return response()->json([
+                'error_code' => 'CONCURRENT_TASK_MODIFICATION',
+                'message' => $e->getMessage(),
+            ], 409);
+        }
 
         return response()->json($result);
     }
@@ -338,6 +353,7 @@ final class AiWorkflowTaskController extends Controller
             'field' => ['required', 'string'],
             'master_proposal_id' => ['required', 'uuid'],
             'expected_version' => ['nullable', 'integer', 'min:1'],
+            'expected_parent_revision' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $principal = $this->resolvePrincipal($request);
@@ -348,33 +364,20 @@ final class AiWorkflowTaskController extends Controller
             taskId: $id,
         );
 
-        $result = $this->masterOrchestrator->approveAndExecuteMaster(
-            $taskContext,
-            $id,
-            $validated['field'],
-            $validated['master_proposal_id'],
-            (int) ($validated['expected_version'] ?? 1)
-        );
-
-        if (config('erp_ai.conversation_enabled', false) && $result['status'] === 'resumed') {
-            try {
-                $result['workflow'] = DB::transaction(function () use ($principal, $id, $taskContext): array {
-                    DB::table('ai_workflow_tasks')->where('company_id', $principal->companyId)->where('branch_id', $principal->branchId)
-                        ->where('financial_year_id', $principal->financialYearId)->where('actor_id', $principal->actorId)
-                        ->where('id', $id)->lockForUpdate()->firstOrFail();
-                    $task = $this->taskState->getTask($principal, $id);
-                    $slots = json_decode($task['slots_json'], true, flags: JSON_THROW_ON_ERROR);
-                    $batch = $this->batchResolver->resolveAll($taskContext, $slots);
-                    $evaluation = $this->evaluator->evaluate($this->requirementsRegistry->get($task['action_key']), $taskContext, $slots, $batch);
-                    return $evaluation->isReady()
-                        ? $this->correctionService->prepareProposal($principal, $task, $evaluation)
-                        : $this->clarificationBuilder->build($task, $evaluation);
-                });
-            } catch (\Throwable $error) {
-                $result['status'] = 'master_created_parent_pending';
-                $result['error_code'] = 'PARENT_PREVIEW_REQUIRED';
-                $result['message'] = 'The master was created. Review the parent draft before preparing its order proposal.';
-            }
+        try {
+            $result = $this->masterOrchestrator->approveAndExecuteMaster(
+                $taskContext,
+                $id,
+                $validated['field'],
+                $validated['master_proposal_id'],
+                (int) ($validated['expected_version'] ?? 1),
+                isset($validated['expected_parent_revision']) ? (int) $validated['expected_parent_revision'] : null,
+            );
+        } catch (ConflictHttpException $e) {
+            return response()->json([
+                'error_code' => 'CONCURRENT_TASK_MODIFICATION',
+                'message' => $e->getMessage(),
+            ], 409);
         }
 
         return response()->json($result);

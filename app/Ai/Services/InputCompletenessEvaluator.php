@@ -34,17 +34,34 @@ final class InputCompletenessEvaluator
         WorkflowTaskContext $taskContext,
         array $slots,
         BatchResolutionResult $batchResult,
+        array $provenance = [],
     ): EvaluationResult {
         $issues = [];
         $confirmed = [];
         $pendingChecks = [];
         $cleanSlots = [];
 
+        if ($provenance === [] && $taskContext->taskId) {
+            try {
+                $rawProv = \Illuminate\Support\Facades\DB::table('ai_workflow_tasks')
+                    ->where('id', $taskContext->taskId)
+                    ->where('company_id', $taskContext->companyId())
+                    ->value('provenance_json');
+                if (is_string($rawProv) && $rawProv !== '') {
+                    $decodedProv = json_decode($rawProv, true);
+                    if (is_array($decodedProv)) {
+                        $provenance = $decodedProv;
+                    }
+                }
+            } catch (\Throwable) {
+            }
+        }
+
         $requirements = $provider->requirements($taskContext, $slots);
 
         foreach ($requirements as $req) {
             if ($req->isList) {
-                $this->evaluateListRequirement($req, $taskContext, $slots, $batchResult, $issues, $confirmed, $cleanSlots, $provider);
+                $this->evaluateListRequirement($req, $taskContext, $slots, $batchResult, $issues, $confirmed, $cleanSlots, $provider, $provenance);
                 continue;
             }
 
@@ -119,11 +136,11 @@ final class InputCompletenessEvaluator
         $resolution = $batchResult->getResolution($field);
 
         if ($field === 'warehouse_id' && $actionKey === 'purchase_order.create.v1'
-            && config('erp_ai.conversation_enabled', false)
+            && $this->isConversationalThread($taskContext)
             && !isset($slots['warehouse_id'])
             && trim((string) ($slots['warehouse_query'] ?? '')) === '') {
             // A single branch warehouse is a useful candidate, not a user's
-            // authorization to select the destination for this purchase order.
+            // authorization to select the destination for this conversational purchase order.
             $resolvedId = null;
             $resolution = null;
         }
@@ -239,6 +256,7 @@ final class InputCompletenessEvaluator
         array &$confirmed,
         array &$cleanSlots,
         ?ActionRequirementsProviderInterface $provider = null,
+        array $provenance = [],
     ): void {
         $rawItems = (array) ($slots[$req->fieldPath] ?? []);
 
@@ -365,10 +383,12 @@ final class InputCompletenessEvaluator
                 || isset($slots['customer_query'])
             );
 
+            $isResaleReference = !empty($slots['_resale_reference_only']) || !empty($provenance['resale_reference_only']);
+
             if ($isPurchase) {
                 $costFieldKey = "items[{$clientLineId}].net_unit_cost";
-                $userCost = $line['net_unit_cost'] ?? $line['net_unit_price'] ?? $line['rate'] ?? $line['unit_price'] ?? $line['unit_cost'] ?? null;
-                if ($userCost !== null && is_numeric($userCost) && (float) $userCost >= 0) {
+                $userCost = $line['net_unit_cost'] ?? $line['rate'] ?? $line['unit_cost'] ?? null;
+                if ($userCost !== null && $userCost !== '' && is_numeric($userCost) && (float) $userCost >= 0) {
                     $costVal = (float) $userCost;
                     $confirmed[] = [
                         'field' => $costFieldKey,
@@ -377,8 +397,8 @@ final class InputCompletenessEvaluator
                         'source' => 'user',
                     ];
                     $cleanLine['net_unit_cost'] = CommercialDecimal::format($costVal);
-                } elseif ($provider?->actionKey() === 'purchase_order.create.v1'
-                    && config('erp_ai.conversation_enabled', false)) {
+                } elseif ($actionKey === 'purchase_order.create.v1'
+                    && $this->isConversationalThread($taskContext)) {
                     // Product master cost/price are reference values. They are not
                     // agreement to a Purchase Order rate and must not be silently used.
                     $reference = ($productEntity && is_numeric($productEntity->cost ?? null) && (float) $productEntity->cost > 0)
@@ -400,28 +420,21 @@ final class InputCompletenessEvaluator
                         'display' => sprintf('₹%.2f (Master Cost)', (float) $productEntity->cost),
                         'source' => 'erp_default',
                     ];
-                } elseif ($productEntity && isset($productEntity->price) && (float) $productEntity->price > 0) {
-                    $cleanLine['net_unit_cost'] = sprintf('%.2f', (float) $productEntity->price);
-                    $confirmed[] = [
-                        'field' => $costFieldKey,
-                        'label' => "Line {$lineIndex} Rate",
-                        'display' => sprintf('₹%.2f (Master Price)', (float) $productEntity->price),
-                        'source' => 'erp_default',
-                    ];
-                } else {
-                    // Default to 0.00 if rate is unknown or not provided yet (rate to be finalized on bill)
-                    $cleanLine['net_unit_cost'] = '0.00';
-                    $confirmed[] = [
-                        'field' => $costFieldKey,
-                        'label' => "Line {$lineIndex} Rate",
-                        'display' => '₹0.00 (Pending rate)',
-                        'source' => 'erp_default',
-                    ];
+                } elseif ($actionKey !== 'grn.create.v1') {
+                    // Never fabricate ₹0.00 (Pending rate) or copy selling price as purchase cost.
+                    $issues[] = new FieldIssue(
+                        field: $costFieldKey,
+                        label: "Line {$lineIndex} Purchase Rate",
+                        status: 'missing',
+                        reason: "Enter a purchase rate for line {$lineIndex}.",
+                        control: 'number',
+                        clientLineId: $clientLineId,
+                    );
                 }
-            } else {
+            } elseif ($isSale || in_array($actionKey, ['sales_invoice.create.v1', 'sales_order.create.v1', 'quotation.create.v1', 'delivery_challan.create.v1'], true)) {
                 $priceFieldKey = "items[{$clientLineId}].net_unit_price";
-                $userPrice = $line['net_unit_price'] ?? $line['net_unit_cost'] ?? $line['rate'] ?? $line['unit_price'] ?? null;
-                if ($userPrice !== null && is_numeric($userPrice) && (float) $userPrice >= 0) {
+                $userPrice = $line['net_unit_price'] ?? $line['rate'] ?? $line['unit_price'] ?? null;
+                if ($userPrice !== null && $userPrice !== '' && is_numeric($userPrice) && (float) $userPrice >= 0) {
                     $priceVal = (float) $userPrice;
                     $confirmed[] = [
                         'field' => $priceFieldKey,
@@ -429,9 +442,21 @@ final class InputCompletenessEvaluator
                         'display' => sprintf('₹%.2f', $priceVal),
                         'source' => 'user',
                     ];
-                    $cleanLine['net_unit_price'] = sprintf('%.2f', $priceVal);
+                    $cleanLine['net_unit_price'] = CommercialDecimal::format($priceVal);
+                } elseif ($isResaleReference) {
+                    $catalogHint = ($productEntity && isset($productEntity->price) && (float) $productEntity->price > 0)
+                        ? ' Product catalog selling price is ₹'.CommercialDecimal::format((float) $productEntity->price).'.'
+                        : '';
+                    $issues[] = new FieldIssue(
+                        field: $priceFieldKey,
+                        label: "Line {$lineIndex} Selling Price",
+                        status: 'missing',
+                        reason: "Enter a confirmed selling price for line {$lineIndex}; vendor invoice rates are never copied automatically.{$catalogHint}",
+                        control: 'number',
+                        clientLineId: $clientLineId,
+                    );
                 } elseif ($productEntity && isset($productEntity->price) && (float) $productEntity->price > 0) {
-                    $cleanLine['net_unit_price'] = sprintf('%.2f', (float) $productEntity->price);
+                    $cleanLine['net_unit_price'] = CommercialDecimal::format((float) $productEntity->price);
                     $confirmed[] = [
                         'field' => $priceFieldKey,
                         'label' => "Line {$lineIndex} Unit Price",
@@ -439,13 +464,15 @@ final class InputCompletenessEvaluator
                         'source' => 'erp_default',
                     ];
                 } else {
-                    $cleanLine['net_unit_price'] = '0.00';
-                    $confirmed[] = [
-                        'field' => $priceFieldKey,
-                        'label' => "Line {$lineIndex} Unit Price",
-                        'display' => '₹0.00 (Pending rate)',
-                        'source' => 'erp_default',
-                    ];
+                    // Never fabricate ₹0.00 (Pending rate) on selling documents when selling price is absent.
+                    $issues[] = new FieldIssue(
+                        field: $priceFieldKey,
+                        label: "Line {$lineIndex} Selling Price",
+                        status: 'missing',
+                        reason: "Enter a selling price for line {$lineIndex}.",
+                        control: 'number',
+                        clientLineId: $clientLineId,
+                    );
                 }
             }
 
@@ -579,5 +606,20 @@ final class InputCompletenessEvaluator
                 description: 'Fix typos or re-enter search query inline',
             ),
         ];
+    }
+
+    private function isConversationalThread(WorkflowTaskContext $ctx): bool
+    {
+        if (!config('erp_ai.conversation_enabled', false) || !$ctx->threadId || !$ctx->companyId()) {
+            return false;
+        }
+
+        return \Illuminate\Support\Facades\DB::table('ai_thread_scopes')
+            ->where('id', $ctx->threadId)
+            ->where('company_id', $ctx->companyId())
+            ->where('branch_id', $ctx->branchId())
+            ->where('financial_year_id', $ctx->financialYearId())
+            ->where('user_id', $ctx->actorId())
+            ->exists();
     }
 }

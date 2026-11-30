@@ -11,6 +11,7 @@ use App\Ai\Knowledge\IndustryContextResolver;
 use App\Ai\Multimodal\Exceptions\MultimodalException;
 use App\Ai\Services\ActionProposalService;
 use App\Ai\Services\AiFeatureGate;
+use App\Ai\Services\WorkflowReviewPresenter;
 use App\Ai\Services\WorkflowTaskStateService;
 use App\Jobs\Ai\ProcessMediaTaskJob;
 use App\Models\AiMediaAsset;
@@ -35,6 +36,8 @@ final class MediaProcessingTaskService
 {
     public const STAGE_ORDER = ['upload', 'preprocess', 'extract', 'resolve', 'validate', 'prepare'];
 
+    private readonly WorkflowReviewPresenter $presenter;
+
     public function __construct(
         private readonly AiFeatureGate $featureGate,
         private readonly AiMediaAssetPolicy $assetPolicy,
@@ -42,7 +45,10 @@ final class MediaProcessingTaskService
         private readonly MediaQueueConfigValidator $queueValidator,
         private readonly WorkflowTaskStateService $workflowTasks,
         private readonly ActionProposalService $proposalService,
-    ) {}
+        ?WorkflowReviewPresenter $presenter = null,
+    ) {
+        $this->presenter = $presenter ?? app(WorkflowReviewPresenter::class);
+    }
 
     /**
      * Admit a new async media preparation task or replay an identical in-scope submission.
@@ -716,6 +722,41 @@ final class MediaProcessingTaskService
             $result = $this->reconstructTerminalResult($principal, $task, $asset);
         }
 
+        $liveParentRevision = null;
+        $liveProposalVersion = $task->proposal_version !== null ? (int) $task->proposal_version : null;
+        $liveProposalStatus = null;
+        if ($result !== null) {
+            $liveParentRevision = $result['task_revision'] ?? ($result['task']['revision'] ?? null);
+            if (is_array($result['proposal'] ?? null)) {
+                $liveProposalVersion = (int) ($result['proposal']['version'] ?? $liveProposalVersion ?? 1);
+                $liveProposalStatus = (string) ($result['proposal']['status'] ?? null);
+            }
+        } elseif (! empty($task->workflow_task_id)) {
+            $wfMeta = DB::table('ai_workflow_tasks')
+                ->where('id', $task->workflow_task_id)
+                ->where('company_id', $principal->companyId)
+                ->where('branch_id', $principal->branchId)
+                ->where('financial_year_id', $principal->financialYearId)
+                ->where('actor_id', $principal->actorId)
+                ->first(['revision', 'linked_proposal_id']);
+            if ($wfMeta) {
+                $liveParentRevision = (int) $wfMeta->revision;
+                if (! empty($wfMeta->linked_proposal_id)) {
+                    $propMeta = DB::table('ai_action_proposals')
+                        ->where('id', $wfMeta->linked_proposal_id)
+                        ->where('company_id', $principal->companyId)
+                        ->where('actor_id', $principal->actorId)
+                        ->first(['version', 'status']);
+                    if ($propMeta) {
+                        $liveProposalVersion = (int) $propMeta->version;
+                        $liveProposalStatus = (string) $propMeta->status;
+                    }
+                }
+            }
+        }
+
+        $reviewState = $result['task_status'] ?? ($result['status'] ?? null);
+
         return [
             'processing_task_id' => $task->id,
             'task_id' => $task->id,
@@ -724,7 +765,12 @@ final class MediaProcessingTaskService
             'thread_id' => $task->thread_id,
             'client_request_id' => $task->client_request_id,
             'state' => $task->state,
+            'processing_state' => $task->state,
+            'review_state' => $reviewState,
             'state_version' => (int) $task->state_version,
+            'parent_task_revision' => $liveParentRevision !== null ? (int) $liveParentRevision : null,
+            'proposal_version' => $liveProposalVersion,
+            'proposal_status' => $liveProposalStatus,
             'stage' => $task->current_stage,
             'status_url' => route('ai.media.processing-tasks.show', ['taskId' => $task->id], false),
             'header_title' => $this->resolveHeaderTitle($actionKey, $task->state, $isVoice),
@@ -752,6 +798,55 @@ final class MediaProcessingTaskService
             'error' => $error,
             'result' => $result,
         ];
+    }
+
+    /**
+     * Compose an HTTP ETag incorporating both media processing state_version
+     * and live parent workflow task / proposal revisions so edited drafts never serve stale 304 responses.
+     */
+    public function computeSnapshotEtag(AiPrincipal $principal, AiMediaProcessingTask $task): string
+    {
+        $wfRev = 0;
+        $wfStatus = 'none';
+        $propId = $task->proposal_id;
+        if (! empty($task->workflow_task_id)) {
+            $wfRow = DB::table('ai_workflow_tasks')
+                ->where('id', $task->workflow_task_id)
+                ->where('company_id', $principal->companyId)
+                ->where('branch_id', $principal->branchId)
+                ->where('financial_year_id', $principal->financialYearId)
+                ->where('actor_id', $principal->actorId)
+                ->first(['revision', 'status', 'linked_proposal_id']);
+            if ($wfRow) {
+                $wfRev = (int) $wfRow->revision;
+                $wfStatus = (string) $wfRow->status;
+                $propId = $wfRow->linked_proposal_id ?: $propId;
+            }
+        }
+
+        $propVer = 0;
+        $propStatus = 'none';
+        if (! empty($propId)) {
+            $propRow = DB::table('ai_action_proposals')
+                ->where('id', $propId)
+                ->where('company_id', $principal->companyId)
+                ->where('actor_id', $principal->actorId)
+                ->first(['version', 'status']);
+            if ($propRow) {
+                $propVer = (int) $propRow->version;
+                $propStatus = (string) $propRow->status;
+            }
+        }
+
+        return sprintf(
+            '"task-%s-v%d-wf%d-%s-p%d-%s"',
+            $task->id,
+            (int) $task->state_version,
+            $wfRev,
+            $wfStatus,
+            $propVer,
+            $propStatus
+        );
     }
 
     /**
@@ -825,46 +920,45 @@ final class MediaProcessingTaskService
             ];
         }
 
+        // For any task linked to a parent workflow task, ALWAYS project live state
+        // via WorkflowReviewPresenter and never fall back to frozen result_ref_json caches.
         $actionKey = (string) ($ref['action_key'] ?? $task->resolved_action_key ?? '');
         $wfTask = $task->workflow_task_id ? $this->safeLoadWorkflowTask($principal, $task->workflow_task_id) : null;
+
         if ($wfTask !== null) {
-            foreach (['slots_json' => 'slots', 'resolution_json' => 'resolution', 'issues_json' => 'issues', 'provenance_json' => 'provenance'] as $src => $dest) {
-                if (isset($wfTask[$src]) && is_string($wfTask[$src])) {
-                    $wfTask[$dest] = json_decode($wfTask[$src], true) ?? [];
-                }
-            }
+            $canonical = $this->presenter->presentTask($principal, $wfTask, null, [
+                'media_dto' => $mediaDto,
+                'extraction_dto' => $extractionDto,
+                'normalized_input' => $ref['normalized_input'] ?? ($extraction?->normalized_input_json),
+            ]);
+
+            return array_merge($canonical, [
+                'media_id' => $asset->id,
+                'extraction_id' => $extraction?->id,
+                'processing_state' => $task->state,
+                'review_state' => $canonical['status'],
+            ]);
         }
 
-        $proposalDto = null;
-        if (! empty($task->proposal_id)) {
-            try {
-                $proposal = $this->proposalService->getOwned($principal, (string) $task->proposal_id);
-                $preview = json_decode((string) ($proposal['preview_json'] ?? '{}'), true) ?? [];
-                $proposalDto = [
-                    'proposal_id' => (string) $proposal['id'],
-                    'version' => (int) ($proposal['version'] ?? 1),
-                    'action_key' => (string) $proposal['action_key'],
-                    'status' => (string) ($proposal['status'] ?? 'pending'),
-                    'preview' => $preview,
-                ];
-            } catch (Throwable) {
-                $proposalDto = $ref['proposal'] ?? null;
-            }
-        }
-
+        // Fail closed when parent workflow task is inaccessible or expired: never leak stale ref['proposal'] or ref['clarification']
         return [
-            'status' => $status !== '' ? $status : ($proposalDto !== null ? 'proposal_created' : 'needs_input'),
+            'contract_version' => WorkflowReviewPresenter::CONTRACT_VERSION,
+            'status' => $task->workflow_task_id ? 'expired' : ($status !== '' ? $status : 'needs_input'),
             'media_id' => $asset->id,
             'media' => $mediaDto,
             'extraction_id' => $extraction?->id,
             'extraction' => $extractionDto,
             'action_key' => $actionKey !== '' ? $actionKey : null,
             'task_id' => $task->workflow_task_id,
-            'task' => $wfTask,
-            'proposal' => $proposalDto,
-            'clarification' => $ref['clarification'] ?? null,
+            'task' => null,
+            'proposal' => null,
+            'clarification' => null,
+            'draft' => null,
+            'can_prepare_proposal' => false,
             'normalized_input' => $ref['normalized_input'] ?? ($extraction?->normalized_input_json),
-            'message' => $ref['message'] ?? null,
+            'message' => $task->workflow_task_id
+                ? 'This draft is unavailable or has expired.'
+                : ($ref['message'] ?? null),
         ];
     }
 

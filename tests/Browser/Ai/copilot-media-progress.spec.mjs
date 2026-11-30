@@ -191,7 +191,7 @@ try {
     // Assert 6-stage card renders, model appears during extraction, stale poll 2 does not regress, terminal state shows Sales Invoice review
     await page.locator('.ai-media-progress-card').waitFor({ state: 'visible', timeout: 5000 });
     await page.getByText('Nemotron Omni').waitFor({ state: 'visible', timeout: 5000 });
-    await page.getByText('Input Required').waitFor({ state: 'visible', timeout: 5000 });
+    await page.getByText('Input Required', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
 
     const stageCount = await page.locator('.ai-media-stage-row').count();
     assert.equal(stageCount, 6, 'Must render all 6 pipeline stages');

@@ -347,7 +347,8 @@
     }
 }
 
-.dev-progress {
+.dev-progress,
+.dev-quota-progress {
     height: 6px;
     min-width: 60px;
 }

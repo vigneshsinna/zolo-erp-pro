@@ -132,6 +132,7 @@ class SaleAgentController extends Controller
                 $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class);
                 \Illuminate\Support\Facades\DB::table('company_user')->insert(['company_id' => $context->companyId, 'user_id' => $user->id, 'is_default' => true]);
                 \Illuminate\Support\Facades\DB::table('company_user_branches')->insert(['company_id' => $context->companyId, 'user_id' => $user->id, 'branch_id' => $context->branchId]);
+                \App\Services\Platform\CompanyDirectoryService::clearCache();
                 $data['user_id'] = $user->id;
                 $message = 'Employee created successfully and added to user list';
             }

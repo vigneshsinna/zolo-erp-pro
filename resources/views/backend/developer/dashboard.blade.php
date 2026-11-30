@@ -177,7 +177,7 @@
                                     <td>{{ $metric['used'] }} / {{ $metric['limit'] }}</td>
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
-                                            <div class="progress flex-grow-1 dev-progress">
+                                            <div class="progress flex-grow-1 dev-quota-progress">
                                                 <div class="progress-bar {{ $metric['pct'] >= 95 ? 'bg-danger' : 'bg-warning' }}" role="progressbar" style="width: {{ min(100, $metric['pct']) }}%" aria-valuenow="{{ $metric['pct'] }}" aria-valuemin="0" aria-valuemax="100"></div>
                                             </div>
                                             <span class="small font-weight-bold">{{ $metric['pct'] }}%</span>

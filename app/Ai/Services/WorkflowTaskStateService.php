@@ -111,6 +111,7 @@ final class WorkflowTaskStateService
         ?string $status = null,
         ?array $patch = null,
         bool $supersedeLinkedProposal = false,
+        array $eventMetadata = [],
     ): array {
         $task = $this->getTask($principal, $taskId);
 
@@ -139,7 +140,7 @@ final class WorkflowTaskStateService
             $supersededProposalId = (string) $task['linked_proposal_id'];
         }
 
-        $updated = DB::transaction(function () use ($taskId, $expectedRevision, $updates, $principal, $newRevision, $patch, $supersededProposalId): bool {
+        $updated = DB::transaction(function () use ($taskId, $expectedRevision, $updates, $principal, $newRevision, $patch, $supersededProposalId, $eventMetadata): bool {
             $count = DB::table('ai_workflow_tasks')
                 ->where('id', $taskId)
                 ->where('actor_id', $principal->actorId)
@@ -168,7 +169,7 @@ final class WorkflowTaskStateService
                 'event_type' => 'patched',
                 'revision' => $newRevision,
                 'patch_json' => $patch ? json_encode($patch, JSON_THROW_ON_ERROR) : null,
-                'metadata_json' => json_encode(['status' => $updates['status'] ?? null], JSON_THROW_ON_ERROR),
+                'metadata_json' => json_encode(array_merge($eventMetadata, ['status' => $updates['status'] ?? null]), JSON_THROW_ON_ERROR),
                 'created_at' => now(),
             ]);
 
