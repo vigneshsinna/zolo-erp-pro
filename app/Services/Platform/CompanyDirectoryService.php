@@ -51,11 +51,19 @@ class CompanyDirectoryService
         }
 
         if (in_array((int) $user->role_id, [1, 2], true)) {
-            return DB::table('roles')->where('id', $user->role_id)->where('is_active', true)->exists();
+            $rolesQuery = DB::table('roles')->where('id', $user->role_id);
+            if (Schema::hasColumn('roles', 'is_active')) {
+                $rolesQuery->where('is_active', true);
+            }
+            return $rolesQuery->exists();
         }
 
         if (Schema::hasTable('roles') && Schema::hasColumn('roles', 'name')) {
-            $roleName = strtolower(trim((string) DB::table('roles')->where('id', $user->role_id)->where('is_active', true)->value('name')));
+            $rolesQuery = DB::table('roles')->where('id', $user->role_id);
+            if (Schema::hasColumn('roles', 'is_active')) {
+                $rolesQuery->where('is_active', true);
+            }
+            $roleName = strtolower(trim((string) $rolesQuery->value('name')));
             return in_array($roleName, ['admin', 'owner', 'super admin', 'superadmin'], true);
         }
 

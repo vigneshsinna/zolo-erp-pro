@@ -2741,17 +2741,16 @@
             return;
         }
         multiItemSearchTimer = setTimeout(function() {
-            CommercialProductLookup.search(term, allProducts, 'purchase', matchesProductMode).then(function(matches) {
-                (matches || []).forEach(ensureProductCached);
-                populateMultiItemModal(matches);
-            }).catch(function() {
-                var lowerTerm = term.toLowerCase();
-                $('#multi-item-tbody tr').each(function() {
-                    var name = $(this).data('name') || '';
-                    var code = $(this).data('code') || '';
-                    $(this).toggle(name.includes(lowerTerm) || code.includes(lowerTerm));
-                });
+            // Local filter for the multi-item modal — no async lookup needed since allProducts is already loaded.
+            var lowerTerm = term.toLowerCase();
+            var filtered = allProducts.filter(function(p) {
+                return matchesProductMode(p) && (
+                    (p.name || '').toLowerCase().includes(lowerTerm) ||
+                    (p.code || '').toLowerCase().includes(lowerTerm)
+                );
             });
+            filtered.forEach(ensureProductCached);
+            populateMultiItemModal(filtered);
         }, 200);
     });
 

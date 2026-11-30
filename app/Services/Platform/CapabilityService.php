@@ -12,6 +12,12 @@ class CapabilityService
 {
     public function enabled(string $key, CompanyContext|int|null $company = null): bool
     {
+        // Apply the activation gate first regardless of path: when activation is not ready,
+        // non-exempt capabilities are treated as disabled even if the DB row says enabled.
+        if (!$this->optionalActivationReady() && !$this->exemptFromActivationGate($key)) {
+            return false;
+        }
+
         if ($company instanceof CompanyContext && $company->branchId && auth()->id()) {
             return app(EffectiveEntitlementService::class)
                 ->resolve((int) auth()->id(), $company->companyId, $company->branchId)
@@ -59,7 +65,11 @@ class CapabilityService
             $states = app(EffectiveEntitlementService::class)
                 ->resolve((int) auth()->id(), $company->companyId, $company->branchId)
                 ->capabilityStates;
-            return array_keys(array_filter($states, fn ($state) => !empty($state['enabled'])));
+            $keys = array_keys(array_filter($states, fn ($state) => !empty($state['enabled'])));
+            if (!$this->optionalActivationReady()) {
+                $keys = array_values(array_filter($keys, fn ($key) => $this->exemptFromActivationGate($key)));
+            }
+            return $keys;
         }
         return array_keys(array_filter($this->snapshot($this->companyId($company)), fn ($state) => $state['enabled']));
     }
@@ -266,7 +276,7 @@ class CapabilityService
                     'action' => 'capabilities_changed', 'before_json' => json_encode($previousStates, JSON_THROW_ON_ERROR),
                     'after_json' => json_encode($states, JSON_THROW_ON_ERROR), 'created_at' => now()]);
             }
-            DB::afterCommit(fn () => Cache::forget($this->cacheKey($context->companyId)));
+            DB::afterCommit(fn () => $this->forgetCompany($context->companyId));
         }, 3);
     }
 

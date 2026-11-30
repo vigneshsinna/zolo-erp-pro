@@ -28,21 +28,27 @@ class EffectiveEntitlementService
     public const AI_MODES = ['inherit', 'none', 'read_only', 'governed_write'];
 
     private array $requestMemo = [];
+    private array $versionMemo = [];
 
     public function forget(): void
     {
         $this->requestMemo = [];
+        $this->versionMemo = [];
     }
 
     public function resolve(int $userId, int $companyId, int $branchId): EffectiveEntitlement
     {
+        if (DB::transactionLevel() > 0) {
+            return $this->compute($userId, $companyId, $branchId, $this->entitlementVersion($companyId));
+        }
+
         $version = $this->entitlementVersion($companyId);
         $memoKey = "{$companyId}:{$branchId}:{$userId}:v{$version}";
         if (isset($this->requestMemo[$memoKey])) {
             return $this->requestMemo[$memoKey];
         }
 
-        if (DB::transactionLevel() > 0 || app()->runningUnitTests()) {
+        if (app()->runningUnitTests()) {
             return $this->requestMemo[$memoKey] = $this->compute($userId, $companyId, $branchId, $version);
         }
 
@@ -88,18 +94,22 @@ class EffectiveEntitlementService
 
     public function entitlementVersion(int $companyId): int
     {
+        if (isset($this->versionMemo[$companyId])) {
+            return $this->versionMemo[$companyId];
+        }
         $conn = DB::connection();
         $schema = app(SchemaCache::class);
         if (!$schema->hasTable($conn, 'company_licenses') || !$schema->hasColumn($conn, 'company_licenses', 'entitlement_version')) {
-            return 1;
+            return $this->versionMemo[$companyId] = 1;
         }
 
-        return (int) (DB::table('company_licenses')->where('company_id', $companyId)->value('entitlement_version') ?? 1);
+        return $this->versionMemo[$companyId] = (int) (DB::table('company_licenses')->where('company_id', $companyId)->value('entitlement_version') ?? 1);
     }
 
     public function bumpVersion(int $companyId): void
     {
         $this->requestMemo = [];
+        $this->versionMemo = [];
         $conn = DB::connection();
         $schema = app(SchemaCache::class);
         if ($schema->hasTable($conn, 'company_licenses') && $schema->hasColumn($conn, 'company_licenses', 'entitlement_version')) {
