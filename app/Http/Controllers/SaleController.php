@@ -158,7 +158,17 @@ class SaleController extends Controller
                 $options = explode(',', $lims_pos_setting_data->payment_options);
             else
                 $options = [];
-            $numberOfInvoice = Sale::whereNull('deleted_at')->count();
+            $todayStart = date('Y-m-d 00:00:00');
+            $todayEnd = date('Y-m-d 23:59:59');
+            $todayAgg = Sale::whereNull('deleted_at')
+                ->where('created_at', '>=', $todayStart)
+                ->where('created_at', '<=', $todayEnd)
+                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(grand_total), 0) as amt')
+                ->first();
+            $overallAgg = Sale::whereNull('deleted_at')
+                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(paid_amount), 0) as paid, COALESCE(SUM(grand_total - paid_amount), 0) as due')
+                ->first();
+            $numberOfInvoice = (int) ($overallAgg->cnt ?? 0);
             $custom_fields = CustomField::where([
                                 ['belongs_to', 'sale'],
                                 ['is_table', true]
@@ -169,10 +179,10 @@ class SaleController extends Controller
             }
             $smsTemplates = SmsTemplate::all();
             $currency_list = Currency::where('is_active', true)->get();
-            $todaySalesAmount = Sale::whereNull('deleted_at')->whereDate('created_at', date('Y-m-d'))->sum('grand_total');
-            $todaySalesCount = Sale::whereNull('deleted_at')->whereDate('created_at', date('Y-m-d'))->count();
-            $totalPaid = Sale::whereNull('deleted_at')->sum('paid_amount');
-            $totalDue = Sale::whereNull('deleted_at')->selectRaw('SUM(grand_total - paid_amount) as due')->value('due') ?? 0;
+            $todaySalesAmount = (float) ($todayAgg->amt ?? 0);
+            $todaySalesCount = (int) ($todayAgg->cnt ?? 0);
+            $totalPaid = (float) ($overallAgg->paid ?? 0);
+            $totalDue = (float) ($overallAgg->due ?? 0);
             $lims_customer_list = Customer::where('is_active', true)->select('id', 'name', 'phone_number', 'tax_no', 'address', 'city', 'state', 'postal_code', 'credit_days')->limit(200)->get();
             $recent_bills = Sale::whereNull('deleted_at')
                 ->with('customer:id,name,phone_number')
@@ -366,11 +376,16 @@ class SaleController extends Controller
             $field_names[] = str_replace(" ", "_", strtolower($fieldName));
         }
 
+        $startingDate = $request->input('starting_date');
+        $endingDate = $request->input('ending_date');
+        $startDt = $startingDate ?: null;
+        $endNextDt = $endingDate ? date('Y-m-d', strtotime($endingDate.' +1 day')) : null;
+
         // --- 2. BASE QUERY FOR TOTAL COUNT AND INITIAL FILTERING ---
         // Start with the basic sales query (no payments join yet)
         $qBase = Sale::whereNull('sales.deleted_at')
-                    ->whereDate('sales.created_at', '>=', $request->input('starting_date'))
-                    ->whereDate('sales.created_at', '<=', $request->input('ending_date'));
+                    ->when($startDt, fn ($q) => $q->where('sales.created_at', '>=', $startDt))
+                    ->when($endNextDt, fn ($q) => $q->where('sales.created_at', '<', $endNextDt));
 
         // Apply Access Control
         if (Auth::user()->role_id > 2 && config('staff_access') == 'own') {
@@ -416,8 +431,8 @@ class SaleController extends Controller
             $query = Sale::select('sales.*', DB::raw('(grand_total - paid_amount) as due'))
                 ->with('biller', 'customer', 'warehouse', 'user')
                 ->whereNull('sales.deleted_at')
-                ->whereDate('sales.created_at', '>=', $request->input('starting_date'))
-                ->whereDate('sales.created_at', '<=', $request->input('ending_date'));
+                ->when($startDt, fn ($q) => $q->where('sales.created_at', '>=', $startDt))
+                ->when($endNextDt, fn ($q) => $q->where('sales.created_at', '<', $endNextDt));
 
             // Reapply Access Control
             if(Auth::user()->role_id > 2 && config('staff_access') == 'own') {
@@ -471,10 +486,8 @@ class SaleController extends Controller
                 ->leftJoin('customers', 'sales.customer_id', '=', 'customers.id')
                 ->leftJoin('products', 'product_sales.product_id', '=', 'products.id')
                 ->whereNull('sales.deleted_at')
-                ->whereBetween(DB::raw('DATE(sales.created_at)'), [
-                    $request->input('starting_date'),
-                    $request->input('ending_date')
-                ]);
+                ->when($startDt, fn ($q) => $q->where('sales.created_at', '>=', $startDt))
+                ->when($endNextDt, fn ($q) => $q->where('sales.created_at', '<', $endNextDt));
 
             // ✅ APPLY FILTERS FIRST (DO NOT MOVE THIS)
             if ($warehouse_id) {

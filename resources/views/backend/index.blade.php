@@ -11,7 +11,7 @@
 
 @php
     $general_setting = $general_setting ?? \App\Models\GeneralSetting::latest()->first();
-    $navigation = new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null);
+    $navigation = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null);
     $menu = app(\App\Services\Platform\MenuSwitches::class);
     $stockUrl = app(\App\Services\Platform\InventoryNavigation::class)->sections($navigation)['stock']['url'] ?? null;
     $stockUrl = $stockUrl && $menu->allowsUrl($stockUrl) ? $stockUrl : null;

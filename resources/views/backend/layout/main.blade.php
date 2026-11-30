@@ -1,7 +1,8 @@
 @php
 $companyContext = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
-$activeCompany = $companyContext ? \App\Models\Company::with('group')->find($companyContext->companyId) : null;
-$activeYear = $companyContext ? \Illuminate\Support\Facades\DB::table('fiscal_years')->where('id', $companyContext->financialYearId)->value('name') : null;
+$activeCompany = $activeCompany ?? ($companyContext ? \App\Models\Company::with('group')->find($companyContext->companyId) : null);
+$activeYear = $activeYear ?? ($companyContext ? \Illuminate\Support\Facades\DB::table('fiscal_years')->where('id', $companyContext->financialYearId)->value('name') : null);
+$sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null);
 @endphp
 <!DOCTYPE html>
 <html dir="@if( Config::get('app.locale') == 'ar' || ($general_setting->is_rtl ?? false)){{'rtl'}}@endif" @if(Route::currentRouteName() != 'sale.pos') class="app-shell" @endif>

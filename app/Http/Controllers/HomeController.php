@@ -333,10 +333,12 @@ class HomeController extends Controller
             $months[] = $month;
         }
 
-        $monthlyTotals = function (Builder $query, string $amount) use ($yearStart, $end, $months) {
-            $totals = $query->whereDate($query->qualifyColumn('created_at'), '>=', $yearStart->toDateString())
-                ->whereDate($query->qualifyColumn('created_at'), '<=', $end)
-                ->selectRaw("SUBSTR(".$query->qualifyColumn('created_at').", 1, 7) as month_key, SUM($amount) as total")
+        $yearRange = $this->dateBounds($yearStart->toDateString(), $end);
+        $monthlyTotals = function (Builder $query, string $amount) use ($yearRange, $months) {
+            $col = $query->qualifyColumn('created_at');
+            $totals = $query->where($col, '>=', $yearRange[0])
+                ->where($col, '<', $yearRange[1])
+                ->selectRaw("SUBSTR({$col}, 1, 7) as month_key, SUM({$amount}) as total")
                 ->groupBy('month_key')->pluck('total', 'month_key');
             return array_map(fn ($month) => (float) ($totals[$month->format('Y-m')] ?? 0), $months);
         };
@@ -349,25 +351,32 @@ class HomeController extends Controller
         }
         unset($amount);
 
-        $cashAccounts = ChartOfAccount::forCompany($context)->whereIn('control_type', ['cash', 'bank']);
+        $cashAccounts = ChartOfAccount::forCompany($context)->whereIn('control_type', ['cash', 'bank'])->get();
+        $cashAccountIds = $cashAccounts->pluck('id')->all();
         $liquid_balance = $ledger
-            ? $cashAccounts->get()->sum(fn ($account) => $reports->openingBalance($account, $context, $today->addDay()->toDateString()))
+            ? array_sum($reports->openingBalances($cashAccounts, $context, $today->addDay()->toDateString()))
             : Account::where('is_active', true)->sum('total_balance');
 
         if ($ledger) {
-            // Net each entry across cash accounts so transfers between them do not count as cash flow.
-            $cashPerEntry = DB::table('journal_items')
-                ->joinSub($entries->whereBetween('entry_date', [$yearStart->toDateString(), $end])
-                    ->select('id', 'entry_date'), 'posted_entries', 'posted_entries.id', '=', 'journal_items.journal_entry_id')
-                ->where('journal_items.company_id', $context->companyId)
-                ->whereIn('chart_of_account_id', $cashAccounts->select('id'))
-                ->selectRaw('posted_entries.id, posted_entries.entry_date, SUM(debit - credit) as movement')
-                ->groupBy('posted_entries.id', 'posted_entries.entry_date');
-            $cash = DB::query()->fromSub($cashPerEntry, 'cash_entries')
-                ->selectRaw("SUBSTR(entry_date, 1, 7) as month_key,
-                    SUM(CASE WHEN movement > 0 THEN movement ELSE 0 END) as received,
-                    SUM(CASE WHEN movement < 0 THEN -movement ELSE 0 END) as sent")
-                ->groupBy('month_key')->get()->keyBy('month_key');
+            if ($cashAccountIds === []) {
+                $cash = collect();
+            } else {
+                $yearEndNext = CarbonImmutable::parse($end)->addDay()->toDateString();
+                // Net each entry across cash accounts so transfers between them do not count as cash flow.
+                $cashPerEntry = DB::table('journal_items')
+                    ->joinSub($entries->where('entry_date', '>=', $yearStart->toDateString())
+                        ->where('entry_date', '<', $yearEndNext)
+                        ->select('id', 'entry_date'), 'posted_entries', 'posted_entries.id', '=', 'journal_items.journal_entry_id')
+                    ->where('journal_items.company_id', $context->companyId)
+                    ->whereIn('chart_of_account_id', $cashAccountIds)
+                    ->selectRaw('posted_entries.id, posted_entries.entry_date, SUM(debit - credit) as movement')
+                    ->groupBy('posted_entries.id', 'posted_entries.entry_date');
+                $cash = DB::query()->fromSub($cashPerEntry, 'cash_entries')
+                    ->selectRaw("SUBSTR(entry_date, 1, 7) as month_key,
+                        SUM(CASE WHEN movement > 0 THEN movement ELSE 0 END) as received,
+                        SUM(CASE WHEN movement < 0 THEN -movement ELSE 0 END) as sent")
+                    ->groupBy('month_key')->get()->keyBy('month_key');
+            }
             $payment_recieved = array_map(fn ($month) => (float) ($cash[$month->format('Y-m')]->received ?? 0), $months);
             $payment_sent = array_map(fn ($month) => (float) ($cash[$month->format('Y-m')]->sent ?? 0), $months);
         } else {
@@ -470,7 +479,8 @@ class HomeController extends Controller
         if ($monthly) {
             $start = max($start, CarbonImmutable::parse($end)->startOfMonth()->toDateString());
         }
-        $sales = $this->dashboardSales($warehouseId)->whereDate('sales.created_at', '>=', $start)->whereDate('sales.created_at', '<=', $end);
+        [$startTs, $endTs] = $this->dateBounds($start, $end);
+        $sales = $this->dashboardSales($warehouseId)->where('sales.created_at', '>=', $startTs)->where('sales.created_at', '<', $endTs);
 
         return response()->json($sales->join('product_sales', 'product_sales.sale_id', '=', 'sales.id')
             ->join('products', 'products.id', '=', 'product_sales.product_id')
@@ -539,8 +549,9 @@ class HomeController extends Controller
 
     private function dashboardMetrics(string $start, string $end, int $warehouseId, CompanyContext $context, FinancialReportService $reports, bool $ledger): array
     {
-        $inPeriod = fn (Builder $query) => $query->whereDate($query->qualifyColumn('created_at'), '>=', $start)
-            ->whereDate($query->qualifyColumn('created_at'), '<=', $end);
+        [$startTs, $endTs] = $this->dateBounds($start, $end);
+        $inPeriod = fn (Builder $query) => $query->where($query->qualifyColumn('created_at'), '>=', $startTs)
+            ->where($query->qualifyColumn('created_at'), '<', $endTs);
         $baseAmount = 'grand_total / COALESCE(NULLIF(exchange_rate, 0), 1)';
         $sales = $this->dashboardSales($warehouseId);
         $purchases = $this->dashboardPurchases($warehouseId);
@@ -580,11 +591,42 @@ class HomeController extends Controller
             $open = $warehouseId || $this->dashboardOwnRecords()
                 ? (clone $tracked)->whereIn('source_id', (clone $documents)->select($documents->qualifyColumn('id')))->sum('open_amount')
                 : $items->sum('open_amount');
-            $documents->whereNotIn($documents->qualifyColumn('id'), $tracked->whereNotNull('source_id')->select('source_id'));
+            $docKey = $documents->qualifyColumn('id');
+            $documents->whereNotExists(function ($query) use ($context, $partyType, $sourceType, $docKey) {
+                $query->selectRaw('1')
+                    ->from('account_open_items')
+                    ->where('account_open_items.company_id', $context->companyId)
+                    ->where('account_open_items.branch_id', $context->branchId)
+                    ->where('account_open_items.party_type', $partyType)
+                    ->where('account_open_items.source_type', $sourceType)
+                    ->whereNotNull('account_open_items.source_id')
+                    ->whereColumn('account_open_items.source_id', $docKey);
+            });
         }
 
         return $open + $documents->whereColumn('paid_amount', '<', 'grand_total')
             ->sum(DB::raw('(grand_total - paid_amount) / COALESCE(NULLIF(exchange_rate, 0), 1)'));
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function dateBounds(string $startDate, string $endDate): array
+    {
+        return [
+            $startDate,
+            CarbonImmutable::parse($endDate)->addDay()->toDateString(),
+        ];
+    }
+
+    /** @return array<int, int> */
+    private function scopedWarehouseIds(CompanyContext $context, int $warehouseId): array
+    {
+        if ($warehouseId > 0) {
+            return [$warehouseId];
+        }
+        static $cache = [];
+        $reqKey = app()->bound('request') ? (string) spl_object_id(request()) : 'cli';
+        $key = $reqKey.':'.$context->companyId.':'.$context->branchId;
+        return $cache[$key] ??= Warehouse::where('branch_id', $context->branchId)->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
     private function dashboardLedger(CompanyContext $context, FinancialReportService $reports): ?Builder
@@ -619,11 +661,14 @@ class HomeController extends Controller
     {
         $context = request()->attributes->get(CompanyContext::class);
         $query = $model::query();
-        $warehouses = Warehouse::where('branch_id', $context->branchId)
-            ->when($warehouseId, fn ($warehouses) => $warehouses->whereKey($warehouseId))->select('id');
+        $warehouseIds = $this->scopedWarehouseIds($context, $warehouseId);
         $column = $query->qualifyColumn('warehouse_id');
-        return $query->where(function ($query) use ($column, $warehouses, $model, $warehouseId) {
-            $query->whereIn($column, $warehouses);
+        return $query->where(function ($query) use ($column, $warehouseIds, $model, $warehouseId) {
+            if ($warehouseIds === []) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn($column, $warehouseIds);
+            }
             if (!$warehouseId && in_array($model, [Expense::class, Income::class], true)) {
                 $query->orWhereNull($column);
             }
@@ -666,12 +711,21 @@ class HomeController extends Controller
         // Initialize total product cost
         $product_cost = 0;
 
+        $productIds = collect($product_sale_data)->pluck('product_id')->filter()->unique()->all();
+        if ($productIds === []) {
+            return 0;
+        }
+        $productsById = Product::select('id', 'type', 'product_list', 'variant_list', 'qty_list')
+            ->whereIn('id', $productIds)
+            ->get()
+            ->keyBy('id');
+        $units = Unit::select('id', 'operator', 'operation_value')->get();
+
         // Loop through each sold product entry
         foreach ($product_sale_data as $key => $product_sale) {
 
             // Fetch product details for the sold product
-            $product_data = Product::select('type', 'product_list', 'variant_list', 'qty_list')
-                ->find($product_sale->product_id);
+            $product_data = $productsById->get($product_sale->product_id);
 
             // If product is a combo (bundle of multiple products)
             if($product_data && $product_data->type == 'combo') {
@@ -714,9 +768,6 @@ class HomeController extends Controller
 
                     // Calculate sold quantity of this sub-product in the combo
                     $sold_qty = ($product_sale->sold_qty - $product_sale->return_qty) * $qty_list[$index];
-
-                    // Fetch all unit conversion data
-                    $units = Unit::select('id', 'operator', 'operation_value')->get();
 
                     // Loop through all purchases for this product
                     foreach ($product_purchase_data as $key => $product_purchase) {
@@ -782,9 +833,6 @@ class HomeController extends Controller
                 $total_received_qty = 0;
                 $total_purchased_amount = 0;
 
-                // Fetch all unit conversion data
-                $units = Unit::select('id', 'operator', 'operation_value')->get();
-
                 // Convert sold quantity into base unit if sale unit is defined
                 if($product_sale->sale_unit_id) {
                     $sale_unit_data = $units->where('id', $product_sale->sale_unit_id)->first();
@@ -834,21 +882,40 @@ class HomeController extends Controller
 
     public function myTransaction($year, $month)
     {
-        $start = 1;
         $number_of_day = date('t', mktime(0, 0, 0, $month, 1, $year));
-        while($start <= $number_of_day)
-        {
-            if($start < 10)
-                $date = $year.'-'.$month.'-0'.$start;
-            else
-                $date = $year.'-'.$month.'-'.$start;
-            $sale_generated[$start] = Sale::whereDate('created_at', $date)->where('user_id', Auth::id())->whereNull('deleted_at')->count();
-            $sale_grand_total[$start] = Sale::whereDate('created_at', $date)->where('user_id', Auth::id())->whereNull('deleted_at')->sum(DB::raw('grand_total / exchange_rate'));
-            $purchase_generated[$start] = Purchase::whereDate('created_at', $date)->where('user_id', Auth::id())->whereNull('deleted_at')->count();
-            $purchase_grand_total[$start] = Purchase::whereDate('created_at', $date)->where('user_id', Auth::id())->whereNull('deleted_at')->sum(DB::raw('grand_total / exchange_rate'));
-            $quotation_generated[$start] = Quotation::whereDate('created_at', $date)->where('user_id', Auth::id())->count();
-            $quotation_grand_total[$start] = Quotation::whereDate('created_at', $date)->where('user_id', Auth::id())->sum('grand_total');
-            $start++;
+        $monthStart = sprintf('%04d-%02d-01 00:00:00', (int) $year, (int) $month);
+        $monthEnd = sprintf('%04d-%02d-%02d 23:59:59', (int) $year, (int) $month, $number_of_day);
+        $userId = Auth::id();
+
+        $salesByDay = Sale::whereNull('deleted_at')
+            ->where('user_id', $userId)
+            ->where('created_at', '>=', $monthStart)
+            ->where('created_at', '<=', $monthEnd)
+            ->selectRaw('SUBSTR(created_at, 1, 10) as day_key, COUNT(*) as cnt, COALESCE(SUM(grand_total / COALESCE(NULLIF(exchange_rate, 0), 1)), 0) as total')
+            ->groupBy('day_key')->get()->keyBy('day_key');
+
+        $purchasesByDay = Purchase::whereNull('deleted_at')
+            ->where('user_id', $userId)
+            ->where('created_at', '>=', $monthStart)
+            ->where('created_at', '<=', $monthEnd)
+            ->selectRaw('SUBSTR(created_at, 1, 10) as day_key, COUNT(*) as cnt, COALESCE(SUM(grand_total / COALESCE(NULLIF(exchange_rate, 0), 1)), 0) as total')
+            ->groupBy('day_key')->get()->keyBy('day_key');
+
+        $quotationsByDay = Quotation::where('user_id', $userId)
+            ->where('created_at', '>=', $monthStart)
+            ->where('created_at', '<=', $monthEnd)
+            ->selectRaw('SUBSTR(created_at, 1, 10) as day_key, COUNT(*) as cnt, COALESCE(SUM(grand_total), 0) as total')
+            ->groupBy('day_key')->get()->keyBy('day_key');
+
+        $sale_generated = $sale_grand_total = $purchase_generated = $purchase_grand_total = $quotation_generated = $quotation_grand_total = [];
+        for ($start = 1; $start <= $number_of_day; $start++) {
+            $date = sprintf('%04d-%02d-%02d', (int) $year, (int) $month, $start);
+            $sale_generated[$start] = (int) ($salesByDay[$date]->cnt ?? 0);
+            $sale_grand_total[$start] = (float) ($salesByDay[$date]->total ?? 0);
+            $purchase_generated[$start] = (int) ($purchasesByDay[$date]->cnt ?? 0);
+            $purchase_grand_total[$start] = (float) ($purchasesByDay[$date]->total ?? 0);
+            $quotation_generated[$start] = (int) ($quotationsByDay[$date]->cnt ?? 0);
+            $quotation_grand_total[$start] = (float) ($quotationsByDay[$date]->total ?? 0);
         }
         $start_day = date('w', strtotime($year.'-'.$month.'-01')) + 1;
         $prev_year = date('Y', strtotime('-1 month', strtotime($year.'-'.$month.'-01')));

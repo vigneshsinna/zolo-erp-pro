@@ -1,9 +1,9 @@
 @php
     // Layout: documents/ZOLOERP_SIDEBAR_INFORMATION_ARCHITECTURE_PLAN.md — business domains, capability/permission gated.
-    $nav = new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null);
+    $nav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null);
     $role = $role ?? (\Spatie\Permission\Models\Role::find(Auth::user()->role_id ?? 1));
     $navigationContext = $nav->context;
-    $activeCompany = $navigationContext ? \App\Models\Company::find($navigationContext->companyId) : null;
+    $activeCompany = $activeCompany ?? ($navigationContext ? \App\Models\Company::find($navigationContext->companyId) : null);
     $companyIndustry = $activeCompany?->industry;
     $isAdmin = $nav->isAdmin;
     $canNavigate = fn ($permission) => $nav->can($permission);

@@ -138,11 +138,15 @@ class ProductController extends Controller
         }
 
         // One authorized stock query owns filtering, displayed quantity and quantity ordering.
+        $allowedWarehouseIds = ($context && $warehouse_id === 0)
+            ? Warehouse::forCompany($context)->pluck('id')->all()
+            : [];
         $visibleStock = Product_Warehouse::query()
-            ->when($context, fn ($q) => $q->forCompany($context)
-                ->whereHas('product', fn ($product) => $product->forCompany($context))
-                ->whereHas('warehouse', fn ($warehouse) => $warehouse->forCompany($context)))
+            ->when($context, fn ($q) => $q->forCompany($context))
             ->when($warehouse_id > 0, fn ($q) => $q->where('product_warehouse.warehouse_id', $warehouse_id))
+            ->when($context && $warehouse_id === 0, fn ($q) => $allowedWarehouseIds === []
+                ? $q->whereRaw('1 = 0')
+                : $q->whereIn('product_warehouse.warehouse_id', $allowedWarehouseIds))
             ->whereColumn('product_warehouse.product_id', 'products.id')
             ->selectRaw('COALESCE(SUM(product_warehouse.qty), 0)');
 

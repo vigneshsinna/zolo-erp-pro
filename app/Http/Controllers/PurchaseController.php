@@ -98,10 +98,15 @@ class PurchaseController extends Controller
             $currency_list = Currency::where('is_active', true)->get();
             // Purchase orders (status 4) live in the order register; they are not bills and owe nothing yet.
             $bills = fn () => Purchase::query()->when(config('commercial.enabled'), fn ($q) => $q->where('status', '!=', 4));
-            $todayPurchasesAmount = $bills()->whereDate('created_at', date('Y-m-d'))->sum('grand_total');
-            $todayPurchasesCount = $bills()->whereDate('created_at', date('Y-m-d'))->count();
-            $totalPaid = $bills()->sum('paid_amount');
-            $totalDue = $bills()->selectRaw('SUM(grand_total - paid_amount) as due')->value('due') ?? 0;
+            $todayStart = date('Y-m-d 00:00:00');
+            $todayEnd = date('Y-m-d 23:59:59');
+            $todayAgg = $bills()->where('created_at', '>=', $todayStart)->where('created_at', '<=', $todayEnd)
+                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(grand_total), 0) as amt')->first();
+            $overallAgg = $bills()->selectRaw('COALESCE(SUM(paid_amount), 0) as paid, COALESCE(SUM(grand_total - paid_amount), 0) as due')->first();
+            $todayPurchasesAmount = (float) ($todayAgg->amt ?? 0);
+            $todayPurchasesCount = (int) ($todayAgg->cnt ?? 0);
+            $totalPaid = (float) ($overallAgg->paid ?? 0);
+            $totalDue = (float) ($overallAgg->due ?? 0);
             $lims_supplier_list = Supplier::where('is_active', true)->select('id', 'name', 'company_name', 'phone_number', 'tax_no', 'vat_number', 'address', 'city', 'state', 'postal_code', 'credit_days', 'purchase_defaults')->limit(200)->get();
             $recent_bills = $bills()->with('supplier:id,name,company_name,phone_number')
                 ->latest('id')
@@ -735,7 +740,14 @@ class PurchaseController extends Controller
         $purchase_status = $request->input('purchase_status');
         $payment_status = $request->input('payment_status');
 
-        $q = Purchase::whereDate('created_at', '>=' ,$request->input('starting_date'))->whereDate('created_at', '<=' ,$request->input('ending_date'));
+        $startingDate = $request->input('starting_date');
+        $endingDate = $request->input('ending_date');
+        $startDt = $startingDate ?: null;
+        $endNextDt = $endingDate ? date('Y-m-d', strtotime($endingDate.' +1 day')) : null;
+
+        $q = Purchase::query()
+            ->when($startDt, fn ($q) => $q->where('purchases.created_at', '>=', $startDt))
+            ->when($endNextDt, fn ($q) => $q->where('purchases.created_at', '<', $endNextDt));
         //check staff access
         $this->staffAccessCheck($q);
         if($warehouse_id)
@@ -776,8 +788,8 @@ class PurchaseController extends Controller
         }
         if(empty($request->input('search.value'))) {
             $q = Purchase::with('supplier', 'warehouse','products')
-                ->whereDate('created_at', '>=' ,$request->input('starting_date'))
-                ->whereDate('created_at', '<=' ,$request->input('ending_date'))
+                ->when($startDt, fn ($q) => $q->where('purchases.created_at', '>=', $startDt))
+                ->when($endNextDt, fn ($q) => $q->where('purchases.created_at', '<', $endNextDt))
                 ->offset($start)
                 ->limit($limit)
                 ->orderBy($order, $dir);
@@ -811,10 +823,8 @@ class PurchaseController extends Controller
                 ->leftJoin('suppliers', 'purchases.supplier_id', '=', 'suppliers.id')
                 ->leftJoin('products', 'product_purchases.product_id', '=', 'products.id')
                 ->whereNull('purchases.deleted_at')
-                ->whereBetween(DB::raw('DATE(purchases.created_at)'), [
-                    $request->input('starting_date'),
-                    $request->input('ending_date')
-                ]);
+                ->when($startDt, fn ($q) => $q->where('purchases.created_at', '>=', $startDt))
+                ->when($endNextDt, fn ($q) => $q->where('purchases.created_at', '<', $endNextDt));
 
             // ✅ APPLY FILTERS FIRST (DO NOT MOVE THESE)
             if ($warehouse_id) {

@@ -128,6 +128,7 @@ class RoleController extends Controller
         }
 
         cache()->forget('permissions');
+        cache()->put('rbac_cache_version', (int) round(microtime(true) * 1000), 86400 * 30);
 
         return redirect('role')->with('message', __('db.Permission updated successfully'));
     }
