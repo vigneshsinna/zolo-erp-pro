@@ -1621,11 +1621,13 @@
                 }
 
                 const btnBar = $('<div class="d-flex flex-wrap align-items-center"></div>');
-                const btnChoose = $('<button type="button" class="btn btn-xs btn-outline-secondary mr-1 mb-1 ai-btn-pick-entity"><i class="dripicons-search mr-1"></i>' + (isResolved ? 'Change' : 'Select') + '</button>');
+                const btnBrowseClass = entityType === 'warehouse' ? ' ai-btn-browse-warehouse' : '';
+                const btnChoose = $('<button type="button" class="btn btn-xs btn-outline-secondary mr-1 mb-1 ai-btn-pick-entity' + btnBrowseClass + '"><i class="dripicons-search mr-1"></i>' + (isResolved ? 'Change' : 'Select') + '</button>');
                 const canCreate = !reqIssue || !Array.isArray(reqIssue.resolution_options) || reqIssue.resolution_options.some(function (o) { return o.key === 'create_new' && o.can_create !== false; });
                 btnBar.append(btnChoose);
 
-                const slotContainer = $('<div class="ai-inline-slot-container mt-2 d-none"></div>');
+                const slotEditClass = entityType === 'warehouse' ? ' ai-edit-picker-container' : '';
+                const slotContainer = $('<div class="ai-inline-slot-container ai-entity-picker-slot' + slotEditClass + ' mt-2 d-none"></div>');
                 btnChoose.on('click', function () {
                     if (!slotContainer.hasClass('d-none') && slotContainer.find('.ai-entity-picker').length > 0) {
                         slotContainer.addClass('d-none').empty();

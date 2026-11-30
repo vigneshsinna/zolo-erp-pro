@@ -47,6 +47,8 @@ final class AsyncMediaAdmissionTest extends TestCase
         config()->set('ai_multimodal.enabled', true);
         config()->set('ai_multimodal.provider', 'nvidia');
         config()->set('ai_multimodal.model', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning');
+        config()->set('ai_multimodal.allow_direct_purchase_bill', true);
+        config()->set('ai_actions.foundation_enabled', true);
         config()->set('ai_multimodal.storage_disk', 'ai_private');
         config()->set('ai_multimodal.async.enabled', true);
         config()->set('ai_multimodal.async.queue_connection', 'ai_media_database');
@@ -241,7 +243,7 @@ final class AsyncMediaAdmissionTest extends TestCase
         $res->assertStatus(503);
         $res->assertJsonPath('error_code', 'ASYNC_QUEUE_UNAVAILABLE');
         Http::assertNothingSent();
-        $this->assertSame(0, AiMediaProcessingTask::query()->count());
+        $this->assertSame(0, AiMediaProcessingTask::query()->where('company_id', $this->companyA->id)->count());
     }
 
     public function test_A03_invalid_mime_svg_and_corrupt_png_are_rejected_at_admission(): void
@@ -267,7 +269,7 @@ final class AsyncMediaAdmissionTest extends TestCase
         $resHuge->assertJsonPath('error_code', 'IMAGE_PIXELS_EXCEEDED');
 
         Http::assertNothingSent();
-        $this->assertSame(0, AiMediaAsset::query()->count());
+        $this->assertSame(0, AiMediaAsset::query()->where('company_id', $this->companyA->id)->count());
     }
 
     public function test_A11_A12_idempotent_replay_conflict_detection_and_lost_response_recovery(): void

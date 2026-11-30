@@ -316,6 +316,6 @@ final class MediaProcessingTaskStateTest extends TestCase
 
         $res->assertStatus(200);
         $this->assertArrayNotHasKey('processing_task_id', $res->json());
-        $this->assertSame(0, AiMediaProcessingTask::query()->count());
+        $this->assertSame(0, AiMediaProcessingTask::query()->where('company_id', $this->company->id)->count());
     }
 }

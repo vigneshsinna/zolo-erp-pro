@@ -86,7 +86,7 @@
                         </div>
                         <div class="dev-field">
                             <label>SaaS Plan *</label>
-                            <select name="saas_plan" class="form-control" required>
+                            <select name="saas_plan" id="dev-new-plan" class="form-control" required>
                                 @foreach($plans->where('is_active', true) as $plan)
                                     <option value="{{ $plan->code }}" @selected($plan->code === 'starter')>{{ $plan->name }} ({{ $plan->currency_code }} {{ number_format((float) $plan->price, 0) }})</option>
                                 @endforeach
@@ -94,7 +94,7 @@
                         </div>
                         <div class="dev-field">
                             <label>Billing Cycle</label>
-                            <select name="billing_cycle" class="form-control">
+                            <select name="billing_cycle" id="dev-new-cycle" class="form-control">
                                 <option value="">From Plan</option>
                                 @foreach(\App\Services\Platform\LicenseService::CYCLES as $cycle)
                                     <option value="{{ $cycle }}">{{ ucfirst($cycle) }}</option>
@@ -103,7 +103,7 @@
                         </div>
                         <div class="dev-field">
                             <label>Expires On</label>
-                            <input type="date" name="expires_at" class="form-control">
+                            <input type="date" name="expires_at" id="dev-new-expires" class="form-control">
                         </div>
                         <div class="dev-field">
                             <label>Timezone *</label>
@@ -363,12 +363,12 @@
                             @endif
                         </div>
 
-                        <form method="POST" action="{{ route('developer.tenants.plan', $selId) }}">
+                        <form method="POST" action="{{ route('developer.tenants.plan', $selId) }}" id="dev-plan-form">
                             @csrf
                             <div class="dev-form-grid">
                                 <div class="dev-field">
                                     <label>Subscription Plan</label>
-                                    <select name="saas_plan" class="form-control">
+                                    <select name="saas_plan" id="dev-contract-plan" class="form-control">
                                         <option value="custom" @selected(!$lic['plan'])>Custom (Manual Modules)</option>
                                         @foreach($plans as $plan)
                                             <option value="{{ $plan->code }}" @selected(($lic['plan']['id'] ?? null) === $plan->id)>{{ $plan->name }} ({{ $plan->currency_code }} {{ number_format((float) $plan->price, 0) }}/{{ $plan->billing_cycle }})</option>
@@ -377,7 +377,7 @@
                                 </div>
                                 <div class="dev-field">
                                     <label>Status</label>
-                                    <select name="status" class="form-control">
+                                    <select name="status" id="dev-contract-status" class="form-control">
                                         @foreach(\App\Services\Platform\LicenseService::STATUSES as $st)
                                             <option value="{{ $st }}" @selected(($lic['raw_status'] ?? 'active') === $st)>{{ ucfirst($st) }}</option>
                                         @endforeach
@@ -385,7 +385,7 @@
                                 </div>
                                 <div class="dev-field">
                                     <label>Billing Cycle</label>
-                                    <select name="billing_cycle" class="form-control">
+                                    <select name="billing_cycle" id="dev-contract-cycle" class="form-control">
                                         @foreach(\App\Services\Platform\LicenseService::CYCLES as $cycle)
                                             <option value="{{ $cycle }}" @selected(($lic['billing_cycle'] ?? 'monthly') === $cycle)>{{ ucfirst($cycle) }}</option>
                                         @endforeach
@@ -393,30 +393,28 @@
                                 </div>
                                 <div class="dev-field">
                                     <label>Starts At</label>
-                                    <input type="date" name="starts_at" class="form-control" value="{{ $lic['starts_at'] ?? now()->toDateString() }}">
+                                    <input type="date" name="starts_at" id="dev-contract-starts" class="form-control" value="{{ $lic['starts_at'] ?? now()->toDateString() }}">
                                 </div>
                                 <div class="dev-field">
                                     <label>Expires At (blank = lifetime)</label>
-                                    <input type="date" name="expires_at" class="form-control" value="{{ $lic['expires_at'] }}">
+                                    <input type="date" name="expires_at" id="dev-contract-expires" class="form-control" value="{{ $lic['expires_at'] }}">
                                 </div>
                                 <div class="dev-field">
                                     <label>Grace Ends At</label>
-                                    <input type="date" name="grace_ends_at" class="form-control" value="{{ $lic['grace_ends_at'] }}">
+                                    <input type="date" name="grace_ends_at" id="dev-contract-grace" class="form-control" value="{{ $lic['grace_ends_at'] }}">
                                 </div>
                             </div>
 
                             <div class="dev-quota-grid mt-2">
                                 @foreach(['users' => 'Max Users', 'branches' => 'Max Branches', 'warehouses' => 'Max Warehouses', 'monthly_invoices' => 'Max Monthly Invoices'] as $qKey => $qLabel)
                                     @php $used = $usage[$qKey]; $max = $limits[$qKey]; $customMax = $lic['custom_limits'][$qKey] ?? null; @endphp
-                                    <div class="dev-quota-box">
+                                    <div class="dev-quota-box" data-quota-key="max_{{ $qKey }}" data-used="{{ $used }}">
                                         <div class="dev-quota-top">
                                             <span>{{ $qLabel }}</span>
-                                            <span>{{ $used }} / {{ $max ?? 'Unlimited' }}</span>
+                                            <span data-quota-readout>{{ $used }} / {{ $max ?? 'Unlimited' }}</span>
                                         </div>
-                                        @if($max)
-                                            <progress class="dev-meter" value="{{ min($used, $max) }}" max="{{ $max }}"></progress>
-                                        @endif
-                                        <input type="number" min="0" name="max_{{ $qKey }}" class="form-control form-control-sm" value="{{ $customMax }}" placeholder="Override (effective: {{ $max ?? 'Unlimited' }})">
+                                        <progress class="dev-meter {{ $max ? '' : 'is-hidden' }}" data-quota-meter value="{{ $max ? min($used, $max) : 0 }}" max="{{ $max ?: 1 }}"></progress>
+                                        <input type="number" min="0" name="max_{{ $qKey }}" class="form-control form-control-sm" data-quota-input value="{{ $customMax }}" placeholder="Override (effective: {{ $max ?? 'Unlimited' }})">
                                     </div>
                                 @endforeach
                             </div>
@@ -438,23 +436,21 @@
                                         $aiEff = $aiLimits[$aq['key']] ?? null;
                                         $aiCust = $customAi[$aq['key']] ?? null;
                                     @endphp
-                                    <div class="dev-quota-box">
+                                    <div class="dev-quota-box" data-quota-key="{{ $aq['field'] }}" data-used="{{ $aiUsed }}">
                                         <div class="dev-quota-top">
                                             <span>{{ $aq['label'] }}</span>
-                                            <span>{{ number_format($aiUsed) }} / {{ $aiEff === null ? 'Unlimited' : number_format((int) $aiEff) }}</span>
+                                            <span data-quota-readout>{{ number_format($aiUsed) }} / {{ $aiEff === null ? 'Unlimited' : number_format((int) $aiEff) }}</span>
                                         </div>
-                                        @if($aiEff !== null && $aiEff > 0)
-                                            <progress class="dev-meter" value="{{ min($aiUsed, $aiEff) }}" max="{{ $aiEff }}"></progress>
-                                        @endif
-                                        <input type="number" min="0" name="{{ $aq['field'] }}" class="form-control form-control-sm" value="{{ $aiCust }}" placeholder="Blank = inherit ({{ $aiEff === null ? 'Unlimited' : $aiEff }})">
+                                        <progress class="dev-meter {{ ($aiEff !== null && $aiEff > 0) ? '' : 'is-hidden' }}" data-quota-meter value="{{ ($aiEff !== null && $aiEff > 0) ? min($aiUsed, $aiEff) : 0 }}" max="{{ ($aiEff !== null && $aiEff > 0) ? $aiEff : 1 }}"></progress>
+                                        <input type="number" min="0" name="{{ $aq['field'] }}" class="form-control form-control-sm" data-quota-input value="{{ $aiCust }}" placeholder="Blank = inherit ({{ $aiEff === null ? 'Unlimited' : $aiEff }})">
                                     </div>
                                 @endforeach
-                                <div class="dev-quota-box">
+                                <div class="dev-quota-box" id="dev-ai-ro-box">
                                     <div class="dev-quota-top">
                                         <span>AI Execution Mode</span>
-                                        <span>{{ ($aiLimits['read_only'] ?? true) ? 'Read-Only' : 'Read + Write' }}</span>
+                                        <span id="dev-ai-ro-label">{{ ($aiLimits['read_only'] ?? true) ? 'Read-Only' : 'Read + Write' }}</span>
                                     </div>
-                                    <select name="ai_read_only" class="form-control form-control-sm">
+                                    <select name="ai_read_only" id="dev-contract-ai-ro" class="form-control form-control-sm">
                                         @php $custRo = $customAi['read_only'] ?? null; @endphp
                                         <option value="" @selected($custRo === null)>Inherit from plan</option>
                                         <option value="1" @selected($custRo === true)>Force Read-Only AI</option>
@@ -479,8 +475,8 @@
 
                             <div class="dev-inline mt-2">
                                 <input name="notes" class="form-control form-control-sm" value="{{ $lic['notes'] }}" placeholder="Contract / renewal notes">
-                                <label class="mb-0 dev-muted"><input type="checkbox" name="keep_overrides" value="1"> Keep custom module overrides</label>
-                                <button type="submit" class="btn btn-primary btn-sm"><i class="dripicons-checkmark"></i> Save Plan &amp; Quotas</button>
+                                <label class="mb-0 dev-muted"><input type="checkbox" name="keep_overrides" id="dev-keep-overrides" value="1"> Keep custom module overrides</label>
+                                <button type="submit" class="btn btn-primary btn-sm"><i class="dripicons-checkmark"></i> Save Plan, Quotas &amp; Modules</button>
                             </div>
                         </form>
                     </div>
@@ -490,26 +486,55 @@
                         @csrf
                         <div class="dev-card-head">
                             <div>
-                                <h2><i class="dripicons-toggles" aria-hidden="true"></i> Module Licensing ({{ $selectedTenant['licensed_count'] }}/{{ $selectedTenant['total_modules'] }} licensed)</h2>
+                                <h2>
+                                    <i class="dripicons-toggles" aria-hidden="true"></i>
+                                    Module Licensing
+                                    <span class="dev-badge dev-badge-primary" id="dev-mod-count-badge">{{ $selectedTenant['licensed_count'] }}/{{ $selectedTenant['total_modules'] }} licensed</span>
+                                </h2>
                                 <p class="dev-muted">Controls both navigation availability and server-side capability/API access across ERP and AI modules.</p>
                             </div>
                             <div class="dev-inline">
+                                <button type="button" class="btn btn-secondary btn-sm" id="dev-modules-plan">Plan Defaults</button>
                                 <button type="button" class="btn btn-secondary btn-sm" id="dev-modules-all">Select All {{ $stats['modules_total'] }}</button>
                                 <button type="button" class="btn btn-secondary btn-sm" id="dev-modules-core">Core Only</button>
                                 <button type="submit" class="btn btn-primary btn-sm"><i class="dripicons-checkmark"></i> Save Module Licenses</button>
                             </div>
                         </div>
 
+                        <div class="dev-mod-toolbar">
+                            <input type="search" id="dev-mod-search" class="form-control dev-mod-search" placeholder="Search modules by name, key, or dependency...">
+                            <div class="dev-mod-pills" role="group" aria-label="Filter modules by license state">
+                                <button type="button" class="dev-mod-pill is-active" data-mod-filter="all">All ({{ $stats['modules_total'] }})</button>
+                                <button type="button" class="dev-mod-pill" data-mod-filter="licensed">Active</button>
+                                <button type="button" class="dev-mod-pill" data-mod-filter="locked">Locked</button>
+                                <button type="button" class="dev-mod-pill" data-mod-filter="addon">Add-ons</button>
+                                <button type="button" class="dev-mod-pill" data-mod-filter="ai">AI Layer</button>
+                            </div>
+                        </div>
+
                         <div class="dev-module-groups">
                             @foreach($moduleGroups as $groupKey => $items)
-                                <div class="dev-module-group">
-                                    <div class="dev-module-group-title">{{ $moduleGroupLabels[$groupKey] ?? ucfirst($groupKey) }} ({{ $items->count() }})</div>
+                                @php
+                                    $groupActiveCount = $items->filter(fn ($m) => !empty(($lic['modules'][$m['key']]['licensed'] ?? false)))->count();
+                                    $hasNonCore = $items->contains(fn ($m) => empty($m['is_core']));
+                                @endphp
+                                <div class="dev-module-group" data-mod-group="{{ $groupKey }}">
+                                    <div class="dev-module-group-head">
+                                        <div class="dev-module-group-title">{{ $moduleGroupLabels[$groupKey] ?? ucfirst($groupKey) }}</div>
+                                        <div class="dev-group-actions">
+                                            <span class="dev-badge dev-badge-neutral" data-group-count>{{ $groupActiveCount }}/{{ $items->count() }}</span>
+                                            @if($hasNonCore)
+                                                <button type="button" class="dev-group-toggle-btn" data-group-toggle="{{ $groupKey }}">Toggle Group</button>
+                                            @endif
+                                        </div>
+                                    </div>
                                     @foreach($items as $mod)
                                         @php
                                             $mState = $lic['modules'][$mod['key']] ?? ['licensed' => false, 'source' => 'unlicensed', 'expires_at' => null];
                                             $isCore = $mod['is_core'];
                                             $checked = !empty($mState['licensed']);
                                             $src = $mState['source'];
+                                            $hasExpiry = !empty($mState['expires_at']);
                                             $srcBadge = match ($src) {
                                                 'core' => ['Core', 'dev-badge-neutral'],
                                                 'plan' => ['Plan', 'dev-badge-primary'],
@@ -520,16 +545,24 @@
                                                 default => ['Locked', 'dev-badge-neutral'],
                                             };
                                         @endphp
-                                        <div class="dev-module-row">
+                                        <div class="dev-module-row {{ $checked ? 'is-licensed' : 'is-locked' }}"
+                                             data-mod-row
+                                             data-key="{{ $mod['key'] }}"
+                                             data-group="{{ $groupKey }}"
+                                             data-source="{{ $src }}"
+                                             data-search="{{ strtolower($mod['name'].' '.$mod['key'].' '.implode(' ', $mod['dependencies'])) }}">
                                             <label class="dev-module-check">
-                                                <input type="checkbox"
-                                                    name="modules[]"
-                                                    value="{{ $mod['key'] }}"
-                                                    class="dev-mod-cb"
-                                                    data-key="{{ $mod['key'] }}"
-                                                    data-deps="{{ implode(',', $mod['dependencies']) }}"
-                                                    @checked($checked)
-                                                    @disabled($isCore)>
+                                                <span class="dev-switch">
+                                                    <input type="checkbox"
+                                                        name="modules[]"
+                                                        value="{{ $mod['key'] }}"
+                                                        class="dev-mod-cb"
+                                                        data-key="{{ $mod['key'] }}"
+                                                        data-deps="{{ implode(',', $mod['dependencies']) }}"
+                                                        @checked($checked)
+                                                        @disabled($isCore)>
+                                                    <span class="dev-switch-track" aria-hidden="true"></span>
+                                                </span>
                                                 <span>
                                                     {{ $mod['name'] }}
                                                     <span class="dev-module-sub">
@@ -539,11 +572,17 @@
                                                 </span>
                                             </label>
                                             <div class="dev-module-side">
-                                                <span class="dev-badge {{ $srcBadge[1] }}">{{ $srcBadge[0] }}</span>
+                                                <span class="dev-badge {{ $srcBadge[1] }}" data-mod-badge>{{ $srcBadge[0] }}</span>
                                                 @unless($isCore)
+                                                    <button type="button"
+                                                        class="dev-expiry-toggle {{ $hasExpiry ? 'has-expiry' : '' }}"
+                                                        data-expiry-toggle
+                                                        title="Set optional module expiry date">
+                                                        {{ $hasExpiry ? 'Exp: '.$mState['expires_at'] : '+ Expiry' }}
+                                                    </button>
                                                     <input type="date"
                                                         name="expiries[{{ $mod['key'] }}]"
-                                                        class="form-control dev-module-expiry"
+                                                        class="form-control dev-module-expiry {{ $hasExpiry ? '' : 'is-hidden' }}"
                                                         value="{{ $mState['expires_at'] }}"
                                                         title="Optional add-on expiry date">
                                                 @endunless
@@ -910,51 +949,108 @@
 
         <div class="dev-card">
             <div class="dev-card-head">
-                <h2><i class="dripicons-user-group" aria-hidden="true"></i> Tenant Admin Logins</h2>
+                <div>
+                    <h2><i class="dripicons-user-group" aria-hidden="true"></i> Tenant Admin Logins</h2>
+                    <p class="dev-muted">Shows self-registered customer admins (Trial or Razorpay Paid) and manually created admins assigned to companies or groups.</p>
+                </div>
                 <span class="dev-badge dev-badge-neutral">Cross-Subscriber Assignment Strictly Blocked</span>
             </div>
-            <form method="POST" action="{{ route('developer.admins.store') }}" class="dev-add-admin">
+            <form method="POST" action="{{ route('developer.admins.store') }}" class="dev-add-admin" data-admin-assign-form>
                 @csrf
                 <div class="dev-field"><label>Name *</label><input name="name" class="form-control" value="{{ old('name') }}" required maxlength="255"></div>
                 <div class="dev-field"><label>Email (login) *</label><input name="email" type="email" class="form-control" value="{{ old('email') }}" required maxlength="255"></div>
                 <div class="dev-field"><label>Password (8+) *</label><input name="password" type="password" class="form-control" required minlength="8" maxlength="100" autocomplete="new-password"></div>
-                <div class="dev-company-ticks" role="group" aria-label="Companies">
-                    @foreach($allTenants as $t)
-                        <label><input type="checkbox" name="company_ids[]" value="{{ $t['id'] }}" @checked(in_array($t['id'], old('company_ids', [$selectedTenant['id'] ?? 0])))> {{ $t['label'] }}</label>
-                    @endforeach
+                <div class="dev-admin-assign-wrap">
+                    @if($groups->isNotEmpty())
+                        <div class="dev-group-ticks" role="group" aria-label="Company Groups">
+                            <span class="dev-muted">Groups:</span>
+                            @foreach($groups as $g)
+                                <label><input type="checkbox" name="group_ids[]" value="{{ $g->id }}" data-group-tick="{{ $g->id }}" @checked(in_array($g->id, old('group_ids', [])))> {{ $g->name }}</label>
+                            @endforeach
+                        </div>
+                    @endif
+                    <div class="dev-company-ticks" role="group" aria-label="Companies">
+                        @foreach($allTenants as $t)
+                            <label><input type="checkbox" name="company_ids[]" value="{{ $t['id'] }}" data-company-group="{{ $t['group_id'] ?? '' }}" @checked(in_array($t['id'], old('company_ids', [$selectedTenant['id'] ?? 0])))> {{ $t['label'] }}</label>
+                        @endforeach
+                    </div>
                 </div>
                 <button class="btn btn-primary btn-sm"><i class="dripicons-plus"></i> Add Admin</button>
             </form>
             <div class="dev-table-wrap">
                 <table class="table dev-table">
-                    <thead><tr><th>Admin</th><th>Assigned Tenants</th><th>Status</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Admin</th><th>Assigned Tenants &amp; Groups</th><th>Status</th><th>Actions</th></tr></thead>
                     <tbody>
                     @forelse($admins as $admin)
-                        @php $mine = $memberships[$admin->id] ?? []; @endphp
+                        @php
+                            $mine = $memberships[$admin->id] ?? [];
+                            $myGroups = $groupMemberships[$admin->id] ?? [];
+                            $reg = $adminRegistrations->get($admin->id);
+                        @endphp
                         <tr>
-                            <td><strong>{{ $admin->name }}</strong><br><span class="dev-muted">{{ $admin->email }}</span></td>
                             <td>
-                                <form method="POST" action="{{ route('developer.admins.companies', $admin->id) }}" class="dev-inline">
+                                <strong>{{ $admin->name }}</strong><br>
+                                <span class="dev-muted">{{ $admin->email }}</span>
+                                <div class="dev-admin-meta">
+                                    @if($reg)
+                                        @if($reg->payment_gateway === 'free_trial')
+                                            <span class="dev-badge dev-badge-trial">Self-Registered · Trial</span>
+                                        @else
+                                            <span class="dev-badge dev-badge-active">Self-Registered · Razorpay Paid</span>
+                                        @endif
+                                        <span class="dev-badge dev-badge-neutral">{{ $industries[$reg->industry] ?? ucfirst($reg->industry) }}</span>
+                                        @if($reg->plan)
+                                            <span class="dev-badge dev-badge-primary">{{ $reg->plan->name }}</span>
+                                        @endif
+                                    @else
+                                        <span class="dev-badge dev-badge-neutral">Manual Admin</span>
+                                    @endif
+                                </div>
+                            </td>
+                            <td>
+                                <form method="POST" action="{{ route('developer.admins.companies', $admin->id) }}" class="dev-admin-assign-wrap" data-admin-assign-form>
                                     @csrf
-                                    <div class="dev-company-ticks">
-                                        @foreach($allTenants as $t)
-                                            <label><input type="checkbox" name="company_ids[]" value="{{ $t['id'] }}" @checked(in_array((int) $t['id'], $mine, true))> {{ $t['label'] }}</label>
-                                        @endforeach
+                                    @if($groups->isNotEmpty())
+                                        <div class="dev-group-ticks" role="group" aria-label="Groups for {{ $admin->name }}">
+                                            <span class="dev-muted">Groups:</span>
+                                            @foreach($groups as $g)
+                                                <label><input type="checkbox" name="group_ids[]" value="{{ $g->id }}" data-group-tick="{{ $g->id }}" @checked(in_array((int) $g->id, $myGroups, true))> {{ $g->name }}</label>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                    <div class="dev-inline">
+                                        <div class="dev-company-ticks">
+                                            @foreach($allTenants as $t)
+                                                <label title="{{ $t['industry_label'] }} · {{ $t['license']['plan']['name'] ?? 'Custom' }}">
+                                                    <input type="checkbox" name="company_ids[]" value="{{ $t['id'] }}" data-company-group="{{ $t['group_id'] ?? '' }}" @checked(in_array((int) $t['id'], $mine, true))>
+                                                    {{ $t['label'] }}
+                                                </label>
+                                            @endforeach
+                                        </div>
+                                        <button class="btn btn-secondary btn-sm">Save</button>
                                     </div>
-                                    <button class="btn btn-secondary btn-sm">Save</button>
                                 </form>
                             </td>
                             <td><span class="dev-badge {{ $admin->is_active ? 'dev-badge-active' : 'dev-badge-blocked' }}">{{ $admin->is_active ? 'Active' : 'Blocked' }}</span></td>
                             <td>
-                                <form method="POST" action="{{ route('developer.admins.password', $admin->id) }}" class="dev-inline mb-1">
-                                    @csrf
-                                    <input name="password" type="password" class="form-control form-control-sm" placeholder="New password" minlength="8" maxlength="100" required autocomplete="new-password">
-                                    <button class="btn btn-secondary btn-sm">Set</button>
-                                </form>
-                                <form method="POST" action="{{ route('developer.admins.status', $admin->id) }}" class="dev-inline">
-                                    @csrf
-                                    <button class="btn btn-sm {{ $admin->is_active ? 'btn-danger' : 'btn-primary' }}">{{ $admin->is_active ? 'Block' : 'Activate' }}</button>
-                                </form>
+                                <div class="dev-admin-actions">
+                                    <form method="POST" action="{{ route('developer.admins.password', $admin->id) }}" class="dev-inline">
+                                        @csrf
+                                        <input name="password" type="password" class="form-control form-control-sm" placeholder="New password" minlength="8" maxlength="100" required autocomplete="new-password">
+                                        <button class="btn btn-secondary btn-sm">Set</button>
+                                    </form>
+                                    <div class="dev-inline">
+                                        <form method="POST" action="{{ route('developer.admins.status', $admin->id) }}" class="dev-inline">
+                                            @csrf
+                                            <button class="btn btn-sm {{ $admin->is_active ? 'btn-danger' : 'btn-primary' }}">{{ $admin->is_active ? 'Block' : 'Activate' }}</button>
+                                        </form>
+                                        <form method="POST" action="{{ route('developer.admins.destroy', $admin->id) }}" class="dev-inline" data-confirm="Delete admin login {{ $admin->name }} ({{ $admin->email }})? They will no longer be able to sign in.">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                                        </form>
+                                    </div>
+                                </div>
                             </td>
                         </tr>
                     @empty
@@ -1031,9 +1127,57 @@
 @push('scripts')
 <script>
 (function () {
+    var plansCatalog = @json($plans->keyBy('code'));
+
+    function addDaysIso(dateStr, days) {
+        if (!dateStr) return '';
+        var d = new Date(dateStr + 'T00:00:00Z');
+        if (isNaN(d.getTime())) return '';
+        d.setUTCDate(d.getUTCDate() + days);
+        return d.toISOString().slice(0, 10);
+    }
+    function addMonthsIso(dateStr, months) {
+        if (!dateStr) return '';
+        var d = new Date(dateStr + 'T00:00:00Z');
+        if (isNaN(d.getTime())) return '';
+        d.setUTCMonth(d.getUTCMonth() + months);
+        return d.toISOString().slice(0, 10);
+    }
+    function computeDates(cycle, startsAt, trialDays, graceDays) {
+        if (!startsAt) startsAt = new Date().toISOString().slice(0, 10);
+        if (cycle === 'lifetime' || cycle === 'custom') {
+            return { startsAt: startsAt, expiresAt: '', graceEndsAt: '' };
+        }
+        var exp = '';
+        if (cycle === 'trial') {
+            exp = addDaysIso(startsAt, Math.max(1, parseInt(trialDays || 14, 10)));
+        } else if (cycle === 'yearly') {
+            exp = addMonthsIso(startsAt, 12);
+        } else {
+            exp = addMonthsIso(startsAt, 1);
+        }
+        var grace = exp ? addDaysIso(exp, Math.max(0, parseInt(graceDays || 7, 10))) : '';
+        return { startsAt: startsAt, expiresAt: exp, graceEndsAt: grace };
+    }
+
+    var themeBtn = document.getElementById('dev-theme-toggle');
+    if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+            var isDark = document.body.classList.toggle('dark-mode');
+            document.cookie = 'theme=' + (isDark ? 'dark' : 'light') + '; path=/; max-age=31536000';
+        });
+    }
     document.querySelectorAll('[data-section-toggle]').forEach(function (toggle) {
         toggle.addEventListener('change', function () {
             toggle.closest('[data-section]').querySelectorAll('.dev-item input').forEach(function (box) { box.disabled = !toggle.checked; });
+        });
+    });
+
+    document.querySelectorAll('form[data-confirm]').forEach(function (frm) {
+        frm.addEventListener('submit', function (e) {
+            if (!window.confirm(frm.getAttribute('data-confirm'))) {
+                e.preventDefault();
+            }
         });
     });
 
@@ -1049,30 +1193,307 @@
         });
     }
 
-    var modForm = document.getElementById('dev-modules-form');
-    if (modForm) {
-        var boxes = Array.prototype.slice.call(modForm.querySelectorAll('.dev-mod-cb'));
-        var byKey = {};
-        boxes.forEach(function (b) { byKey[b.dataset.key] = b; });
+    // Provision New Company form: auto-sync cycle & expiry from selected SaaS Plan.
+    var newPlanSel = document.getElementById('dev-new-plan');
+    var newCycleSel = document.getElementById('dev-new-cycle');
+    var newExpInput = document.getElementById('dev-new-expires');
+    if (newPlanSel && newCycleSel && newExpInput) {
+        function syncNewTenantPlan() {
+            var plan = plansCatalog[newPlanSel.value];
+            if (!plan) return;
+            var cycle = newCycleSel.value || plan.billing_cycle || 'monthly';
+            if (!newCycleSel.dataset.touched) {
+                newCycleSel.value = plan.billing_cycle || 'monthly';
+                cycle = newCycleSel.value;
+            }
+            var dates = computeDates(cycle, new Date().toISOString().slice(0, 10), plan.trial_days, plan.grace_days);
+            newExpInput.value = dates.expiresAt;
+        }
+        newPlanSel.addEventListener('change', function () {
+            delete newCycleSel.dataset.touched;
+            syncNewTenantPlan();
+        });
+        newCycleSel.addEventListener('change', function () {
+            newCycleSel.dataset.touched = '1';
+            syncNewTenantPlan();
+        });
+        syncNewTenantPlan();
+    }
 
+    // Module Licensing UI & Live Contract Sync.
+    var modForm = document.getElementById('dev-modules-form');
+    var modBoxes = modForm ? Array.prototype.slice.call(modForm.querySelectorAll('.dev-mod-cb')) : [];
+    var modByKey = {};
+    modBoxes.forEach(function (b) { modByKey[b.dataset.key] = b; });
+
+    function refreshModuleUI() {
+        if (!modForm) return;
+        var activeTotal = 0;
+        modBoxes.forEach(function (box) {
+            var row = box.closest('[data-mod-row]');
+            if (box.checked) activeTotal++;
+            if (row) {
+                row.classList.toggle('is-licensed', box.checked);
+                row.classList.toggle('is-locked', !box.checked);
+                var badge = row.querySelector('[data-mod-badge]');
+                if (badge && !box.disabled) {
+                    if (!box.checked) {
+                        badge.textContent = 'Locked';
+                        badge.className = 'dev-badge dev-badge-neutral';
+                    } else if (badge.textContent === 'Locked' || badge.textContent === 'Revoked') {
+                        badge.textContent = 'Licensed';
+                        badge.className = 'dev-badge dev-badge-active';
+                    }
+                }
+            }
+        });
+        var countBadge = document.getElementById('dev-mod-count-badge');
+        if (countBadge) {
+            countBadge.textContent = activeTotal + '/' + modBoxes.length + ' licensed';
+        }
+        modForm.querySelectorAll('[data-mod-group]').forEach(function (grp) {
+            var cbs = grp.querySelectorAll('.dev-mod-cb');
+            var on = 0;
+            cbs.forEach(function (c) { if (c.checked) on++; });
+            var counter = grp.querySelector('[data-group-count]');
+            if (counter) counter.textContent = on + '/' + cbs.length;
+        });
+        applyModuleFilters();
+    }
+
+    var activeModFilter = 'all';
+    function applyModuleFilters() {
+        if (!modForm) return;
+        var searchInput = document.getElementById('dev-mod-search');
+        var q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        modForm.querySelectorAll('[data-mod-group]').forEach(function (grp) {
+            var visibleRows = 0;
+            grp.querySelectorAll('[data-mod-row]').forEach(function (row) {
+                var cb = row.querySelector('.dev-mod-cb');
+                var isChecked = cb ? cb.checked : false;
+                var src = row.dataset.source || '';
+                var matchesFilter = activeModFilter === 'all'
+                    || (activeModFilter === 'licensed' && isChecked)
+                    || (activeModFilter === 'locked' && !isChecked)
+                    || (activeModFilter === 'addon' && (src === 'addon' || src === 'addon_expired'))
+                    || (activeModFilter === 'ai' && row.dataset.group === 'ai');
+                var matchesSearch = !q || (row.dataset.search || '').indexOf(q) !== -1;
+                var show = matchesFilter && matchesSearch;
+                row.classList.toggle('is-hidden', !show);
+                if (show) visibleRows++;
+            });
+            grp.classList.toggle('is-hidden', visibleRows === 0);
+        });
+    }
+
+    function applyPlanModulesToMatrix(planCode, badgeMode) {
+        if (!modForm) return;
+        var plan = plansCatalog[planCode];
+        var allowed = {};
+        if (plan && Array.isArray(plan.modules_json)) {
+            plan.modules_json.forEach(function (k) { allowed[k] = true; });
+        }
+        modBoxes.forEach(function (box) {
+            if (box.disabled) return;
+            box.checked = !!allowed[box.dataset.key];
+            var row = box.closest('[data-mod-row]');
+            var badge = row ? row.querySelector('[data-mod-badge]') : null;
+            if (badge && badgeMode) {
+                badge.textContent = box.checked ? 'Plan' : 'Locked';
+                badge.className = 'dev-badge ' + (box.checked ? 'dev-badge-primary' : 'dev-badge-neutral');
+            }
+        });
+        refreshModuleUI();
+    }
+
+    if (modForm) {
         function checkDeps(box) {
             if (!box.checked || !box.dataset.deps) return;
             box.dataset.deps.split(',').forEach(function (dep) {
-                if (byKey[dep] && !byKey[dep].checked) {
-                    byKey[dep].checked = true;
-                    checkDeps(byKey[dep]);
+                if (modByKey[dep] && !modByKey[dep].checked) {
+                    modByKey[dep].checked = true;
+                    checkDeps(modByKey[dep]);
                 }
             });
         }
-        boxes.forEach(function (box) {
-            box.addEventListener('change', function () { checkDeps(box); });
+        modBoxes.forEach(function (box) {
+            box.addEventListener('change', function () {
+                checkDeps(box);
+                refreshModuleUI();
+            });
         });
 
         var allBtn = document.getElementById('dev-modules-all');
-        if (allBtn) allBtn.addEventListener('click', function () { boxes.forEach(function (b) { b.checked = true; }); });
+        if (allBtn) allBtn.addEventListener('click', function () { modBoxes.forEach(function (b) { b.checked = true; }); refreshModuleUI(); });
         var coreBtn = document.getElementById('dev-modules-core');
-        if (coreBtn) coreBtn.addEventListener('click', function () { boxes.forEach(function (b) { if (!b.disabled) b.checked = false; }); });
+        if (coreBtn) coreBtn.addEventListener('click', function () { modBoxes.forEach(function (b) { if (!b.disabled) b.checked = false; }); refreshModuleUI(); });
+        var planDefBtn = document.getElementById('dev-modules-plan');
+        if (planDefBtn) {
+            planDefBtn.addEventListener('click', function () {
+                var planSel = document.getElementById('dev-contract-plan');
+                if (planSel && planSel.value !== 'custom') {
+                    applyPlanModulesToMatrix(planSel.value, true);
+                }
+            });
+        }
+
+        modForm.querySelectorAll('[data-group-toggle]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var grp = btn.closest('[data-mod-group]');
+                var cbs = Array.prototype.slice.call(grp.querySelectorAll('.dev-mod-cb')).filter(function (c) { return !c.disabled; });
+                var anyUnchecked = cbs.some(function (c) { return !c.checked; });
+                cbs.forEach(function (c) {
+                    c.checked = anyUnchecked;
+                    if (anyUnchecked) checkDeps(c);
+                });
+                refreshModuleUI();
+            });
+        });
+
+        modForm.querySelectorAll('[data-expiry-toggle]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var input = btn.parentElement.querySelector('.dev-module-expiry');
+                if (input) {
+                    input.classList.toggle('is-hidden');
+                    if (!input.classList.contains('is-hidden')) input.focus();
+                }
+            });
+        });
+        modForm.querySelectorAll('.dev-module-expiry').forEach(function (input) {
+            input.addEventListener('change', function () {
+                var btn = input.parentElement.querySelector('[data-expiry-toggle]');
+                if (btn) {
+                    btn.textContent = input.value ? ('Exp: ' + input.value) : '+ Expiry';
+                    btn.classList.toggle('has-expiry', !!input.value);
+                }
+            });
+        });
+
+        var searchEl = document.getElementById('dev-mod-search');
+        if (searchEl) searchEl.addEventListener('input', applyModuleFilters);
+        modForm.querySelectorAll('[data-mod-filter]').forEach(function (pill) {
+            pill.addEventListener('click', function () {
+                activeModFilter = pill.dataset.modFilter || 'all';
+                modForm.querySelectorAll('[data-mod-filter]').forEach(function (p) { p.classList.toggle('is-active', p === pill); });
+                applyModuleFilters();
+            });
+        });
     }
+
+    // Selected Tenant Contract Form: reactive auto-assignment of Cycle, Status, Dates, Quotas, AI Entitlements & Modules.
+    var planForm = document.getElementById('dev-plan-form');
+    if (planForm) {
+        var cPlan = document.getElementById('dev-contract-plan');
+        var cStatus = document.getElementById('dev-contract-status');
+        var cCycle = document.getElementById('dev-contract-cycle');
+        var cStarts = document.getElementById('dev-contract-starts');
+        var cExpires = document.getElementById('dev-contract-expires');
+        var cGrace = document.getElementById('dev-contract-grace');
+        var cAiRo = document.getElementById('dev-contract-ai-ro');
+        var cAiRoLabel = document.getElementById('dev-ai-ro-label');
+        var keepOverrides = document.getElementById('dev-keep-overrides');
+
+        var quotaMap = {
+            max_users: 'max_users',
+            max_branches: 'max_branches',
+            max_warehouses: 'max_warehouses',
+            max_monthly_invoices: 'max_monthly_invoices',
+            ai_monthly_credits: 'ai_monthly_credits',
+            ai_monthly_media_pages: 'ai_monthly_media_pages',
+            ai_max_concurrent_runs: 'ai_max_concurrent_runs',
+            ai_daily_token_limit: 'ai_daily_token_limit'
+        };
+
+        function syncContractDates(plan) {
+            var trialDays = plan ? plan.trial_days : 14;
+            var graceDays = plan ? plan.grace_days : 7;
+            var dates = computeDates(cCycle.value, cStarts.value, trialDays, graceDays);
+            cStarts.value = dates.startsAt;
+            cExpires.value = dates.expiresAt;
+            cGrace.value = dates.graceEndsAt;
+        }
+
+        function syncQuotasPreview(plan) {
+            planForm.querySelectorAll('[data-quota-key]').forEach(function (box) {
+                var key = box.dataset.quotaKey;
+                var used = parseInt(box.dataset.used || '0', 10);
+                var val = plan ? plan[quotaMap[key]] : null;
+                var effText = val === null || val === undefined ? 'Unlimited' : Number(val).toLocaleString();
+                var readout = box.querySelector('[data-quota-readout]');
+                if (readout) readout.textContent = used.toLocaleString() + ' / ' + effText;
+                var meter = box.querySelector('[data-quota-meter]');
+                if (meter) {
+                    if (val !== null && val !== undefined && Number(val) > 0) {
+                        meter.classList.remove('is-hidden');
+                        meter.max = Number(val);
+                        meter.value = Math.min(used, Number(val));
+                    } else {
+                        meter.classList.add('is-hidden');
+                    }
+                }
+                var input = box.querySelector('[data-quota-input]');
+                if (input) {
+                    input.value = '';
+                    input.placeholder = (key.indexOf('ai_') === 0 ? 'Blank = inherit (' : 'Override (effective: ') + (val === null || val === undefined ? 'Unlimited' : val) + ')';
+                }
+            });
+            if (cAiRo) cAiRo.value = '';
+            if (cAiRoLabel && plan) {
+                cAiRoLabel.textContent = plan.ai_read_only ? 'Read-Only' : 'Read + Write';
+            }
+        }
+
+        cPlan.addEventListener('change', function () {
+            var plan = plansCatalog[cPlan.value] || null;
+            if (plan) {
+                cCycle.value = plan.billing_cycle || 'monthly';
+                cStatus.value = (plan.billing_cycle === 'trial' || plan.code === 'trial') ? 'trial' : 'active';
+                cStarts.value = new Date().toISOString().slice(0, 10);
+                syncContractDates(plan);
+                syncQuotasPreview(plan);
+                if (!keepOverrides || !keepOverrides.checked) {
+                    applyPlanModulesToMatrix(plan.code, true);
+                }
+            }
+        });
+
+        cCycle.addEventListener('change', function () {
+            var plan = plansCatalog[cPlan.value] || null;
+            if (cCycle.value === 'trial' && cStatus.value === 'active') {
+                cStatus.value = 'trial';
+            } else if (cCycle.value !== 'trial' && cCycle.value !== 'custom' && cStatus.value === 'trial') {
+                cStatus.value = 'active';
+            }
+            syncContractDates(plan);
+        });
+
+        cStatus.addEventListener('change', function () {
+            var plan = plansCatalog[cPlan.value] || null;
+            if (cStatus.value === 'trial' && cCycle.value !== 'trial') {
+                cCycle.value = 'trial';
+                syncContractDates(plan);
+            } else if (cStatus.value === 'active' && cCycle.value === 'trial') {
+                cCycle.value = (plan && plan.billing_cycle !== 'trial') ? plan.billing_cycle : 'monthly';
+                syncContractDates(plan);
+            }
+        });
+
+        cStarts.addEventListener('change', function () {
+            syncContractDates(plansCatalog[cPlan.value] || null);
+        });
+    }
+
+    // Admin Logins: ticking a Company Group auto-ticks member companies in the same form.
+    document.querySelectorAll('[data-admin-assign-form]').forEach(function (frm) {
+        frm.querySelectorAll('[data-group-tick]').forEach(function (groupCb) {
+            groupCb.addEventListener('change', function () {
+                var gid = groupCb.dataset.groupTick;
+                frm.querySelectorAll('[data-company-group="' + gid + '"]').forEach(function (compCb) {
+                    compCb.checked = groupCb.checked;
+                });
+            });
+        });
+    });
 
     var indSel = document.getElementById('dev-new-industry');
     var subSel = document.getElementById('dev-new-subtype');

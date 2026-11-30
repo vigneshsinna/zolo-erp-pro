@@ -410,22 +410,38 @@ class LicenseService
             $existing = CompanyLicense::where('company_id', $company->id)->lockForUpdate()->first();
             $before = $existing?->toArray();
 
-            $cycle = (string) ($options['billing_cycle'] ?? $plan?->billing_cycle ?? 'monthly');
+            $cycle = !empty($options['billing_cycle'])
+                ? (string) $options['billing_cycle']
+                : ($plan?->billing_cycle ?? 'monthly');
             if (!in_array($cycle, self::CYCLES, true)) {
                 $cycle = 'monthly';
             }
-            $startsAt = $options['starts_at'] ?? CarbonImmutable::now('UTC')->toDateString();
-            $expiresAt = array_key_exists('expires_at', $options)
-                ? ($options['expires_at'] ?: null)
-                : $this->defaultExpiryDate($cycle, $startsAt, $plan?->trial_days ?? 14);
-            $graceDays = $plan?->grace_days ?? 7;
-            $graceEndsAt = array_key_exists('grace_ends_at', $options)
-                ? ($options['grace_ends_at'] ?: null)
-                : ($expiresAt ? CarbonImmutable::parse($expiresAt)->addDays($graceDays)->toDateString() : null);
-
-            $status = (string) ($options['status'] ?? ($cycle === 'trial' ? 'trial' : 'active'));
+            $status = !empty($options['status'])
+                ? (string) $options['status']
+                : ($cycle === 'trial' || $plan?->code === 'trial' ? 'trial' : 'active');
             if (!in_array($status, self::STATUSES, true)) {
                 $status = 'active';
+            }
+            if ($status === 'trial' && empty($options['billing_cycle'])) {
+                $cycle = 'trial';
+            }
+
+            $startsAt = !empty($options['starts_at'])
+                ? (string) $options['starts_at']
+                : CarbonImmutable::now('UTC')->toDateString();
+
+            if ($cycle === 'lifetime') {
+                $expiresAt = null;
+                $graceEndsAt = null;
+            } else {
+                $hasExplicitExpiry = !empty($options['expires_at']);
+                $expiresAt = $hasExplicitExpiry
+                    ? (string) $options['expires_at']
+                    : ($cycle === 'custom' ? null : $this->defaultExpiryDate($cycle, $startsAt, $plan?->trial_days ?? 14));
+                $graceDays = $plan?->grace_days ?? 7;
+                $graceEndsAt = !empty($options['grace_ends_at'])
+                    ? (string) $options['grace_ends_at']
+                    : ($expiresAt ? CarbonImmutable::parse($expiresAt)->addDays($graceDays)->toDateString() : null);
             }
 
             $conn = DB::connection();

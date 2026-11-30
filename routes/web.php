@@ -156,6 +156,8 @@ if (!$isInstalled) {
 }
 
 Auth::routes();
+Route::get('register/payment/{orderToken}', [\App\Http\Controllers\Auth\RegisterController::class, 'showPayment'])->name('register.payment');
+Route::post('register/verify-payment', [\App\Http\Controllers\Auth\RegisterController::class, 'verifyPayment'])->name('register.verify_payment');
 
 // Company setup remains reachable before business context exists and before Common reads business data.
 Route::middleware(['auth', 'active'])->group(function () {
@@ -322,6 +324,7 @@ Route::middleware(['auth', 'active', 'common'])->prefix('developer')->name('deve
     Route::post('admins/{user}/status', 'status')->whereNumber('user')->name('admins.status');
     Route::post('admins/{user}/password', 'password')->whereNumber('user')->name('admins.password');
     Route::post('admins/{user}/companies', 'companies')->whereNumber('user')->name('admins.companies');
+    Route::delete('admins/{user}', 'destroyAdmin')->whereNumber('user')->name('admins.destroy');
     Route::post('switches', 'switches')->name('switches');
 });
 

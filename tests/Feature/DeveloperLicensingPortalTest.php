@@ -38,6 +38,7 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
                 $table->string('email')->nullable();
                 $table->string('password')->nullable();
                 $table->string('phone')->nullable();
+                $table->string('company_name')->nullable();
                 $table->timestamps();
             });
         }
@@ -63,8 +64,10 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
         (require database_path('migrations/2026_10_08_000001_create_industry_profile_extensions.php'))->up();
         (require database_path('migrations/2026_10_09_000001_create_company_setup_audits.php'))->up();
         (require database_path('migrations/2026_10_13_000001_create_company_groups.php'))->up();
+        (require database_path('migrations/2026_10_16_000001_add_profile_to_companies.php'))->up();
         (require database_path('migrations/2026_10_27_000001_add_developer_login_and_company_menu_switches.php'))->up();
         (require database_path('migrations/2026_11_26_000001_create_saas_licensing_tables.php'))->up();
+        (require database_path('migrations/2026_11_29_000001_create_saas_registration_orders_table.php'))->up();
 
         foreach (['address' => fn (Blueprint $t) => $t->text('address')->nullable(), 'is_active' => fn (Blueprint $t) => $t->boolean('is_active')->default(true)] as $col => $add) {
             if (!Schema::hasColumn('warehouses', $col)) {
@@ -848,5 +851,239 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
         $this->actingAs($deleted);
         $this->get('/')->assertRedirect(route('login'));
         $this->assertGuest('web');
+    }
+
+    public function test_plan_assignment_auto_resolves_contract_dates_quotas_ai_entitlements_and_modules(): void
+    {
+        $dev = $this->makeDeveloperUser();
+        $this->actingAs($dev, 'web');
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+
+        // Assigning trial with blank dates/overrides computes 14-day expiry, grace, trial quotas, AI limits, and modules.
+        $this->post('/developer/tenants/'.$this->company->id.'/plan', [
+            'saas_plan' => 'trial',
+            'billing_cycle' => 'trial',
+            'status' => 'trial',
+            'starts_at' => '2026-10-03',
+            'expires_at' => '',
+            'grace_ends_at' => '',
+        ])->assertRedirect();
+
+        $licenses = app(LicenseService::class);
+        $snap = $licenses->snapshot($this->company->id);
+        $this->assertSame('trial', $snap['status']);
+        $this->assertSame('trial', $snap['billing_cycle']);
+        $this->assertSame('2026-10-17', $snap['expires_at']);
+        $this->assertSame('2026-10-20', $snap['grace_ends_at']);
+        $this->assertSame(5, $snap['limits']['users']);
+        $this->assertSame(2000, $snap['ai_limits']['monthly_credits']);
+        $this->assertTrue($snap['ai_limits']['read_only']);
+        $this->assertTrue($snap['modules']['ai.copilot']['licensed']);
+        $this->assertFalse($snap['modules']['manufacturing.production']['licensed']);
+
+        // Switching to Enterprise yearly auto-updates expiry (+1 year), unlimited ERP quotas, AI write mode, and all 45 modules.
+        $this->post('/developer/tenants/'.$this->company->id.'/plan', [
+            'saas_plan' => 'enterprise',
+            'billing_cycle' => 'yearly',
+            'status' => 'active',
+            'starts_at' => '2026-10-03',
+            'expires_at' => '',
+            'grace_ends_at' => '',
+        ])->assertRedirect();
+
+        $snapEnt = $licenses->snapshot($this->company->id);
+        $this->assertSame('active', $snapEnt['status']);
+        $this->assertSame('yearly', $snapEnt['billing_cycle']);
+        $this->assertSame('2027-10-03', $snapEnt['expires_at']);
+        $this->assertNull($snapEnt['limits']['users']);
+        $this->assertSame(100000, $snapEnt['ai_limits']['monthly_credits']);
+        $this->assertFalse($snapEnt['ai_limits']['read_only']);
+        $this->assertTrue($snapEnt['modules']['manufacturing.production']['licensed']);
+        $this->assertTrue($snapEnt['modules']['ai.mcp']['licensed']);
+    }
+
+    public function test_customer_self_registration_trial_chooses_vertical_and_shows_on_admin_logins(): void
+    {
+        $dev = $this->makeDeveloperUser();
+        app(LicenseService::class)->ensurePlansSeeded();
+
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+
+        $this->get('/register')->assertOk()
+            ->assertSee('Industry Vertical')
+            ->assertSee('Opticals &amp; Eyewear', false)
+            ->assertSee('14-Day SaaS Trial');
+
+        $response = $this->post('/register', [
+            'legal_name' => 'Self Trial Textiles Pvt Ltd',
+            'trade_name' => 'Self Trial Tex',
+            'industry' => 'textile',
+            'subtype' => 'wholesale_distributor',
+            'state_code' => '33',
+            'name' => 'Textile Trial Admin',
+            'email' => 'trial-tex@example.test',
+            'phone_number' => '9876543210',
+            'password' => 'Passw0rd123',
+            'password_confirmation' => 'Passw0rd123',
+            'saas_plan' => 'trial',
+        ]);
+        $response->assertRedirect(route('company.select'));
+
+        $user = User::where('email', 'trial-tex@example.test')->firstOrFail();
+        $this->assertAuthenticatedAs($user);
+
+        $company = Company::where('legal_name', 'Self Trial Textiles Pvt Ltd')->firstOrFail();
+        $profile = DB::table('company_industry_settings')->where('company_id', $company->id)->first();
+        $this->assertSame('textile', $profile->profile_key);
+        $this->assertSame('wholesale_distributor', $profile->subtype);
+
+        $snap = app(LicenseService::class)->snapshot($company->id);
+        $this->assertSame('trial', $snap['status']);
+        $this->assertSame('trial', $snap['plan']['code']);
+
+        // Developer Admin Logins tab shows self-registered admin with vertical, plan, and assigned tenant.
+        $this->actingAs($dev, 'web');
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+        $this->get('/developer?tab=admins')
+            ->assertOk()
+            ->assertSee('Textile Trial Admin')
+            ->assertSee('trial-tex@example.test')
+            ->assertSee('Self-Registered · Trial')
+            ->assertSee('Self Trial Tex');
+    }
+
+    public function test_customer_self_registration_paid_plan_requires_verified_razorpay_payment_before_entry(): void
+    {
+        $dev = $this->makeDeveloperUser();
+        app(LicenseService::class)->ensurePlansSeeded();
+        config([
+            'services.razorpay.key' => 'rzp_test_key_123',
+            'services.razorpay.secret' => 'rzp_test_secret_456',
+            'services.razorpay.fake_orders' => true,
+        ]);
+
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+
+        // Register for paid Growth Business plan -> redirects to Razorpay checkout without creating User or Company yet.
+        $regRes = $this->post('/register', [
+            'legal_name' => 'Vision Care Opticals LLP',
+            'trade_name' => 'Vision Care',
+            'industry' => 'opticals',
+            'subtype' => 'optical_retail',
+            'state_code' => '33',
+            'name' => 'Vision Admin',
+            'email' => 'vision@opticals.test',
+            'phone_number' => '9988776655',
+            'password' => 'Passw0rd123',
+            'password_confirmation' => 'Passw0rd123',
+            'saas_plan' => 'growth',
+        ]);
+
+        $order = \App\Models\Platform\SaasRegistrationOrder::where('admin_email', 'vision@opticals.test')->firstOrFail();
+        $this->assertSame('pending', $order->status);
+        $this->assertNotEmpty($order->razorpay_order_id);
+        $regRes->assertRedirect(route('register.payment', ['orderToken' => $order->order_token]));
+
+        // Before successful payment: NO user, NO company, guest remains unauthenticated.
+        $this->assertNull(User::where('email', 'vision@opticals.test')->first());
+        $this->assertNull(Company::where('legal_name', 'Vision Care Opticals LLP')->first());
+        $this->assertGuest();
+
+        $this->get(route('register.payment', ['orderToken' => $order->order_token]))
+            ->assertOk()
+            ->assertSee('Vision Care Opticals LLP')
+            ->assertSee('Growth Business')
+            ->assertSee('Pay INR 4,999 via Razorpay');
+
+        // Forged Razorpay signature is rejected fail-closed and still creates nothing.
+        $this->postJson('/register/verify-payment', [
+            'order_token' => $order->order_token,
+            'razorpay_order_id' => $order->razorpay_order_id,
+            'razorpay_payment_id' => 'pay_forged_1',
+            'razorpay_signature' => 'invalid_signature',
+        ])->assertStatus(422);
+        $this->assertNull(User::where('email', 'vision@opticals.test')->first());
+        $this->assertNull(Company::where('legal_name', 'Vision Care Opticals LLP')->first());
+
+        // Valid HMAC-SHA256 Razorpay signature provisions company, vertical, active Growth license, and logs admin in.
+        $paymentId = 'pay_valid_999';
+        $sig = hash_hmac('sha256', $order->razorpay_order_id.'|'.$paymentId, 'rzp_test_secret_456');
+
+        $verifyRes = $this->post('/register/verify-payment', [
+            'order_token' => $order->order_token,
+            'razorpay_order_id' => $order->razorpay_order_id,
+            'razorpay_payment_id' => $paymentId,
+            'razorpay_signature' => $sig,
+        ]);
+        $verifyRes->assertRedirect(route('company.select'));
+
+        $admin = User::where('email', 'vision@opticals.test')->firstOrFail();
+        $this->assertAuthenticatedAs($admin);
+        $company = Company::where('legal_name', 'Vision Care Opticals LLP')->firstOrFail();
+        $profile = DB::table('company_industry_settings')->where('company_id', $company->id)->first();
+        $this->assertSame('opticals', $profile->profile_key);
+        $this->assertSame('optical_retail', $profile->subtype);
+
+        $snap = app(LicenseService::class)->snapshot($company->id);
+        $this->assertSame('active', $snap['status']);
+        $this->assertSame('growth', $snap['plan']['code']);
+        $this->assertTrue($snap['modules']['ai.copilot']['licensed']);
+        $this->assertSame(30, $snap['limits']['users']);
+
+        // Developer Portal Admin Logins shows Self-Registered Razorpay Paid admin near assigned tenants.
+        $this->actingAs($dev, 'web');
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+        $this->get('/developer?tab=admins')
+            ->assertOk()
+            ->assertSee('Vision Admin')
+            ->assertSee('Self-Registered · Razorpay Paid')
+            ->assertSee('Vision Care');
+    }
+
+    public function test_developer_can_assign_admin_by_company_or_group_and_delete_admin_login(): void
+    {
+        $dev = $this->makeDeveloperUser();
+        $this->actingAs($dev, 'web');
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+
+        $this->post('/developer/groups', ['name' => 'Southern Group', 'code' => 'SOUTH'])->assertRedirect();
+        $groupId = (int) DB::table('company_groups')->where('code', 'SOUTH')->value('id');
+        $this->post('/developer/tenants/'.$this->company->id.'/group', ['company_group_id' => $groupId])->assertRedirect();
+
+        // Manual admin creation assigning by Company Group automatically grants group companies & group admin link.
+        $this->post('/developer/admins', [
+            'name' => 'Group Owner',
+            'email' => 'owner@south.test',
+            'password' => 'Passw0rd123',
+            'group_ids' => [$groupId],
+        ])->assertRedirect();
+
+        $owner = User::where('email', 'owner@south.test')->firstOrFail();
+        $this->assertTrue(DB::table('company_user')->where('user_id', $owner->id)->where('company_id', $this->company->id)->exists());
+        $this->assertTrue(DB::table('company_group_admins')->where('user_id', $owner->id)->where('company_group_id', $groupId)->exists());
+
+        // Developer can delete the admin login; memberships are removed and deleted login cannot sign in.
+        $this->delete('/developer/admins/'.$owner->id)->assertRedirect();
+        $deleted = User::findOrFail($owner->id);
+        $this->assertTrue((bool) $deleted->is_deleted);
+        $this->assertFalse((bool) $deleted->is_active);
+        $this->assertFalse(DB::table('company_user')->where('user_id', $owner->id)->exists());
+
+        // Developer account itself cannot be deleted via admin endpoint.
+        $this->delete('/developer/admins/'.$dev->id)->assertForbidden();
+
+        // Deleted admin cannot sign in via /login.
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+        $this->post('/login', [
+            'name' => 'owner@south.test',
+            'password' => 'Passw0rd123',
+        ])->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 }

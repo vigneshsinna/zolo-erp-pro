@@ -89,6 +89,19 @@ class DeveloperController extends Controller
             ->get();
         $memberships = DB::table('company_user')->whereIn('user_id', $admins->pluck('id'))->get()->groupBy('user_id')
             ->map(fn ($rows) => $rows->pluck('company_id')->map(fn ($id) => (int) $id)->all());
+        $groupMemberships = Schema::hasTable('company_group_admins')
+            ? DB::table('company_group_admins')->whereIn('user_id', $admins->pluck('id'))->get()->groupBy('user_id')
+                ->map(fn ($rows) => $rows->pluck('company_group_id')->map(fn ($id) => (int) $id)->all())
+            : collect();
+        $adminRegistrations = Schema::hasTable('saas_registration_orders')
+            ? \App\Models\Platform\SaasRegistrationOrder::with('plan')
+                ->whereIn('user_id', $admins->pluck('id'))
+                ->where('status', 'completed')
+                ->orderByDesc('id')
+                ->get()
+                ->unique('user_id')
+                ->keyBy('user_id')
+            : collect();
 
         $selectedCompanyId = $selectedTenant['id'] ?? null;
         $catalog = $switches->catalog($this->sidebar($selectedCompanyId));
@@ -236,6 +249,8 @@ class DeveloperController extends Controller
             'moduleGroupLabels' => LicenseService::MODULE_GROUPS,
             'admins' => $admins,
             'memberships' => $memberships,
+            'groupMemberships' => $groupMemberships,
+            'adminRegistrations' => $adminRegistrations,
             'catalog' => $catalog,
             'off' => $off,
             'audits' => $audits,
@@ -520,11 +535,17 @@ class DeveloperController extends Controller
             'name' => ['required', 'string', 'max:255', Rule::unique('users')->where('is_deleted', false)],
             'email' => ['required', 'email', 'max:255', Rule::unique('users')->where('is_deleted', false)],
             'password' => 'required|string|min:8|max:100',
-            'company_ids' => 'required|array|min:1',
+            'company_ids' => 'sometimes|array',
             'company_ids.*' => 'integer|exists:companies,id',
-        ], ['company_ids.required' => 'Tick at least one company for the new admin.']);
-        $this->tenants->assertSameSubscriberForCompanyIds($data['company_ids']);
-        DB::transaction(function () use ($data) {
+            'group_ids' => 'sometimes|array',
+            'group_ids.*' => 'integer|exists:company_groups,id',
+        ]);
+        [$companyIds, $groupIds] = $this->resolveAdminTargets($data['company_ids'] ?? [], $data['group_ids'] ?? []);
+        if (empty($companyIds) && empty($groupIds)) {
+            throw ValidationException::withMessages(['company_ids' => 'Tick at least one company or company group for the new admin.']);
+        }
+        $this->tenants->assertSameSubscriberForCompanyIds($companyIds);
+        DB::transaction(function () use ($data, $companyIds, $groupIds) {
             $user = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -534,7 +555,7 @@ class DeveloperController extends Controller
                 'is_deleted' => false,
                 'phone' => '',
             ]);
-            $this->syncCompanies($user->id, $data['company_ids']);
+            $this->syncCompanies($user->id, $companyIds, $groupIds);
         });
         CompanyDirectoryService::clearCache();
 
@@ -569,15 +590,57 @@ class DeveloperController extends Controller
         $this->authorizeDeveloper();
         $admin = $this->admin($user);
         $data = $request->validate([
-            'company_ids' => 'required|array|min:1',
+            'company_ids' => 'sometimes|array',
             'company_ids.*' => 'integer|exists:companies,id',
-        ], ['company_ids.required' => 'An admin needs at least one company. Block the login instead to stop all access.']);
-        $this->tenants->assertSameSubscriberForCompanyIds($data['company_ids']);
-        DB::transaction(fn () => $this->syncCompanies($admin->id, $data['company_ids']));
+            'group_ids' => 'sometimes|array',
+            'group_ids.*' => 'integer|exists:company_groups,id',
+        ]);
+        [$companyIds, $groupIds] = $this->resolveAdminTargets($data['company_ids'] ?? [], $data['group_ids'] ?? []);
+        if (empty($companyIds) && empty($groupIds)) {
+            throw ValidationException::withMessages(['company_ids' => 'An admin needs at least one company or group. Block or delete the login instead to stop all access.']);
+        }
+        $this->tenants->assertSameSubscriberForCompanyIds($companyIds);
+        DB::transaction(fn () => $this->syncCompanies($admin->id, $companyIds, $groupIds));
         CompanyDirectoryService::clearCache();
 
         return redirect()->route('developer.index', ['tab' => 'admins'])
-            ->with('message', 'Companies of '.$admin->name.' updated.');
+            ->with('message', 'Tenants & groups of '.$admin->name.' updated.');
+    }
+
+    public function destroyAdmin(int $user)
+    {
+        $this->authorizeDeveloper();
+        $admin = $this->admin($user);
+        abort_if((int) Auth::id() === (int) $admin->id, 422, 'You cannot delete your own login.');
+
+        DB::transaction(function () use ($admin) {
+            DB::table('company_user_branches')->where('user_id', $admin->id)->delete();
+            DB::table('company_user')->where('user_id', $admin->id)->delete();
+            if (Schema::hasTable('company_group_admins')) {
+                DB::table('company_group_admins')->where('user_id', $admin->id)->delete();
+            }
+            $admin->forceFill([
+                'is_active' => false,
+                'is_deleted' => true,
+            ])->save();
+
+            if (Schema::hasTable('company_license_audits')) {
+                CompanyLicenseAudit::create([
+                    'company_id' => null,
+                    'saas_plan_id' => null,
+                    'actor_id' => (int) Auth::id(),
+                    'action' => 'admin_deleted',
+                    'summary' => "Deleted tenant admin login {$admin->name} ({$admin->email})",
+                    'before_json' => ['user_id' => $admin->id, 'email' => $admin->email],
+                    'created_at' => now(),
+                ]);
+            }
+        });
+        app(BranchAccess::class)->forget();
+        CompanyDirectoryService::clearCache();
+
+        return redirect()->route('developer.index', ['tab' => 'admins'])
+            ->with('message', 'Admin login '.$admin->name.' deleted.');
     }
 
     public function switches(Request $request, MenuSwitches $switches, ?int $company = null)
@@ -646,9 +709,33 @@ class DeveloperController extends Controller
         return $user;
     }
 
-    private function syncCompanies(int $userId, array $companyIds): void
+    /**
+     * Expand selected group IDs into member companies and return [companyIds, groupIds].
+     *
+     * @return array{0: list<int>, 1: list<int>}
+     */
+    private function resolveAdminTargets(array $companyIds, array $groupIds): array
+    {
+        $groupIds = array_values(array_unique(array_filter(array_map('intval', $groupIds))));
+        $companyIds = array_values(array_unique(array_filter(array_map('intval', $companyIds))));
+
+        if (!empty($groupIds) && Schema::hasColumn('companies', 'company_group_id')) {
+            $groupCompanies = Company::whereIn('company_group_id', $groupIds)
+                ->where('status', 'active')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $companyIds = array_values(array_unique(array_merge($companyIds, $groupCompanies)));
+        }
+
+        return [$companyIds, $groupIds];
+    }
+
+    private function syncCompanies(int $userId, array $companyIds, array $groupIds = []): void
     {
         $companyIds = array_values(array_unique(array_map('intval', $companyIds)));
+        $groupIds = array_values(array_unique(array_map('intval', $groupIds)));
+
         DB::table('company_user_branches')->where('user_id', $userId)->whereNotIn('company_id', $companyIds)->delete();
         DB::table('company_user')->where('user_id', $userId)->whereNotIn('company_id', $companyIds)->delete();
         $hasDefault = DB::table('company_user')->where('user_id', $userId)->where('is_default', true)->exists();
@@ -665,6 +752,15 @@ class DeveloperController extends Controller
             foreach (DB::table('company_branches')->where('company_id', $companyId)->where('is_active', true)->pluck('id') as $branchId) {
                 DB::table('company_user_branches')->updateOrInsert(
                     ['company_id' => $companyId, 'user_id' => $userId, 'branch_id' => $branchId],
+                    ['updated_at' => now(), 'created_at' => now()]
+                );
+            }
+        }
+        if (Schema::hasTable('company_group_admins')) {
+            DB::table('company_group_admins')->where('user_id', $userId)->whereNotIn('company_group_id', $groupIds)->delete();
+            foreach ($groupIds as $groupId) {
+                DB::table('company_group_admins')->updateOrInsert(
+                    ['company_group_id' => $groupId, 'user_id' => $userId],
                     ['updated_at' => now(), 'created_at' => now()]
                 );
             }
