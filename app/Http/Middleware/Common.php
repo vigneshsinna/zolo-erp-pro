@@ -178,7 +178,12 @@ class Common
         View::share('role_has_permissions_list', $role_has_permissions_list);
         $catVer = Cache::get('categories_cache_version', 1);
         $categories_list = $context
-            ? $rememberScoped("categories_list_c{$context->companyId}_v{$catVer}", 120, fn () => DB::table('categories')->where('company_id', $context->companyId)->where('is_active', true)->select('id', 'name', 'parent_id')->get())
+            ? $rememberScoped("categories_list_c{$context->companyId}_v{$catVer}", 120, function () use ($context) {
+                $catCols = \Illuminate\Support\Facades\Schema::hasColumn('categories', 'parent_id')
+                    ? ['id', 'name', 'parent_id']
+                    : ['id', 'name'];
+                return DB::table('categories')->where('company_id', $context->companyId)->where('is_active', true)->select($catCols)->get();
+            })
             : collect();
         View::share('categories_list', $categories_list);
 
