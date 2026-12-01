@@ -54,8 +54,8 @@ class WarehouseController extends Controller
         $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
         $query = Warehouse::query();
         if ($context instanceof \App\Services\Platform\CompanyContext) {
-            app(\App\Services\Platform\BranchAccess::class)->assertWarehouse((int) $id, $context, selectedOnly: false);
             $query->where('company_id', $context->companyId);
+            app(\App\Services\Platform\BranchAccess::class)->scope($query->getQuery(), 'warehouses', 'warehouses', $context);
         }
         $lims_warehouse_data = $query->findOrFail($id);
         return $lims_warehouse_data;
