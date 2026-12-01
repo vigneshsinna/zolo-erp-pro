@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
 
 class ProductQueryService
 {
-    public function search(string $term, CompanyContext $context, ?string $partyType = null, ?int $partyId = null): array
+    public function search(string $term, CompanyContext $context, ?string $partyType = null, ?int $partyId = null, bool $substring = false): array
     {
         app(ProductAliasService::class)->party($partyType, $partyId, $context);
         $normalized = ProductAliasService::normalize($term);
@@ -55,9 +55,10 @@ class ProductQueryService
         $rank = $aliases->groupBy('product_id')->map(fn ($rows) => $rows->min(fn ($alias) =>
             $alias->normalized_name === $normalized ? ($alias->party_type === 'company' ? 2 : 1) : 3));
 
-        $query = $base->where(function ($query) use ($escapedTerm, $rank) {
-            $query->whereRaw("products.code LIKE ? ESCAPE '!'", [$escapedTerm.'%'])
-                ->orWhereRaw("products.name LIKE ? ESCAPE '!'", [$escapedTerm.'%']);
+        $pattern = ($substring ? '%' : '').$escapedTerm.'%';
+        $query = $base->where(function ($query) use ($pattern, $rank) {
+            $query->whereRaw("products.code LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereRaw("products.name LIKE ? ESCAPE '!'", [$pattern]);
             if ($rank->isNotEmpty()) {
                 $query->orWhereIn('products.id', $rank->keys());
             }

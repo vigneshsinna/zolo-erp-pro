@@ -54,8 +54,8 @@ class PurchaseController extends Controller
 
     public function index(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('purchases-index')) {
+        $role = $this->registerRole($request);
+        if ($this->canOpenRegister($request, $role, 'purchases-index')) {
             if($request->input('warehouse_id'))
                 $warehouse_id = $request->input('warehouse_id');
             else
@@ -79,7 +79,7 @@ class PurchaseController extends Controller
                 $starting_date = date("Y-m-d", strtotime(date('Y-m-d', strtotime('-1 year', strtotime(date('Y-m-d') )))));
                 $ending_date = date("Y-m-d");
             }
-            $permissions = Role::findByName($role->name)->permissions;
+            $permissions = $role->permissions;
             foreach ($permissions as $permission)
                 $all_permission[] = $permission->name;
             if(empty($all_permission))
@@ -113,7 +113,8 @@ class PurchaseController extends Controller
                 ->limit(50)
                 ->get();
             $lims_tax_list = Tax::where('is_active', true)->get();
-            $lims_product_list_without_variant = $this->productWithoutVariant();
+            $productSearchEnabled = $request->attributes->has(\App\Services\Platform\CompanyContext::class);
+            $lims_product_list_without_variant = $this->productWithoutVariant($productSearchEnabled ? 40 : null);
             $lims_product_list_with_variant = $this->productWithVariant();
             $currency = Currency::where('is_active', true)->first() ?? (object)['id' => 1, 'exchange_rate' => 1, 'code' => 'INR'];
             $purchaseTypes = class_exists(\App\Models\PurchaseType::class) ? \App\Models\PurchaseType::where('is_active', true)->get() : collect();
@@ -128,7 +129,7 @@ class PurchaseController extends Controller
             $lims_unit_list = Unit::where('is_active', true)->get();
             $lims_customer_group_all = class_exists(\App\Models\CustomerGroup::class) ? \App\Models\CustomerGroup::where('is_active', true)->get() : collect();
             $documentContext = app(\App\Services\Commercial\DocumentContextResolver::class)->fromRequest($request, 'purchase', request()->attributes->get(\App\Services\Platform\CompanyContext::class), (int) \Auth::id());
-            return view('backend.purchase.index', compact( 'lims_account_list', 'lims_warehouse_list', 'all_permission', 'lims_pos_setting_data', 'warehouse_id', 'starting_date', 'ending_date', 'purchase_status', 'payment_status', 'custom_fields', 'field_name', 'currency_list', 'todayPurchasesAmount', 'todayPurchasesCount', 'totalPaid', 'totalDue', 'lims_supplier_list', 'recent_bills', 'lims_tax_list', 'lims_product_list_without_variant', 'lims_product_list_with_variant', 'currency', 'purchaseTypes', 'documentSeries', 'billSundries', 'standardRemarks', 'agents', 'areas', 'pending_grns', 'lims_brand_list', 'lims_category_list', 'lims_unit_list', 'lims_customer_group_all'))->with('documentContext', $documentContext);
+            return view('backend.purchase.index', compact( 'lims_account_list', 'lims_warehouse_list', 'all_permission', 'lims_pos_setting_data', 'warehouse_id', 'starting_date', 'ending_date', 'purchase_status', 'payment_status', 'custom_fields', 'field_name', 'currency_list', 'todayPurchasesAmount', 'todayPurchasesCount', 'totalPaid', 'totalDue', 'lims_supplier_list', 'recent_bills', 'lims_tax_list', 'lims_product_list_without_variant', 'lims_product_list_with_variant', 'currency', 'purchaseTypes', 'documentSeries', 'billSundries', 'standardRemarks', 'agents', 'areas', 'pending_grns', 'lims_brand_list', 'lims_category_list', 'lims_unit_list', 'lims_customer_group_all'))->with(compact('documentContext', 'productSearchEnabled'));
 
         }
         else
@@ -1144,7 +1145,7 @@ class PurchaseController extends Controller
             ->select('products.id', 'products.type', 'products.name', 'products.code', 'products.price', 'products.cost', 'products.tax_id', 'products.tax_category_id', 'products.tax_method', 'products.unit_id', 'units.unit_name', 'units.unit_code')
             ->where(fn ($query) => $query->whereNull('products.is_variant')->orWhere('products.is_variant', false));
         if ($limit !== null && $limit > 0) {
-            $query->limit($limit);
+            $query->latest('products.id')->limit($limit);
         } elseif ($limit === null && config('commercial.enabled')) {
             $query->latest('products.id')->limit(40);
         }

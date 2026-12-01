@@ -399,7 +399,19 @@ class HomeController extends Controller
             ->join('warehouses', 'product_warehouse.warehouse_id', '=', 'warehouses.id')
             ->where('warehouses.branch_id', $context->branchId)
             ->when($warehouseId, fn ($query) => $query->where('warehouses.id', $warehouseId));
-        $legacyStock = clone $stock;
+        $stockWarehouses = DB::table('warehouses')->select('id')
+            ->where('company_id', $context->companyId)
+            ->where('branch_id', $context->branchId)
+            ->when($warehouseId, fn ($query) => $query->where('id', $warehouseId));
+        $stockBalances = DB::table('product_warehouse')
+            ->where('company_id', $context->companyId)
+            ->whereIn('warehouse_id', $stockWarehouses)
+            ->groupBy('product_id', 'warehouse_id')
+            ->select('product_id', 'warehouse_id')
+            ->selectRaw('SUM(qty) as qty');
+        $legacyStock = DB::query()->fromSub($stockBalances, 'warehouse_stock')
+            ->join('products', 'warehouse_stock.product_id', '=', 'products.id')
+            ->where('products.company_id', $context->companyId);
         $stock_valuation = 0;
         if (Schema::hasTable('stock_movement_lines')) {
             $stockLedger = DB::table('stock_movement_lines')
@@ -414,17 +426,19 @@ class HomeController extends Controller
             // Existing stock without movement history still uses its recorded unit cost.
             $legacyStock->whereNotExists($stockLedger->selectRaw('1')
                 ->whereColumn('stock_movement_lines.product_id', 'products.id')
-                ->whereColumn('stock_movement_lines.warehouse_id', 'product_warehouse.warehouse_id'));
+                ->whereColumn('stock_movement_lines.warehouse_id', 'warehouse_stock.warehouse_id'));
         }
-        $stock_valuation += $legacyStock->sum(DB::raw('product_warehouse.qty * products.cost'));
+        $stock_valuation += $legacyStock->sum(DB::raw('warehouse_stock.qty * products.cost'));
 
         $lowStock = $stock->where('products.is_active', true)->where('products.alert_quantity', '>', 0)
             ->groupBy('products.id', 'products.name', 'products.code', 'products.alert_quantity', 'warehouses.id', 'warehouses.name')
-            ->select('products.name', 'products.code', 'products.alert_quantity', 'warehouses.name as warehouse_name')
+            ->select('products.id', 'products.name', 'products.code', 'products.alert_quantity', 'warehouses.name as warehouse_name')
             ->selectRaw('SUM(product_warehouse.qty) as qty')
             ->havingRaw('SUM(product_warehouse.qty) <= products.alert_quantity');
-        $low_stock_count = DB::query()->fromSub(clone $lowStock, 'low_stock')->count();
-        $low_stock_products = $lowStock->orderBy('qty')->orderBy('products.id')->limit(5)->get();
+        $low_stock_products = DB::query()->fromSub($lowStock, 'low_stock')->select('low_stock.*')
+            ->selectRaw('COUNT(*) OVER () as stock_alert_count')
+            ->orderBy('qty')->orderBy('id')->limit(5)->get();
+        $low_stock_count = (int) ($low_stock_products->first()->stock_alert_count ?? 0);
 
         $currency_model = \App\Models\Currency::find($company->base_currency_id ?: (cache()->get('general_setting')->currency ?? 1));
         $currency_symbol = $currency_model ? ($currency_model->symbol ?: ($currency_model->code == 'INR' ? '₹' : ($currency_model->code ?: '$'))) : '$';

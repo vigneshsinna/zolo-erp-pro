@@ -106,9 +106,9 @@ class SaleController extends Controller
     public function index(Request $request)
     {
 
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('sales-index')) {
-            $permissions = Role::findByName($role->name)->permissions;
+        $role = $this->registerRole($request);
+        if ($this->canOpenRegister($request, $role, 'sales-index')) {
+            $permissions = $role->permissions;
             foreach ($permissions as $permission)
                 $all_permission[] = $permission->name;
             if(empty($all_permission))
@@ -192,7 +192,8 @@ class SaleController extends Controller
             $lims_tax_list = Tax::where('is_active', true)->get();
             $lims_biller_list = Biller::where('is_active', true)->get();
             $currency = Currency::where('is_active', true)->first() ?? (object)['id' => 1, 'exchange_rate' => 1, 'code' => 'INR'];
-            $lims_product_list_without_variant = $this->productWithoutVariant();
+            $productSearchEnabled = $request->attributes->has(\App\Services\Platform\CompanyContext::class);
+            $lims_product_list_without_variant = $this->productWithoutVariant($productSearchEnabled ? 40 : null);
             $lims_product_list_with_variant = $this->productWithVariant();
             $saleTypes = class_exists(\App\Models\SaleType::class) ? \App\Models\SaleType::where('is_active', true)->get() : collect();
             $documentSeries = class_exists(\App\Models\DocumentSeries::class) ? \App\Models\DocumentSeries::where('document_type', 'sale')->orWhereNull('document_type')->get() : collect();
@@ -206,7 +207,7 @@ class SaleController extends Controller
             $lims_unit_list = Unit::where('is_active', true)->get();
             $lims_customer_group_all = class_exists(\App\Models\CustomerGroup::class) ? \App\Models\CustomerGroup::where('is_active', true)->get() : collect();
             $documentContext = app(\App\Services\Commercial\DocumentContextResolver::class)->fromRequest($request, 'sale', request()->attributes->get(\App\Services\Platform\CompanyContext::class), (int) \Auth::id());
-            return view('backend.sale.index', compact('starting_date', 'ending_date', 'warehouse_id', 'sale_status', 'payment_status', 'sale_type', 'payment_method', 'lims_gift_card_list', 'lims_pos_setting_data', 'lims_reward_point_setting_data', 'lims_account_list', 'lims_warehouse_list', 'all_permission','options', 'numberOfInvoice', 'custom_fields', 'field_name', 'lims_courier_list','smsTemplates', 'currency_list', 'todaySalesAmount', 'todaySalesCount', 'totalPaid', 'totalDue', 'lims_customer_list', 'recent_bills', 'lims_tax_list', 'lims_biller_list', 'currency', 'saleTypes', 'documentSeries', 'billSundries', 'standardRemarks', 'agents', 'areas', 'lims_product_list_without_variant', 'lims_product_list_with_variant', 'pending_challans', 'lims_brand_list', 'lims_category_list', 'lims_unit_list', 'lims_customer_group_all'))->with('documentContext', $documentContext)->with('catalogCostVisible', $this->salesCatalogCostVisible());
+            return view('backend.sale.index', compact('starting_date', 'ending_date', 'warehouse_id', 'sale_status', 'payment_status', 'sale_type', 'payment_method', 'lims_gift_card_list', 'lims_pos_setting_data', 'lims_reward_point_setting_data', 'lims_account_list', 'lims_warehouse_list', 'all_permission','options', 'numberOfInvoice', 'custom_fields', 'field_name', 'lims_courier_list','smsTemplates', 'currency_list', 'todaySalesAmount', 'todaySalesCount', 'totalPaid', 'totalDue', 'lims_customer_list', 'recent_bills', 'lims_tax_list', 'lims_biller_list', 'currency', 'saleTypes', 'documentSeries', 'billSundries', 'standardRemarks', 'agents', 'areas', 'lims_product_list_without_variant', 'lims_product_list_with_variant', 'pending_challans', 'lims_brand_list', 'lims_category_list', 'lims_unit_list', 'lims_customer_group_all'))->with(compact('documentContext', 'productSearchEnabled'))->with('catalogCostVisible', $this->salesCatalogCostVisible());
 
         }
         else
@@ -229,7 +230,7 @@ class SaleController extends Controller
             ->where(fn ($query) => $query->whereNull('products.is_variant')->orWhere('products.is_variant', false));
         if ($this->salesCatalogCostVisible()) $query->addSelect('products.cost');
         if ($limit !== null && $limit > 0) {
-            $query->limit($limit);
+            $query->latest('products.id')->limit($limit);
         } elseif ($limit === null && config('commercial.enabled')) {
             $query->latest('products.id')->limit(40);
         }
@@ -572,6 +573,7 @@ class SaleController extends Controller
         $data = array();
         if(!empty($sales))
         {
+            $sales->loadMissing('productSales.product');
             foreach ($sales as $key=>$sale)
             {
                 // ... (Your existing logic for populating $nestedData remains here)
@@ -634,9 +636,10 @@ class SaleController extends Controller
                 // Products details logic (make sure $sale->products relationship is working)
                 $productNames = [];
                 $productQtys = [];
-                $total_products = $sale->products->count();
-                foreach ($sale->products as $key_prod => $product) {
-                    $product_sale = Product_Sale::where(['product_id' => $product->id, 'sale_id' => $sale->id])->first();
+                $productLines = $sale->productSales->filter(fn ($line) => $line->product !== null)->values();
+                $total_products = $productLines->count();
+                foreach ($productLines as $key_prod => $product_sale) {
+                    $product = $product_sale->product;
                     $html_tag_start = ($key_prod + 1 < $total_products) ? '<div style="border-bottom: 1px solid #ccc; padding-bottom: 4px; margin-bottom: 4px;">' : '<div style="padding-bottom: 4px; margin-bottom: 4px;">';
                     $productNames[] = $html_tag_start . e($product->name) . '</div>';
                     $productQtys[] = '<div style="padding-bottom: 4px; margin-bottom: 4px;">' . '<span class="badge badge-primary">' . e($product_sale->qty) . '</span></div>';

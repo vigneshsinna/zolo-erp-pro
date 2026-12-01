@@ -51,8 +51,8 @@ class ProductController extends Controller
 
     public function index(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('products-index')){
+        $role = $this->registerRole($request);
+        if ($this->canOpenRegister($request, $role, 'products-index')) {
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();
             $lims_brand_list = Brand::where('is_active', true)->get();
             $lims_category_list = Category::where('is_active', true)->get();
@@ -81,7 +81,7 @@ class ProductController extends Controller
             if ($request->input('imeiorvariant')) $imeiorvariant = $request->input('imeiorvariant');
             if ($request->input('stock_filter')) $stock_filter = $request->input('stock_filter');
 
-            $permissions = Role::findByName($role->name)->permissions;
+            $permissions = $role->permissions;
 
             foreach ($permissions as $permission)
                 $all_permission[] = $permission->name;
