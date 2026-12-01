@@ -337,6 +337,18 @@
                                             @include('backend.product.partials.stock-policy', ['product' => null, 'colClass' => 'col-6'])
 
                                             <!-- Warranty and Guarantee -->
+                                            @if(\Schema::hasColumn('products', 'warranty_enabled'))
+                                            <div data-usage-side="sale" class="col-12">
+                                                <div class="form-group">
+                                                    <label>Warranty Eligibility Override</label>
+                                                    <select name="warranty_enabled" class="form-control selectpicker">
+                                                        <option value="">Inherit Category / Company Policy</option>
+                                                        <option value="1">Force Enable Warranty for this Product</option>
+                                                        <option value="0">Exclude from Warranty</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            @endif
                                             <div data-usage-side="sale" class="col-6">
                                                 <div class="form-group">
                                                     <label>{{ __('db.Warranty') }}</label>

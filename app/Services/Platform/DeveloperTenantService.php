@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\CompanyGroup;
 use App\Models\User;
 use App\Services\Industry\IndustryCatalog;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -162,7 +163,18 @@ class DeveloperTenantService
                     'is_deleted' => false,
                     'phone' => '',
                 ]);
-                $this->grantUserToCompany($admin->id, $company->id, true);
+                $this->grantUserToCompany($admin->id, $company->id, true, 'tenant_admin');
+                if (Schema::hasColumn('companies', 'owner_user_id') && !$company->owner_user_id) {
+                    $company->forceFill(['owner_user_id' => $admin->id])->save();
+                }
+            }
+
+            if (array_key_exists('allowed_verticals', $data)) {
+                $this->licenses->assignPlan($company->id, $planCode, [
+                    'billing_cycle' => $validated['billing_cycle'] ?? null,
+                    'expires_at' => $validated['expires_at'] ?? null,
+                    'allowed_verticals' => $data['allowed_verticals'],
+                ], $actor);
             }
 
             return ['company' => $company, 'license' => $license, 'admin' => $admin];
@@ -186,38 +198,416 @@ class DeveloperTenantService
         return $group;
     }
 
+    /**
+     * Groups that can safely contain this company without mixing separate commercial subscribers.
+     *
+     * @return Collection<int, CompanyGroup>
+     */
+    public function eligibleGroupsForCompany(int $companyId): Collection
+    {
+        if (!Schema::hasTable('company_groups')) {
+            return collect();
+        }
+        $company = Company::find($companyId);
+        if (!$company) {
+            return collect();
+        }
+
+        return CompanyGroup::where('status', 'active')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (CompanyGroup $group) => $this->canAssignCompanyToGroup($company, $group))
+            ->values();
+    }
+
+    public function canAssignCompanyToGroup(Company $company, CompanyGroup $group): bool
+    {
+        if ((int) $company->company_group_id === (int) $group->id) {
+            return true;
+        }
+
+        $hasOwnerCols = Schema::hasColumn('company_groups', 'owner_user_id') && Schema::hasColumn('companies', 'owner_user_id');
+        if ($hasOwnerCols && $group->owner_user_id !== null && $company->owner_user_id !== null) {
+            return (int) $group->owner_user_id === (int) $company->owner_user_id;
+        }
+
+        $groupMemberCount = Company::where('company_group_id', $group->id)->count();
+        if ($groupMemberCount === 0) {
+            if ($hasOwnerCols && $group->owner_user_id !== null && $company->owner_user_id !== null && (int) $group->owner_user_id !== (int) $company->owner_user_id) {
+                return false;
+            }
+            return true;
+        }
+
+        // Occupied groups belonging to another subscriber must never absorb unrelated independent companies.
+        if ($hasOwnerCols && $company->owner_user_id !== null && $group->owner_user_id !== null) {
+            return (int) $company->owner_user_id === (int) $group->owner_user_id;
+        }
+
+        return false;
+    }
+
+    /** Block assigning one non-developer login across distinct subscriber tenants or groups. */
+    public function assertSameSubscriberForCompanyIds(array $companyIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $companyIds), fn ($id) => $id > 0)));
+        if (count($ids) <= 1) {
+            return;
+        }
+        $companies = Company::whereIn('id', $ids)->get(['id', 'company_group_id', 'legal_name']);
+        $groupIds = $companies->pluck('company_group_id')->filter()->unique()->values();
+        $hasIndependent = $companies->contains(fn ($c) => $c->company_group_id === null);
+
+        if ($groupIds->count() > 1 || ($groupIds->count() === 1 && $hasIndependent)) {
+            throw ValidationException::withMessages([
+                'company_ids' => 'Cross-subscriber isolation: a non-developer user cannot span different company groups or mix an independent company into another group subscriber.',
+            ]);
+        }
+        if ($groupIds->isEmpty() && $companies->count() > 1) {
+            throw ValidationException::withMessages([
+                'company_ids' => 'Cross-subscriber isolation: independent companies represent separate subscribers. Group them under one shared Company Group first.',
+            ]);
+        }
+    }
+
     /** Move a tenant company into a parent group or detach it as an Independent Company (null). */
     public function assignCompanyGroup(int $companyId, ?int $groupId, int $actor): Company
     {
         $company = Company::findOrFail($companyId);
         $group = $groupId ? CompanyGroup::where('status', 'active')->findOrFail($groupId) : null;
+        if ($group && !$this->canAssignCompanyToGroup($company, $group)) {
+            throw new AuthorizationException("Cross-subscriber transfer blocked: group '{$group->name}' belongs to a different subscriber.");
+        }
         $beforeGroupId = $company->company_group_id;
 
         DB::transaction(function () use ($company, $group, $actor, $beforeGroupId) {
             $company->forceFill(['company_group_id' => $group?->id])->save();
+            if ($group && Schema::hasColumn('company_groups', 'owner_user_id') && Schema::hasColumn('companies', 'owner_user_id')
+                && !$group->owner_user_id && $company->owner_user_id) {
+                $group->forceFill(['owner_user_id' => $company->owner_user_id])->save();
+            }
             if ($group && Schema::hasTable('company_group_admins')) {
                 foreach (DB::table('company_group_admins')->where('company_group_id', $group->id)->pluck('user_id') as $adminId) {
                     $this->grantUserToCompany((int) $adminId, $company->id, false);
                 }
             }
             $this->grantAllDevelopersAccess($company->id);
-            if (Schema::hasTable('company_license_audits')) {
-                DB::table('company_license_audits')->insert([
-                    'company_id' => $company->id,
-                    'actor_id' => $actor,
-                    'action' => 'group_updated',
-                    'summary' => $group ? "Assigned company to group {$group->name} ({$group->code})" : 'Detached company to Independent Company',
-                    'before_json' => json_encode(['company_group_id' => $beforeGroupId]),
-                    'after_json' => json_encode(['company_group_id' => $group?->id]),
-                    'created_at' => now(),
-                ]);
-            }
+            $this->recordLicenseAudit($company->id, $group?->id, null, null, $actor, 'group_updated',
+                $group ? "Assigned company to group {$group->name} ({$group->code})" : 'Detached company to Independent Company',
+                ['company_group_id' => $beforeGroupId], ['company_group_id' => $group?->id]);
         });
 
         CompanyDirectoryService::clearCache();
         $this->licenses->forgetCompany($company->id);
 
         return $company->fresh('group');
+    }
+
+    /** @return array{branches: Collection, warehouses: Collection, members: Collection} */
+    public function companyBranchesAndUsers(int $companyId): array
+    {
+        $hasAccessMode = Schema::hasColumn('company_branches', 'access_mode');
+        $hasBranchVert = Schema::hasColumn('company_branches', 'vertical_profile_key');
+        $hasBranchCaps = Schema::hasTable('company_branch_capabilities');
+        $hasCuActive = Schema::hasColumn('company_user', 'is_active');
+        $hasCubActive = Schema::hasColumn('company_user_branches', 'is_active');
+        $hasCubRole = Schema::hasColumn('company_user_branches', 'role_id_override');
+
+        $branches = DB::table('company_branches')
+            ->where('company_id', $companyId)
+            ->orderBy('id')
+            ->get();
+
+        $warehouses = DB::table('warehouses')
+            ->where('company_id', $companyId)
+            ->orderBy('id')
+            ->get(['id', 'branch_id', 'name', 'is_active']);
+
+        $branchCaps = $hasBranchCaps
+            ? DB::table('company_branch_capabilities')->where('company_id', $companyId)->get()->groupBy('branch_id')
+                ->map(fn ($rows) => $rows->pluck('mode', 'capability_key')->all())
+            : collect();
+
+        $branchUserCounts = DB::table('company_user_branches as access')
+            ->join('users', 'users.id', '=', 'access.user_id')
+            ->where('access.company_id', $companyId)
+            ->where('users.is_deleted', false)
+            ->where('users.is_active', true)
+            ->when(Schema::hasColumn('users', 'is_developer'), fn ($q) => $q->where('users.is_developer', false))
+            ->when($hasCubActive, fn ($q) => $q->where('access.is_active', true))
+            ->groupBy('access.branch_id')
+            ->selectRaw('access.branch_id, COUNT(DISTINCT access.user_id) as total')
+            ->pluck('total', 'branch_id');
+
+        $enrichedBranches = $branches->map(function ($b) use ($warehouses, $branchCaps, $branchUserCounts, $hasAccessMode, $hasBranchVert) {
+            return [
+                'id' => (int) $b->id,
+                'code' => $b->code,
+                'name' => $b->name,
+                'is_active' => (bool) $b->is_active,
+                'access_mode' => $hasAccessMode ? ($b->access_mode ?: 'active') : 'active',
+                'vertical_profile_key' => $hasBranchVert ? ($b->vertical_profile_key ?: null) : null,
+                'vertical_subtype' => $hasBranchVert ? ($b->vertical_subtype ?: null) : null,
+                'max_users' => property_exists($b, 'max_users') ? $b->max_users : null,
+                'max_warehouses' => property_exists($b, 'max_warehouses') ? $b->max_warehouses : null,
+                'suspension_reason' => property_exists($b, 'suspension_reason') ? $b->suspension_reason : null,
+                'warehouses' => $warehouses->where('branch_id', $b->id)->values(),
+                'users_count' => (int) ($branchUserCounts[$b->id] ?? 0),
+                'capability_overrides' => $branchCaps->get($b->id, []),
+            ];
+        });
+
+        $members = DB::table('company_user as cu')
+            ->join('users as u', 'u.id', '=', 'cu.user_id')
+            ->where('cu.company_id', $companyId)
+            ->where('u.is_deleted', false)
+            ->when(Schema::hasColumn('users', 'is_developer'), fn ($q) => $q->where('u.is_developer', false))
+            ->orderBy('u.name')
+            ->select([
+                'u.id', 'u.name', 'u.email', 'u.phone', 'u.role_id as global_role_id', 'u.is_active as user_active',
+                'cu.is_default', 'cu.role_id_override',
+            ])
+            ->when($hasCuActive, fn ($q) => $q->addSelect(['cu.is_active as member_active', 'cu.seat_type', 'cu.ai_access_mode', 'cu.allowed_verticals_json']))
+            ->get();
+
+        $cubRows = DB::table('company_user_branches')
+            ->where('company_id', $companyId)
+            ->get()
+            ->groupBy('user_id')
+            ->map(function ($rows) use ($hasCubActive, $hasCubRole) {
+                return $rows->mapWithKeys(function ($r) use ($hasCubActive, $hasCubRole) {
+                    return [(int) $r->branch_id => [
+                        'is_active' => $hasCubActive ? (bool) $r->is_active : true,
+                        'role_id_override' => $hasCubRole && $r->role_id_override !== null ? (int) $r->role_id_override : null,
+                        'allowed_warehouse_ids' => property_exists($r, 'allowed_warehouse_ids_json') && $r->allowed_warehouse_ids_json !== null
+                            ? json_decode((string) $r->allowed_warehouse_ids_json, true) : null,
+                        'capability_denials' => property_exists($r, 'capability_denials_json') && $r->capability_denials_json !== null
+                            ? json_decode((string) $r->capability_denials_json, true) : [],
+                    ]];
+                });
+            });
+
+        $enrichedMembers = $members->map(function ($m) use ($cubRows, $hasCuActive) {
+            return [
+                'id' => (int) $m->id,
+                'name' => $m->name,
+                'email' => $m->email,
+                'phone' => $m->phone,
+                'global_role_id' => (int) $m->global_role_id,
+                'user_active' => (bool) $m->user_active,
+                'member_active' => $hasCuActive ? (bool) $m->member_active : true,
+                'seat_type' => $hasCuActive ? ($m->seat_type ?: 'standard_operator') : 'standard_operator',
+                'ai_access_mode' => $hasCuActive ? ($m->ai_access_mode ?: 'inherit') : 'inherit',
+                'allowed_verticals' => $hasCuActive && $m->allowed_verticals_json ? json_decode((string) $m->allowed_verticals_json, true) : null,
+                'branches' => $cubRows->get((int) $m->id, collect()),
+            ];
+        });
+
+        return [
+            'branches' => $enrichedBranches,
+            'warehouses' => $warehouses,
+            'members' => $enrichedMembers,
+        ];
+    }
+
+    public function updateBranchGate(int $companyId, int $branchId, array $data, int $actor): void
+    {
+        $branch = \App\Models\CompanyBranch::where('company_id', $companyId)->findOrFail($branchId);
+        $validVerticals = array_keys(IndustryCatalog::SUBTYPES);
+        $validated = validator($data, [
+            'access_mode' => ['required', Rule::in(EffectiveEntitlementService::BRANCH_MODES)],
+            'vertical_profile_key' => ['nullable', Rule::in($validVerticals)],
+            'vertical_subtype' => 'nullable|string|max:50',
+            'max_users' => 'nullable|integer|min:0',
+            'max_warehouses' => 'nullable|integer|min:0',
+            'suspension_reason' => 'nullable|string|max:500',
+            'disable_capabilities' => 'sometimes|array',
+            'disable_capabilities.*' => 'string|max:100',
+            'enable_capabilities' => 'sometimes|array',
+            'enable_capabilities.*' => 'string|max:100',
+        ])->validate();
+
+        $profileKey = $validated['vertical_profile_key'] ?? null;
+        if ($profileKey && !$this->licenses->allowsVertical($companyId, $profileKey)) {
+            throw new AuthorizationException("Vertical '{$profileKey}' is not licensed for this company.");
+        }
+        $subtype = $validated['vertical_subtype'] ?? null;
+        if ($profileKey && $subtype && !isset(IndustryCatalog::SUBTYPES[$profileKey][$subtype])) {
+            throw ValidationException::withMessages(['vertical_subtype' => 'Selected subtype does not belong to branch vertical.']);
+        }
+
+        DB::transaction(function () use ($companyId, $branch, $validated, $profileKey, $subtype, $actor) {
+            $before = $branch->only(['access_mode', 'vertical_profile_key', 'vertical_subtype', 'max_users', 'max_warehouses']);
+            $updates = [];
+            if (Schema::hasColumn('company_branches', 'access_mode')) {
+                $updates['access_mode'] = $validated['access_mode'];
+                $updates['suspended_at'] = $validated['access_mode'] === 'suspended' ? now() : null;
+                $updates['suspension_reason'] = $validated['access_mode'] === 'suspended' ? ($validated['suspension_reason'] ?? 'Suspended by developer') : null;
+            }
+            if (Schema::hasColumn('company_branches', 'vertical_profile_key')) {
+                $updates['vertical_profile_key'] = $profileKey;
+                $updates['vertical_subtype'] = $subtype;
+            }
+            if (Schema::hasColumn('company_branches', 'max_users')) {
+                $updates['max_users'] = !empty($validated['max_users']) ? (int) $validated['max_users'] : null;
+                $updates['max_warehouses'] = !empty($validated['max_warehouses']) ? (int) $validated['max_warehouses'] : null;
+            }
+            if ($updates) {
+                $branch->forceFill($updates)->save();
+            }
+
+            if (Schema::hasTable('company_branch_capabilities') && (array_key_exists('disable_capabilities', $validated) || array_key_exists('enable_capabilities', $validated))) {
+                DB::table('company_branch_capabilities')->where('company_id', $companyId)->where('branch_id', $branch->id)->delete();
+                foreach ($validated['disable_capabilities'] ?? [] as $capKey) {
+                    if (isset(CapabilityCatalog::DEFINITIONS[$capKey]) && empty(CapabilityCatalog::DEFINITIONS[$capKey][2])) {
+                        DB::table('company_branch_capabilities')->insert([
+                            'company_id' => $companyId, 'branch_id' => $branch->id, 'capability_key' => $capKey,
+                            'mode' => 'disable', 'updated_by' => $actor, 'created_at' => now(), 'updated_at' => now(),
+                        ]);
+                    }
+                }
+                foreach ($validated['enable_capabilities'] ?? [] as $capKey) {
+                    if (isset(CapabilityCatalog::DEFINITIONS[$capKey]) && $this->licenses->allowsCapability($capKey, $companyId)) {
+                        DB::table('company_branch_capabilities')->updateOrInsert(
+                            ['branch_id' => $branch->id, 'capability_key' => $capKey],
+                            ['company_id' => $companyId, 'mode' => 'enable', 'updated_by' => $actor, 'created_at' => now(), 'updated_at' => now()]
+                        );
+                    }
+                }
+            }
+
+            $this->recordLicenseAudit($companyId, null, $branch->id, null, $actor, 'branch_gate_updated',
+                "Updated branch {$branch->name} ({$branch->code}) gate [{$validated['access_mode']}]",
+                $before, $updates);
+        });
+
+        app(BranchAccess::class)->forget();
+        CompanyDirectoryService::clearCache();
+        $this->licenses->forgetCompany($companyId);
+    }
+
+    public function updateUserMatrix(int $companyId, int $userId, array $data, int $actor): void
+    {
+        $user = User::where('is_deleted', false)->findOrFail($userId);
+        abort_if((bool) ($user->is_developer ?? false), 403, 'Developer logins are managed via CLI.');
+        abort_unless(DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->exists(), 404);
+
+        $validated = validator($data, [
+            'member_active' => 'sometimes|boolean',
+            'seat_type' => ['sometimes', Rule::in(array_keys(EffectiveEntitlementService::SEAT_TYPES))],
+            'ai_access_mode' => ['sometimes', Rule::in(EffectiveEntitlementService::AI_MODES)],
+            'allowed_verticals' => 'nullable|array',
+            'allowed_verticals.*' => Rule::in(array_keys(IndustryCatalog::SUBTYPES)),
+            'branches' => 'sometimes|array',
+        ])->validate();
+
+        DB::transaction(function () use ($companyId, $userId, $validated, $actor) {
+            $company = Company::find($companyId);
+            if ($company && Schema::hasTable('company_licenses')) {
+                DB::table('company_licenses')->where('company_id', $companyId)->lockForUpdate()->first();
+            }
+
+            if (Schema::hasColumn('company_user', 'is_active')) {
+                $cuUpdate = ['updated_at' => now()];
+                if (array_key_exists('member_active', $validated)) {
+                    $cuUpdate['is_active'] = (bool) $validated['member_active'];
+                }
+                if (array_key_exists('seat_type', $validated)) {
+                    $cuUpdate['seat_type'] = $validated['seat_type'];
+                }
+                if (array_key_exists('ai_access_mode', $validated)) {
+                    $cuUpdate['ai_access_mode'] = $validated['ai_access_mode'];
+                }
+                if (array_key_exists('allowed_verticals', $validated)) {
+                    $verts = array_values(array_unique(array_filter($validated['allowed_verticals'] ?? [])));
+                    $cuUpdate['allowed_verticals_json'] = $verts ? json_encode($verts) : null;
+                }
+                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->update($cuUpdate);
+            }
+
+            $validBranchIds = DB::table('company_branches')->where('company_id', $companyId)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            foreach ($validated['branches'] ?? [] as $branchId => $cfg) {
+                $bid = (int) $branchId;
+                if (!in_array($bid, $validBranchIds, true)) {
+                    continue;
+                }
+                $assigned = !empty($cfg['assigned']);
+                if (!$assigned) {
+                    DB::table('company_user_branches')->where(['company_id' => $companyId, 'user_id' => $userId, 'branch_id' => $bid])->delete();
+                    continue;
+                }
+                $row = ['updated_at' => now(), 'created_at' => now()];
+                if (Schema::hasColumn('company_user_branches', 'is_active')) {
+                    $row['is_active'] = array_key_exists('is_active', $cfg) ? (bool) $cfg['is_active'] : true;
+                    $row['role_id_override'] = !empty($cfg['role_id_override']) ? (int) $cfg['role_id_override'] : null;
+                    $whIds = array_values(array_filter(array_map('intval', (array) ($cfg['allowed_warehouse_ids'] ?? []))));
+                    $row['allowed_warehouse_ids_json'] = array_key_exists('allowed_warehouse_ids', $cfg) && $whIds !== [] ? json_encode($whIds) : null;
+                    $denials = array_values(array_filter((array) ($cfg['capability_denials'] ?? [])));
+                    $row['capability_denials_json'] = $denials !== [] ? json_encode($denials) : null;
+                }
+                DB::table('company_user_branches')->updateOrInsert(
+                    ['company_id' => $companyId, 'user_id' => $userId, 'branch_id' => $bid],
+                    $row
+                );
+            }
+
+            $this->recordLicenseAudit($companyId, null, null, $userId, $actor, 'user_matrix_updated',
+                "Updated access matrix for user #{$userId} in company #{$companyId}", null, $validated);
+        });
+
+        app(BranchAccess::class)->forget();
+        CompanyDirectoryService::clearCache();
+        $this->licenses->forgetCompany($companyId);
+    }
+
+    public function approvePendingUser(int $companyId, int $userId, array $branchIds, ?int $roleId, string $seatType, int $actor): void
+    {
+        $user = User::where('is_deleted', false)->findOrFail($userId);
+        abort_if((bool) ($user->is_developer ?? false), 403);
+        $validBranches = DB::table('company_branches')->where('company_id', $companyId)->where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $chosenBranches = array_values(array_intersect(array_map('intval', $branchIds), $validBranches));
+        if ($chosenBranches === []) {
+            throw ValidationException::withMessages(['branch_ids' => 'Select at least one active branch of this company.']);
+        }
+
+        DB::transaction(function () use ($companyId, $user, $chosenBranches, $roleId, $seatType, $actor) {
+            if (Schema::hasTable('company_licenses')) {
+                DB::table('company_licenses')->where('company_id', $companyId)->lockForUpdate()->first();
+            }
+            $this->licenses->assertCanAddUser($companyId);
+            foreach ($chosenBranches as $bid) {
+                $this->licenses->assertCanAddUserToBranch($companyId, $bid);
+            }
+
+            $updates = ['is_active' => true];
+            if ($roleId && DB::table('roles')->where('id', $roleId)->where('is_active', true)->exists()) {
+                $updates['role_id'] = $roleId;
+            }
+            $user->forceFill($updates)->save();
+
+            DB::table('company_user')->updateOrInsert(
+                ['company_id' => $companyId, 'user_id' => $user->id],
+                array_filter([
+                    'is_default' => !DB::table('company_user')->where('user_id', $user->id)->where('is_default', true)->exists(),
+                    'is_active' => Schema::hasColumn('company_user', 'is_active') ? true : null,
+                    'seat_type' => Schema::hasColumn('company_user', 'seat_type') ? $seatType : null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ], fn ($v) => $v !== null)
+            );
+            foreach ($chosenBranches as $bid) {
+                DB::table('company_user_branches')->updateOrInsert(
+                    ['company_id' => $companyId, 'user_id' => $user->id, 'branch_id' => $bid],
+                    ['created_at' => now(), 'updated_at' => now()]
+                );
+            }
+            $this->recordLicenseAudit($companyId, null, null, $user->id, $actor, 'user_activated',
+                "Activated pending user {$user->name} ({$user->email}) into company #{$companyId}", null, ['branches' => $chosenBranches]);
+        });
+
+        app(BranchAccess::class)->forget();
+        CompanyDirectoryService::clearCache();
+        $this->licenses->forgetCompany($companyId);
     }
 
     public function grantAllDevelopersAccess(int $companyId): void
@@ -237,18 +627,22 @@ class DeveloperTenantService
         }
     }
 
-    private function grantUserToCompany(int $userId, int $companyId, bool $isDefault): bool
+    private function grantUserToCompany(int $userId, int $companyId, bool $isDefault, string $seatType = 'standard_operator'): bool
     {
         $changed = false;
         if (!DB::table('company_user')->where(['company_id' => $companyId, 'user_id' => $userId])->exists()) {
             $hasDefault = DB::table('company_user')->where('user_id', $userId)->where('is_default', true)->exists();
-            DB::table('company_user')->insert([
+            $row = [
                 'company_id' => $companyId,
                 'user_id' => $userId,
                 'is_default' => $isDefault && !$hasDefault,
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ];
+            if (Schema::hasColumn('company_user', 'seat_type')) {
+                $row['seat_type'] = $seatType;
+            }
+            DB::table('company_user')->insert($row);
             $changed = true;
         }
         foreach (DB::table('company_branches')->where('company_id', $companyId)->where('is_active', true)->pluck('id') as $branchId) {
@@ -265,5 +659,37 @@ class DeveloperTenantService
         }
 
         return $changed;
+    }
+
+    private function recordLicenseAudit(
+        ?int $companyId,
+        ?int $groupId,
+        ?int $branchId,
+        ?int $targetUserId,
+        int $actor,
+        string $action,
+        string $summary,
+        ?array $before,
+        ?array $after,
+    ): void {
+        if (!Schema::hasTable('company_license_audits')) {
+            return;
+        }
+        $row = [
+            'company_id' => $companyId,
+            'actor_id' => $actor,
+            'action' => $action,
+            'summary' => mb_substr($summary, 0, 255),
+            'before_json' => $before ? json_encode($before) : null,
+            'after_json' => $after ? json_encode($after) : null,
+            'created_at' => now(),
+        ];
+        if (Schema::hasColumn('company_license_audits', 'company_group_id')) {
+            $row['company_group_id'] = $groupId;
+            $row['branch_id'] = $branchId;
+            $row['target_user_id'] = $targetUserId;
+            $row['ip_address'] = request()?->ip();
+        }
+        DB::table('company_license_audits')->insert($row);
     }
 }

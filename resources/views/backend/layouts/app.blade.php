@@ -1,4 +1,4 @@
-<?php $general_setting = DB::table('general_settings')->find(1); ?>
+<?php $general_setting = DB::table('general_settings')->latest()->first(); ?>
 <!DOCTYPE html>
 <html lang="{{ app()->getLocale() }}">
 <head>
@@ -9,7 +9,7 @@
     <!-- CSRF Token -->
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{{$general_setting->site_title}}</title>
+    <title>{{ $general_setting->site_title ?? 'zoloERP Pro' }}</title>
 
     <!-- Fonts -->
     <link rel="dns-prefetch" href="https://fonts.gstatic.com">
@@ -32,7 +32,7 @@
         <nav class="navbar navbar-expand-md navbar-light navbar-laravel">
             <div class="container">
                 <a class="navbar-brand u-c-primary u-fs-18px u-fw-bold" href="{{ url('/') }}">
-                    {{$general_setting->site_title}}
+                    {{ $general_setting->site_title ?? 'zoloERP Pro' }}
                 </a>
                 <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>

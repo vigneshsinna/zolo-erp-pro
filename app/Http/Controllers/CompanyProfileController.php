@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Services\Industry\{IndustryCatalog, IndustryProfileService};
 use App\Services\Platform\{CapabilityCatalog, CapabilityService, CompanyContext, CompanyContextResolver, CompanyProfileService, LicenseService};
 use App\Services\Tax\{Gstin, GstSetupService};
+use App\Services\Warranty\WarrantySettingsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Schema};
 use Illuminate\Validation\Rule;
@@ -37,6 +38,7 @@ class CompanyProfileController extends Controller
                 'enabled' => app(CapabilityService::class)->enabled($key, $context),
                 'licensed' => app(LicenseService::class)->allowsCapability($key, $context->companyId),
             ]])->all(),
+            'warrantySettings' => app(WarrantySettingsService::class)->forCompany($context),
             'license' => app(LicenseService::class)->snapshot($context->companyId),
         ]);
     }
@@ -44,7 +46,7 @@ class CompanyProfileController extends Controller
     public function update(Request $request, CompanyProfileService $profiles)
     {
         $context = $this->context($request); $actor = $request->user()->id;
-        $input = $request->only([...CompanyProfileService::FIELDS, 'gstin', 'registration_type', 'gst_effective_from']);
+        $input = $request->only([...CompanyProfileService::FIELDS, 'gstin', 'registration_type', 'gst_effective_from', 'allow_reverse_edited_orders']);
         $company = $profiles->save(Company::findOrFail($context->companyId), $input, $request->file('logo'), $context, $actor);
         if ($request->boolean('app_currency') && $company->base_currency_id && Schema::hasTable('general_settings')) {
             DB::table('general_settings')->where('id', DB::table('general_settings')->latest()->value('id'))->update(['currency' => $company->base_currency_id]);
@@ -69,6 +71,14 @@ class CompanyProfileController extends Controller
                     $wanted ? $capabilities->enable($key, [], $context, $actor) : $capabilities->disable($key, $context, $actor);
                 }
             }
+        }
+        if ($request->boolean('warranty_controls_submitted') && Schema::hasTable('company_warranty_settings')) {
+            app(WarrantySettingsService::class)->saveForCompany($context, [
+                'warranty_enabled' => $request->boolean('warranty_enabled'),
+                'lab_no_enabled' => $request->boolean('lab_no_enabled'),
+                'shipping_labels_enabled' => $request->boolean('shipping_labels_enabled'),
+                'bulk_print_enabled' => $request->boolean('bulk_print_enabled'),
+            ]);
         }
         return redirect()->route('settings.company')->with('message', 'Company profile saved. New bills print these details; posted bills keep the details they were posted with.');
     }

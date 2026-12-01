@@ -36,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
         // Company / branch scoping consults these on almost every query; both are dropped as soon as what they hold can change.
         $this->app->singleton(\App\Support\Database\SchemaCache::class);
         $this->app->singleton(\App\Services\Platform\BranchAccess::class);
+        // Memoises resolved entitlements per (user, company, branch, version) within a request so forNavigation()
+        // and capability checks after the first call fire zero extra DB queries for authorization tables.
+        $this->app->singleton(\App\Services\Platform\EffectiveEntitlementService::class);
         // Asked for every menu link and pill: one instance per request keeps the company's switches loaded once.
         $this->app->scoped(\App\Services\Platform\MenuSwitches::class);
         Event::listen(\Illuminate\Database\Events\QueryExecuted::class, function ($query) {
@@ -119,16 +122,20 @@ class AppServiceProvider extends ServiceProvider
             if (!$user) {
                 return false;
             }
-            if ($user->role_id == 1) {
+            $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+            $roleId = $context instanceof \App\Services\Platform\CompanyContext
+                ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId)
+                : (int) $user->role_id;
+            if ($roleId == 1) {
                 return true;
             }
             $role_has_permissions_list = Cache::remember(
-                'role_has_permissions_list' . $user->role_id,
+                'role_has_permissions_list' . $roleId,
                 60 * 60 * 24 * 365,
-                function () use ($user) {
+                function () use ($roleId) {
                     return DB::table('permissions')
                         ->join('role_has_permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
-                        ->where('role_id', $user->role_id)
+                        ->where('role_id', $roleId)
                         ->select('permissions.name')
                         ->get();
                 }

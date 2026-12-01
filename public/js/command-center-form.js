@@ -102,7 +102,7 @@
             // Extended tracking (variant, piece, HSN, freight, dimensions, batch MRP/mfg date) is added by document-aids.js.
             const extras = window.zoloDocumentAids ? window.zoloDocumentAids.lineExtras(row) : {};
             if (extras.batch) { if (line.batch) line.batch = { ...line.batch, ...extras.batch }; delete extras.batch; }
-            
+
             // Optical Rx fields from direct inline inputs or extras
             const sphVal = $row.find('.row-sph').val() || extras.sph || null;
             const cylVal = $row.find('.row-cyl').val() || extras.cyl || null;
@@ -143,13 +143,16 @@
         const purchase_unit = items.map(i => i.purchase_unit || 'Unit');
         const sale_unit = items.map(i => i.sale_unit || 'Unit');
 
-        const end_user_name = $('#hidden-end-user-name').val() || $('#drawer-end-user-name').val() || values.end_user_name || null;
-        const end_user_phone = $('#hidden-end-user-phone').val() || $('#drawer-end-user-phone').val() || values.end_user_phone || null;
-        const end_user_email = $('#hidden-end-user-email').val() || $('#drawer-end-user-email').val() || values.end_user_email || null;
-        const end_user_address = $('#hidden-end-user-address').val() || $('#drawer-end-user-address').val() || values.end_user_address || null;
-        const fitting_charge = $('#hidden-fitting-charge').val() || $('#drawer-fitting-charge').val() || values.fitting_charge || 0;
-        const tinting_cost = $('#hidden-tinting-cost').val() || $('#drawer-tinting-cost').val() || values.tinting_cost || 0;
-        const customer_order_no = $('#hidden-customer-order-no').val() || $('#drawer-customer-order-no').val() || values.customer_order_no || null;
+        const end_user_name = $('#inline-end-user-name').val() || $('#hidden-end-user-name').val() || $('#drawer-end-user-name').val() || values.end_user_name || null;
+        const end_user_phone = $('#inline-end-user-phone').val() || $('#hidden-end-user-phone').val() || $('#drawer-end-user-phone').val() || values.end_user_phone || null;
+        const end_user_email = $('#inline-end-user-email').val() || $('#hidden-end-user-email').val() || $('#drawer-end-user-email').val() || values.end_user_email || null;
+        const end_user_address = $('#inline-end-user-address').val() || $('#hidden-end-user-address').val() || $('#drawer-end-user-address').val() || values.end_user_address || null;
+        const fitting_charge = $('#inline-fitting-charge').val() || $('#hidden-fitting-charge').val() || $('#drawer-fitting-charge').val() || values.fitting_charge || 0;
+        const tinting_cost = $('#inline-tinting-cost').val() || $('#hidden-tinting-cost').val() || $('#drawer-tinting-cost').val() || values.tinting_cost || 0;
+        const customer_order_no = $('#inline-customer-order-no').val() || $('#hidden-customer-order-no').val() || $('#drawer-customer-order-no').val() || values.customer_order_no || null;
+        const lab_no = $('#inline-lab-no').val() || $('#hidden-lab-no').val() || $('#drawer-lab-no').val() || values.lab_no || null;
+        const create_warranty_on_sale = $('#hidden-create-warranty').length ? $('#hidden-create-warranty').val() : (values.create_warranty_on_sale ?? undefined);
+        const warranty_specs_json = $('#hidden-warranty-specs-json').length ? $('#hidden-warranty-specs-json').val() : (values.warranty_specs_json ?? undefined);
 
         return {
             ...values, ...context, items,
@@ -164,7 +167,9 @@
             lr: items.map(i => i.lr || null),
             dia: items.map(i => i.dia || null),
             end_user_name, end_user_phone, end_user_email, end_user_address,
-            fitting_charge, tinting_cost, customer_order_no,
+            fitting_charge, tinting_cost, customer_order_no, lab_no,
+            ...(create_warranty_on_sale !== undefined ? { create_warranty_on_sale } : {}),
+            ...(warranty_specs_json !== undefined ? { warranty_specs_json } : {}),
             business_date: values.created_at,
             transport_name: values.transporter_name || '', series_code: series?.code,
         };
@@ -207,16 +212,24 @@
         if (config.shared) return;
         $(form).find('[name="' + (purchase ? 'status' : 'sale_status') + '"]').val(3); form.requestSubmit();
     });
+    $(document).on('click', '#btn-form-save-print-lab', () => {
+        $('#hidden-print-lab-after-save').val('1');
+        form?.requestSubmit();
+    });
     $(form).on('submit', function (event) {
         if (!config.shared) return;
         event.preventDefault();
         if (busy || !form.reportValidity()) return;
+        let labTab = null;
         try {
             const data = payload(); busy = true;
             const ordersMode = form.dataset.ordersMode === '1';
             // A sales order is its own document (SalesOrder), not a pending bill; its Delivery Date is the promised date.
             const salesOrder = ordersMode && !purchase;
-            $(form).find('[type="submit"]').prop('disabled', true);
+            const isEdit = Boolean($('#edit-sale-id').val()) || $('#entry-form-method').val() === 'PUT' || $(form).find('[name="replaces_order_id"]').length > 0;
+            const shouldPrintLab = !purchase && !isEdit && (data.print_lab_after_save === '1' || Boolean(config.labPrintOnCreate));
+            labTab = shouldPrintLab ? window.open('about:blank', '_blank') : null;
+            $(form).find('[type="submit"], #btn-form-save-print-lab').prop('disabled', true);
             preview(data).then(checked => salesOrder
                 ? $.ajax({
                     url: config.ordersUrl, method: 'POST', dataType: 'json',
@@ -226,9 +239,39 @@
                     url: config.context?.post_url || form.action, method: $('#entry-form-method').val() === 'PUT' ? 'PUT' : 'POST',
                     dataType: 'json', data: { ...checked, _token: token() }
                 }))
-                .done(() => { window.zoloDocumentWorkspace?.leave?.(); window.location.href = config.listUrl + (ordersMode ? '?orders=1' : ''); }).fail(failure)
-                .always(() => { busy = false; $(form).find('[type="submit"]').prop('disabled', false); });
-        } catch (error) { busy = false; $(form).find('[type="submit"]').prop('disabled', false); failure(error); }
+                .done((res) => {
+                    const savedId = res?.data?.id || res?.id;
+                    if (shouldPrintLab && savedId && config.labReceiptUrl) {
+                        const receiptUrl = config.labReceiptUrl.replace('__ID__', String(savedId))
+                            + (salesOrder ? '?order=1&autoprint=1' : '?autoprint=1');
+                        if (labTab) {
+                            labTab.location.href = receiptUrl;
+                        } else {
+                            window.open(receiptUrl, '_blank');
+                        }
+                    } else {
+                        labTab?.close();
+                    }
+                    window.zoloDocumentWorkspace?.leave?.();
+                    window.location.href = config.listUrl + (ordersMode ? '?orders=1' : '');
+                })
+                .fail((xhr) => {
+                    labTab?.close();
+                    $('#hidden-print-lab-after-save').val('0');
+                    failure(xhr);
+                })
+                .always(() => {
+                    busy = false;
+                    $('#hidden-print-lab-after-save').val('0');
+                    $(form).find('[type="submit"], #btn-form-save-print-lab').prop('disabled', false);
+                });
+        } catch (error) {
+            labTab?.close();
+            $('#hidden-print-lab-after-save').val('0');
+            busy = false;
+            $(form).find('[type="submit"], #btn-form-save-print-lab').prop('disabled', false);
+            failure(error);
+        }
     });
     $(document).on('input', '.row-item-name', function () {
         const row = $(this).closest('tr');
@@ -319,15 +362,39 @@
         });
         return rows;
     };
-    $('#side-export-print, #side-export-pdf').on('click', () => {
+    const registerTitle = (purchase ? 'Purchase' : 'Sales') + ' Register';
+    const registerFooter = (head, body) => {
+        const total = body.reduce((sum, row) => sum + (Number(row[4]) || 0), 0);
+        return head.map((title, i) => i === 0 ? 'Total' : i === 4 ? total.toFixed(2) : '');
+    };
+    $('#side-export-print').on('click', () => {
         const [head, ...body] = registerRows();
         if (!window.ErpPrint) { $('body').addClass('command-center-printing-list'); window.print(); return; }
-        const total = body.reduce((sum, row) => sum + (Number(row[4]) || 0), 0);
-        const footer = head.map((title, i) => i === 0 ? 'Total' : i === 4 ? total.toFixed(2) : '');
-        window.ErpPrint.table(head, body.map(row => row.map(value => String(value ?? ''))), footer, (purchase ? 'Purchase' : 'Sales') + ' Register');
+        window.ErpPrint.table(head, body.map(row => row.map(value => String(value ?? ''))), registerFooter(head, body), registerTitle);
     });
-    $('#side-export-excel, #side-export-csv').on('click', () => {
-        const rows = registerRows();
+    $('#side-export-pdf').on('click', () => {
+        const [head, ...body] = registerRows();
+        if (window.ErpTableExport) {
+            window.ErpTableExport.pdf(head, body, registerFooter(head, body), registerTitle);
+        } else if (window.ErpPrint) {
+            window.ErpPrint.table(head, body.map(row => row.map(value => String(value ?? ''))), registerFooter(head, body), registerTitle);
+        }
+    });
+    $('#side-export-excel').on('click', () => {
+        const [head, ...body] = registerRows();
+        if (window.ErpTableExport) {
+            window.ErpTableExport.excel(head, body, registerFooter(head, body), registerTitle);
+        } else {
+            $('#side-export-csv').trigger('click');
+        }
+    });
+    $('#side-export-csv').on('click', () => {
+        const [head, ...body] = registerRows();
+        if (window.ErpTableExport) {
+            window.ErpTableExport.csv(head, body, registerFooter(head, body), registerTitle);
+            return;
+        }
+        const rows = [head, ...body];
         const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"').join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }));
         const link = document.createElement('a'); link.href = url; link.download = config.kind + '-register.csv'; link.click();
@@ -341,7 +408,12 @@
         if (window.zoloDocumentWorkspace?.config) window.zoloDocumentWorkspace.config.context = {};
         $(form).find('[name="status"], [name="sale_status"]').val(1);
         $('#charges-drawer').find('input, textarea').val('');
-        $(form).find('[id^="hidden-"][type="text"], [id^="hidden-"][type="date"], #hidden-no-of-bales, #hidden-bundle-count').val('');
+        $('#inline-end-user-name, #inline-end-user-phone, #inline-end-user-email, #inline-end-user-address, #inline-customer-order-no, #inline-lab-no, #inline-fitting-charge, #inline-tinting-cost, .inline-warranty-spec-input').val('');
+        $(form).find('[id^="hidden-"][type="text"], [id^="hidden-"][type="date"], #hidden-no-of-bales, #hidden-bundle-count, #hidden-lab-no, #hidden-fitting-charge, #hidden-tinting-cost').val('');
+        $('#hidden-warranty-specs-json').val('{}');
+        const defaultAutoWarranty = !!window.warrantyDefaultAutoCreate;
+        $('#hidden-create-warranty').val(defaultAutoWarranty ? '1' : '0');
+        $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + (defaultAutoWarranty ? '1' : '0') + '"]').addClass('active');
         $('#drawer-paid-amount, #hidden-paid-amount').val(0);
         $('#hidden-shipping-cost, #hidden-order-discount, #drawer-shipping-cost, #drawer-order-discount').val(0);
         $('#input-paying-method, #drawer-paying-method').val('Credit'); $('[data-mode]').removeClass('active').filter('[data-mode="Credit"]').addClass('active');
@@ -352,12 +424,27 @@
     $(document).on('command-center-loaded', (event, doc) => {
         $(document).trigger('command-center-reset');
         if (config.shared) $reason.prop('hidden', false).find('input').prop('required', true);
-        for (const field of ['bale_no', 'no_of_bales', 'bundle_count', 'vehicle_number', 'lr_no', 'lr_date', 'station_to', 'order_no', 'credit_days', 'end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no']) {
+        for (const field of ['bale_no', 'no_of_bales', 'bundle_count', 'vehicle_number', 'lr_no', 'lr_date', 'station_to', 'order_no', 'credit_days', 'end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no', 'lab_no']) {
             const value = doc[field] || doc.attributes_json?.[field] || '';
-            $('#hidden-' + field.replaceAll('_', '-') + ', #drawer-' + field.replaceAll('_', '-')).val(field.endsWith('date') ? String(value).slice(0, 10) : value);
+            const slug = field.replaceAll('_', '-');
+            $('#hidden-' + slug + ', #drawer-' + slug + ', #inline-' + slug).val(field.endsWith('date') ? String(value).slice(0, 10) : value);
         }
         $('#hidden-transporter-name, #drawer-transporter-name').val(doc.attributes_json?.transport_name ?? doc.transport_name ?? '');
         $('#hidden-note, #drawer-note').val(doc[purchase ? 'note' : 'sale_note'] || '');
+        if ($('#hidden-create-warranty').length && doc.attributes_json && doc.attributes_json.create_warranty_on_sale !== undefined) {
+            const cw = doc.attributes_json.create_warranty_on_sale ? '1' : '0';
+            $('#hidden-create-warranty').val(cw);
+            $('#seg-inline-warranty button').removeClass('active').filter('[data-warranty-issue="' + cw + '"]').addClass('active');
+        }
+        const loadedSpecs = doc.attributes_json?.warranty_specs || doc.attributes_json?.warranty_specs_json || null;
+        if (loadedSpecs && $('.inline-warranty-spec-input').length) {
+            const specMap = typeof loadedSpecs === 'string' ? (() => { try { return JSON.parse(loadedSpecs); } catch { return {}; } })() : loadedSpecs;
+            $('.inline-warranty-spec-input').each(function () {
+                const k = $(this).data('spec-key');
+                $(this).val(k && specMap && specMap[k] !== undefined ? specMap[k] : '');
+            });
+            $('#hidden-warranty-specs-json').val(JSON.stringify(specMap || {}));
+        }
         for (const name of ['shipping_cost', 'order_discount']) $('#hidden-' + name.replaceAll('_', '-') + ', #drawer-' + name.replaceAll('_', '-')).val(doc[name] || 0);
         $('#drawer-paid-amount, #hidden-paid-amount').val(doc.paid_amount || 0);
         if (Number(doc.paid_amount) > 0) {

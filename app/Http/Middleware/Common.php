@@ -19,10 +19,12 @@ class Common
     {
 
         $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class);
-        // Scoped reads stay fresh while legacy installation caches retain their invalidation keys.
-        $remember = fn ($key, $ttl, $read) => $context ? $read() : Cache::remember($key, $ttl, $read);
+        $useScopedCache = !app()->runningUnitTests();
+        // Scoped reads cache under explicit tenant/role/version keys for high-volume workflows.
+        $remember = fn ($key, $ttl, $read) => ($context && !$useScopedCache) ? $read() : Cache::remember($key, $ttl, $read);
+        $rememberScoped = fn ($key, $ttl, $read) => $useScopedCache ? Cache::remember($key, $ttl, $read) : $read();
         $roleId = $context
-            ? (DB::table('company_user')->where('company_id', $context->companyId)->where('user_id', Auth::id())->value('role_id_override') ?? Auth::user()->role_id)
+            ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) Auth::id(), $context->companyId, $context->branchId)
             : Auth::user()->role_id;
 
         // Installation settings remain shared; company identity comes from trusted context.
@@ -73,7 +75,14 @@ class Common
         });
 
         // ✅ Timezone setup
-        $company = $context ? \App\Models\Company::findOrFail($context->companyId) : null;
+        $company = $context
+            ? $rememberScoped('company_shell_' . $context->companyId, 60, fn () => \App\Models\Company::with('group')->findOrFail($context->companyId))
+            : null;
+        $activeYear = $context
+            ? $rememberScoped('fiscal_year_name_' . $context->companyId . '_' . $context->financialYearId, 300, fn () => DB::table('fiscal_years')->where('id', $context->financialYearId)->value('name'))
+            : null;
+        View::share('activeCompany', $company);
+        View::share('activeYear', $activeYear);
         $timezone = $company?->timezone ?? $general_setting->timezone ?? config('app.timezone');
         config(['app.timezone' => $timezone]);
         date_default_timezone_set($timezone);
@@ -117,7 +126,8 @@ class Common
         });
 
         if ($company?->base_currency_id) {
-            $currency = \App\Models\Currency::find($company->base_currency_id) ?? $currency;
+            $currencyVer = Cache::get('currency_cache_version', 1);
+            $currency = $rememberScoped("currency_{$company->base_currency_id}_v{$currencyVer}", 300, fn () => \App\Models\Currency::find($company->base_currency_id)) ?? $currency;
         }
         View::share('general_setting', $general_setting);
         View::share('currency', $currency);
@@ -157,18 +167,24 @@ class Common
         ]);
 
 
-        $role = DB::table('roles')->find($roleId);
+        $rbacVer = Cache::get('rbac_cache_version', 1);
+        $role = $rememberScoped("role_meta_{$roleId}_v{$rbacVer}", 300, fn () => DB::table('roles')->find($roleId));
         View::share('role', $role);
-        View::share('permission_list', DB::table('permissions')->get());
-        View::share('role_has_permissions', DB::table('role_has_permissions')->where('role_id', $roleId)->get());
-        $role_has_permissions_list = DB::table('permissions')
+        View::share('permission_list', $rememberScoped("permissions_all_list_v{$rbacVer}", 300, fn () => DB::table('permissions')->select('id', 'name')->get()));
+        View::share('role_has_permissions', $rememberScoped("role_has_perms_{$roleId}_v{$rbacVer}", 300, fn () => DB::table('role_has_permissions')->where('role_id', $roleId)->get()));
+        $role_has_permissions_list = $rememberScoped("role_has_perm_names_{$roleId}_v{$rbacVer}", 300, fn () => DB::table('permissions')
             ->join('role_has_permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
-            ->where('role_id', $roleId)->select('permissions.name')->get();
+            ->where('role_id', $roleId)->select('permissions.name')->get());
         View::share('role_has_permissions_list', $role_has_permissions_list);
-        $categories_list = $remember('category_list', 60*60*24*365, function () use ($context) {
-            return DB::table('categories')->when($context, fn ($q) => $q->where('company_id', $context->companyId))
-                ->where('is_active', true)->get();
-        });
+        $catVer = Cache::get('categories_cache_version', 1);
+        $categories_list = $context
+            ? $rememberScoped("categories_list_c{$context->companyId}_v{$catVer}", 120, function () use ($context) {
+                $catCols = \Illuminate\Support\Facades\Schema::hasColumn('categories', 'parent_id')
+                    ? ['id', 'name', 'parent_id']
+                    : ['id', 'name'];
+                return DB::table('categories')->where('company_id', $context->companyId)->where('is_active', true)->select($catCols)->get();
+            })
+            : collect();
         View::share('categories_list', $categories_list);
 
         return $next($request);

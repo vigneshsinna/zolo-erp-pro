@@ -19,6 +19,10 @@ class IndustryProfileService
         $resolver = app(CompanyContextResolver::class);
         $resolver->forActor($context, $actor);
         if (!$resolver->canManageFinancialYears($actor, $context->companyId)) throw new \Illuminate\Auth\Access\AuthorizationException('Company administrator required.');
+        if (!\App\Services\Platform\MenuSwitches::isDeveloper(\App\Models\User::find($actor))
+            && !app(\App\Services\Platform\LicenseService::class)->allowsVertical($context->companyId, $profile)) {
+            throw new \Illuminate\Auth\Access\AuthorizationException("Industry vertical '{$profile}' is not licensed for this company.");
+        }
         $choices = IndustryCatalog::SUBTYPES[$profile] ?? null;
         $subtype ??= $choices ? array_key_first($choices) : null;
         if (!$choices || !array_key_exists($subtype, $choices)) throw ValidationException::withMessages(['profile' => 'Select a supported profile and subtype.']);
@@ -57,6 +61,14 @@ class IndustryProfileService
         $hidden = IndustryCatalog::SUBTYPE_HIDDEN_ATTRIBUTES[$profile][$subtype] ?? [];
         foreach (array_keys(IndustryCatalog::ATTRIBUTES[$profile]) as $key) {
             DB::table('product_attribute_definitions')->where('company_id', $companyId)->where('key', $key)->update(['enabled' => !in_array($key, $hidden, true)]);
+        }
+        $req = function_exists('request') ? request() : null;
+        if ($req) {
+            foreach (array_keys($req->attributes->all()) as $attrKey) {
+                if (str_starts_with((string) $attrKey, 'industry_profile_key_' . $companyId . '_') || $attrKey === 'industry_labels') {
+                    $req->attributes->remove($attrKey);
+                }
+            }
         }
     }
 
@@ -125,25 +137,40 @@ class IndustryProfileService
         }
     }
 
-    /** The active company's resolved profile key (e.g. 'textile', 'opticals', 'general_trading'). */
+    /** The active company/branch resolved profile key (strictly isolated per company & branch; never leaks across tenants). */
     public static function currentProfileKey(?CompanyContext $context = null): string
     {
         try {
             $request = request();
             $context ??= $request?->attributes->get(CompanyContext::class);
             $companyId = $context?->companyId;
+            $branchId = $context?->branchId;
             if (!$companyId && function_exists('session')) {
                 $companyId = session('company_id');
+                $branchId ??= session('branch_id');
             }
             if (!$companyId && auth()->check()) {
                 try {
-                    $companyId = app(CompanyContextResolver::class)->forActor()?->companyId;
+                    $resolved = app(CompanyContextResolver::class)->forActor();
+                    $companyId = $resolved?->companyId;
+                    $branchId ??= $resolved?->branchId;
                 } catch (\Throwable) {}
             }
 
-            $cacheKey = 'industry_profile_key_' . ($companyId ?? 'none');
+            $cacheKey = 'industry_profile_key_' . ($companyId ?? 'none') . '_b_' . ($branchId ?? 'none');
             if ($request && $request->attributes->has($cacheKey)) {
                 return (string) $request->attributes->get($cacheKey);
+            }
+
+            if ($companyId && $branchId && Schema::hasTable('company_branches') && Schema::hasColumn('company_branches', 'vertical_profile_key')) {
+                $branchProfile = DB::table('company_branches')
+                    ->where('company_id', $companyId)
+                    ->where('id', $branchId)
+                    ->value('vertical_profile_key');
+                if ($branchProfile) {
+                    $request?->attributes->set($cacheKey, $branchProfile);
+                    return $branchProfile;
+                }
             }
 
             if ($companyId && Schema::hasTable('company_industry_settings')) {
@@ -153,29 +180,15 @@ class IndustryProfileService
                     return $profile;
                 }
             }
-            // Standalone or legacy database fallback where company_industry_settings table does not exist
-            if (Schema::hasTable('general_settings')) {
-                $general = DB::table('general_settings')->first();
-                if ($general && (
-                    stripos($general->site_title ?? '', 'lenz') !== false ||
-                    stripos($general->company_name ?? '', 'lenz') !== false ||
-                    stripos($general->site_title ?? '', 'optic') !== false ||
-                    stripos($general->company_name ?? '', 'optic') !== false
-                )) {
-                    $request?->attributes->set($cacheKey, 'opticals');
-                    return 'opticals';
-                }
-            }
-            if (Schema::hasTable('product_types') && Schema::hasColumn('products', 'base')) {
-                $lensQuery = DB::table('product_types')->where(function ($q) {
-                    $q->where('name', 'like', '%Progressive%')
-                      ->orWhere('name', 'like', '%Bifocal%')
-                      ->orWhere('name', 'like', '%Single Vision%')
-                      ->orWhere('name', 'like', '%KBF%');
-                });
-                if ($companyId && Schema::hasColumn('product_types', 'company_id')) {
-                    $lensQuery->where('company_id', $companyId);
-                }
+            if ($companyId && Schema::hasTable('product_types') && Schema::hasColumn('product_types', 'company_id') && Schema::hasColumn('products', 'base')) {
+                $lensQuery = DB::table('product_types')
+                    ->where('company_id', $companyId)
+                    ->where(function ($q) {
+                        $q->where('name', 'like', '%Progressive%')
+                          ->orWhere('name', 'like', '%Bifocal%')
+                          ->orWhere('name', 'like', '%Single Vision%')
+                          ->orWhere('name', 'like', '%KBF%');
+                    });
                 if ($lensQuery->exists()) {
                     $request?->attributes->set($cacheKey, 'opticals');
                     return 'opticals';
@@ -195,34 +208,17 @@ class IndustryProfileService
             return true;
         }
 
-        try {
-            $companyId = $context?->companyId ?: (function_exists('session') ? session('company_id') : null);
-            if ($companyId && Schema::hasTable('companies')) {
-                $company = DB::table('companies')->where('id', $companyId)->first(['legal_name', 'trade_name']);
-                if ($company && (
-                    stripos($company->legal_name ?? '', 'lenz') !== false ||
-                    stripos($company->trade_name ?? '', 'lenz') !== false ||
-                    stripos($company->legal_name ?? '', 'optic') !== false ||
-                    stripos($company->trade_name ?? '', 'optic') !== false
-                )) {
-                    return true;
-                }
+        if ($documentOrItem !== null && is_object($documentOrItem)) {
+            if (!empty($documentOrItem->end_user_name) || !empty($documentOrItem->fitting_charge) || !empty($documentOrItem->tinting_cost)) {
+                return true;
             }
-        } catch (\Throwable) {}
-
-        if ($documentOrItem !== null) {
-            if (is_object($documentOrItem)) {
-                if (!empty($documentOrItem->end_user_name) || !empty($documentOrItem->fitting_charge) || !empty($documentOrItem->tinting_cost)) {
-                    return true;
-                }
-                if (isset($documentOrItem->sph) && ($documentOrItem->sph !== null && $documentOrItem->sph !== '')) {
-                    return true;
-                }
-                if (isset($documentOrItem->productSales)) {
-                    foreach ($documentOrItem->productSales as $item) {
-                        if (!empty($item->sph) || !empty($item->cyl) || !empty($item->axis) || !empty($item->addition) || !empty($item->lr)) {
-                            return true;
-                        }
+            if (isset($documentOrItem->sph) && ($documentOrItem->sph !== null && $documentOrItem->sph !== '')) {
+                return true;
+            }
+            if (isset($documentOrItem->productSales)) {
+                foreach ($documentOrItem->productSales as $item) {
+                    if (!empty($item->sph) || !empty($item->cyl) || !empty($item->axis) || !empty($item->addition) || !empty($item->lr)) {
+                        return true;
                     }
                 }
             }

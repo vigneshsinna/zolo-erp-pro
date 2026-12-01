@@ -27,6 +27,9 @@
             <span class="u-fs-9px u-c-warning u-fw-700">TOTAL:</span>
             <span id="header-grand-total-display">₹ 0.00</span>
         </div>
+        <button type="button" class="comm-nav-btn comm-nav-btn-secondary" id="btn-navbar-bill-fields" aria-expanded="false" aria-controls="bill-fields-toggle-card" title="Choose which fields stay visible above the product table">
+            <i class="dripicons-toggles"></i> Fields
+        </button>
         <button type="button" class="comm-nav-btn comm-nav-btn-secondary" id="btn-navbar-workspace-toggle" title="Toggle between Split View (Voucher + List) and Full Width Register">
             <span id="nav-mode-icon">⛶</span> <span id="nav-mode-text">Full Width</span>
         </button>
@@ -57,7 +60,7 @@
 <div id="comm-progress-bar"></div>
 
 <section class="commercial-workspace-view">
-@include('backend.partials.command-center-nav', ['kind' => 'purchase'])
+@include('backend.partials.command-center-nav', ['kind' => 'purchase', 'showFieldCustomizer' => request('orders') != 1 && request('view') !== 'orders'])
     <!-- 2-Column Command Center Grid: Main Entry Workspace + Side Bill List Panel -->
     @php
         // Returns tab (debit / credit note against a posted bill) lives in this workspace when shared commercial + compliance are on.
@@ -105,34 +108,41 @@
                 <input type="hidden" name="customer_order_no" id="hidden-customer-order-no">
                 @endif
 
-                <!-- 2. Primary Document Fields (Ultra-Compact 2-Row Layout, ~52px height, >60% reduced) -->
-                <div class="desk-card doc-primary-fields compact-fields mb-1">
+                @include('backend.partials.bill-fields-toggle-card', [
+                    'scope' => 'purchase',
+                    'id' => 'bill-fields-toggle-card',
+                    'title' => 'Customize Purchase Header Fields',
+                    'companyId' => $reqContext->companyId ?? 0,
+                ])
+
+                <!-- 2. Primary Document Fields (Customizable Header Rows) -->
+                <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1" data-bill-fields-container="purchase">
                     <!-- Compact Row 1: Bill No, Supplier Inv No, Dates, Party & Inline Info -->
                     <div class="fields-compact-row doc-row-a">
-                        <div class="field-compact-item u-w-140px u-shrink-0">
+                        <div class="field-compact-item u-w-140px u-shrink-0" data-bill-field="reference_no" data-bill-field-label="Our Bill No" data-bill-group="Document & Party">
                             <label for="reference_no" data-help="Your own number for this purchase, given by the Series. Leave blank to auto-number.|PUR-00002">Our Bill No</label>
                             <input type="text" id="reference_no" name="reference_no" class="form-control" placeholder="Auto series" autocomplete="off">
                         </div>
-                        <div class="field-compact-item u-w-165px u-shrink-0">
+                        <div class="field-compact-item u-w-165px u-shrink-0" data-bill-field="supplier_invoice_no" data-bill-field-label="Supplier Bill No" data-bill-group="Document & Party">
                             <label for="supplier_invoice_no" data-help="Invoice number printed on the supplier's paper bill. Used to match GSTR-2B and stop double entry.|SMF/1187">Supplier Bill No</label>
                             <input type="text" id="supplier_invoice_no" name="supplier_invoice_no" class="form-control" placeholder="Paper invoice #">
                         </div>
-                        <div class="field-compact-item u-w-150px u-shrink-0">
+                        <div class="field-compact-item u-w-150px u-shrink-0" data-bill-field="lot_number" data-bill-field-label="Lot / Batch No" data-bill-group="Document & Party">
                             <div class="d-flex align-items-center justify-content-between">
                                 <label for="lot_number" data-help="Lot or Batch number for inventory tracking. Auto-syncs with Bill No by default, but can be overridden anytime.|LOT-1001">Lot / Batch No</label>
                                 <span class="badge badge-light border text-primary u-fs-9px px-1 py-0 rounded u-cur-pointer" id="purchase-lot-mode" title="Click to reset to Auto sync">Auto</span>
                             </div>
                             <input type="text" id="lot_number" name="lot_number" class="form-control" placeholder="Auto lot / batch" autocomplete="off">
                         </div>
-                        <div class="field-compact-item u-w-125px u-shrink-0">
+                        <div class="field-compact-item u-w-125px u-shrink-0" data-bill-field="supplier_invoice_date" data-bill-field-label="Bill Date" data-bill-group="Document & Party">
                             <label for="supplier_invoice_date" data-help="Date printed on the supplier's invoice. GST input credit is claimed against this date.|24-10-2026">Bill Date</label>
                             <input type="date" id="supplier_invoice_date" name="supplier_invoice_date" class="form-control" value="{{ date('Y-m-d') }}">
                         </div>
-                        <div class="field-compact-item u-w-125px u-shrink-0">
+                        <div class="field-compact-item u-w-125px u-shrink-0" data-bill-field="entry_date" data-bill-field-label="Entry Date" data-bill-group="Document & Party">
                             <label for="created_at" data-help="Date the goods enter your books. Stock and accounts post on this date and the credit due date counts from it.|Today, or the day goods arrived">Entry Date</label>
                             <input type="date" id="created_at" name="created_at" class="form-control" value="{{ date('Y-m-d') }}">
                         </div>
-                        <div class="field-compact-item u-w-250px u-shrink-0">
+                        <div class="field-compact-item u-w-250px u-shrink-0" data-bill-field="supplier_id" data-bill-field-label="Party *" data-bill-group="Document & Party" data-bill-required="1">
                             <div class="d-flex align-items-center justify-content-between">
                                 <label for="supplier_id" data-help="Supplier you bought from. Picking one fills GSTIN, address and the supplier's standard terms (payment, items, GST, remarks).|Sri Murugan Flexi Packs">Party *</label>
                                 <button type="button" class="btn btn-link p-0 btn-open-party-modal u-fs-9_5px u-c-primary u-fw-700 u-tdec-none u-b-none u-bg-none u-cur-pointer" id="btn-quick-new-party" data-party-type="supplier">+ New Party</button>
@@ -153,7 +163,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item doc-party-details">
+                        <div class="field-compact-item doc-party-details" data-bill-field="party_details" data-bill-field-label="Party Details" data-bill-group="Document & Party">
                         <label data-help="Read from the supplier master. Credit = the supplier's standard credit days. Edit the supplier to change them.|GSTIN 33AAPFS9902L1ZM · Tiruppur">Party details</label>
                         <div class="party-info-compact-inline u-d-flex" id="party-info-card">
                             <span class="u-fs-10px u-fw-700 u-c-text-2 u-ws-nowrap">GSTIN: <span class="party-gst-badge" id="party-gst-badge">—</span></span>
@@ -163,16 +173,16 @@
                         </div>
                     </div>
 
-                    <!-- Compact Row 2: Tax Classification, Series, Warehouse, Quick Logistics Note -->
+                    <!-- Compact Row 2: Payment, Items, Bill Mode, Tax Classification / POS, Series, Warehouse, Terms -->
                     <div class="fields-compact-row doc-row-b">
-                        <div class="field-compact-item doc-seg-item">
+                        <div class="field-compact-item doc-seg-item" data-bill-field="payment_mode" data-bill-field-label="Payment" data-bill-group="Billing & Tax">
                             <label data-help="Cash = paid now, no due date. Credit = pay later within the Terms days.|Credit for monthly suppliers, Cash for counter buys">Payment</label>
                             <div class="pill-segmented-compact doc-segment" role="group" aria-label="Payment Mode">
                                 <button type="button" class="segment-btn" id="pill-mode-cash" data-mode="Cash">Cash</button>
                                 <button type="button" class="segment-btn active" id="pill-mode-credit" data-mode="Credit">Credit</button>
                             </div>
                         </div>
-                        <div class="field-compact-item doc-seg-item">
+                        <div class="field-compact-item doc-seg-item" data-bill-field="items_nature" data-bill-field-label="Items Mode" data-bill-group="Billing & Tax">
                             <label data-help="Product = stock goods, adds to inventory. Service = no stock (freight, labour, repairs). Mixed = both on one bill.|Product for pouches and bottles">Items</label>
                             <div class="pill-segmented-compact doc-segment" role="group" aria-label="Product Mode">
                                 <button type="button" class="segment-btn active" data-nature="product">Product</button>
@@ -180,7 +190,7 @@
                                 <button type="button" class="segment-btn" data-nature="mixed">Mixed</button>
                             </div>
                         </div>
-                        <div class="field-compact-item doc-seg-item">
+                        <div class="field-compact-item doc-seg-item" data-bill-field="bill_mode" data-bill-field-label="Bill Mode" data-bill-group="Billing & Tax">
                             <label data-help="GST Bill = full GST tax invoice with HSN and CGST/SGST/IGST. Non-GST Bill = zero tax, completely bypasses GST checks, and can be converted to GST any time.|GST Bill for tax invoice, Non-GST for cash slip or non-tax purchase">Bill Mode</label>
                             <div class="pill-segmented-compact doc-segment" id="seg-bill-mode" role="group" aria-label="Bill Mode">
                                 <button type="button" class="segment-btn active" id="pill-bill-gst" data-bill-mode="gst">GST Bill</button>
@@ -189,7 +199,7 @@
                             <input type="hidden" name="is_non_gst" id="hidden-is-non-gst" value="0">
                             <input type="hidden" name="bill_type" id="hidden-bill-type" value="gst">
                         </div>
-                        <div class="field-compact-item u-w-230px u-shrink-0">
+                        <div class="field-compact-item u-w-230px u-shrink-0" data-bill-field="tax_or_pos" data-bill-field-label="{{ $usesGst ? 'Place of Supply' : 'Tax Classification' }}" data-bill-group="Billing & Tax">
                             <label for="purchase_type_id">Tax Classification *</label>
                             <select id="purchase_type_id" name="purchase_type_id" class="form-control">
                                 <option value="0" data-tax-rate="" data-is-multi="1">GST • Multiple rates</option>
@@ -203,7 +213,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item u-w-160px u-shrink-0">
+                        <div class="field-compact-item u-w-160px u-shrink-0" data-bill-field="series_id" data-bill-field-label="Series" data-bill-group="Billing & Tax">
                             <label for="series_id" data-help="Numbering series that gives Our Bill No. Use separate series to keep e.g. imports apart.|Purchase → PUR-00001, PUR-00002">Series</label>
                             <select id="series_id" name="series_id" class="form-control">
                                 <option value="0">Purchase</option>
@@ -212,7 +222,7 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item u-w-230px u-shrink-0">
+                        <div class="field-compact-item u-w-230px u-shrink-0" data-bill-field="warehouse_id" data-bill-field-label="{{ \App\Services\Industry\IndustryProfileService::label('warehouse', 'Warehouse') }}" data-bill-group="Billing & Tax">
                             <label for="form_warehouse_id" data-help="Godown where the received stock is added.|Main godown">{{ \App\Services\Industry\IndustryProfileService::label('warehouse', 'Warehouse') }} *</label>
                             <select id="form_warehouse_id" name="warehouse_id" class="form-control" required>
                                 @foreach($lims_warehouse_list as $wh)
@@ -220,14 +230,11 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="field-compact-item doc-terms">
+                        <div class="field-compact-item doc-terms" data-bill-field="terms" data-bill-field-label="Terms" data-bill-group="Billing & Tax">
                         <label for="header-credit-days" data-help="Credit days for this bill only; due date = entry date + days. Starts from the supplier's standard days. Cash bills have no credit.|30">Terms</label>
                         <div class="terms-compact-inline">
                             <span id="terms-credit">Credit <input type="number" id="header-credit-days" class="terms-days-input" min="0" max="3650" step="1" inputmode="numeric" placeholder="—" aria-label="Credit days"> days</span>
                             <span id="terms-cash" hidden><strong>Cash</strong> · paid now, no due date</span>
-                            <a href="javascript:void(0)" id="btn-quick-logistics" class="u-c-primary u-fw-600 u-ml-auto u-tdec-none u-ws-nowrap">
-                                + Transport &amp; Remarks &rarr;
-                            </a>
                             @if(!empty($isOpticalProfile))
                             <a href="javascript:void(0)" id="btn-quick-optical" class="text-info font-weight-bold ml-2 text-decoration-none text-nowrap">
                                 + Optical &amp; Warranty &rarr;
@@ -241,9 +248,18 @@
                 <!-- 3. ITEMS Section (Expanded to Fill All Available Viewport Space) -->
                 <div class="desk-card items-container mb-1 u-r-6px u-p-0 u-ov-hidden u-flex-1-1-auto u-d-flex u-dir-column u-minh-0">
                     <div class="items-section-header">
-                        <div class="items-counter-group u-d-flex u-items-center u-gap-6px">
-                            <span class="items-title u-fw-700 u-fs-11_5px u-c-text">ITEMS</span>
-                            <span class="items-meta-badge text-muted u-fs-10_5px" id="items-meta-count">0 line(s)</span>
+                        <div class="items-header-left">
+                            <div class="items-counter-group u-d-flex u-items-center u-gap-6px">
+                                <span class="items-title u-fw-700 u-fs-11_5px u-c-text">ITEMS</span>
+                                <span class="items-meta-badge text-muted u-fs-10_5px" id="items-meta-count">0 line(s)</span>
+                            </div>
+                            <div class="table-search-strip table-search-inline" id="table-search-row">
+                                <div class="table-search-input-wrap">
+                                    <i class="dripicons-search table-search-icon" aria-hidden="true"></i>
+                                    <input type="text" id="lims_productcodeSearch" class="form-control" placeholder="Scan barcode / item..." title="Scan barcode or enter item code / name (Alt+I)" autocomplete="off">
+                                    <span class="table-search-f2-badge">Alt+I</span>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="items-controls-group">
@@ -264,22 +280,6 @@
                         </div>
                     </div>
 
-                                        <!-- Sleek Item Search Strip (Positioned Above Items Table) -->
-                    <div class="table-search-strip" id="table-search-row">
-                        <div class="table-search-strip-inner">
-                            <span class="table-search-barcode-icon" title="Scan Barcode (Alt+I)">
-                                <i class="fa fa-barcode"></i>
-                            </span>
-                            <div class="table-search-input-wrap">
-                                <i class="fa fa-search table-search-icon"></i>
-                                <input type="text" id="lims_productcodeSearch" class="form-control" placeholder="Scan barcode or enter item code / name... (Alt+I)" autocomplete="off">
-                                <span class="table-search-f2-badge">Alt+I</span>
-                            </div>
-                            <div class="table-search-hint">
-                                <span class="d-none d-md-inline">&larr; Scan barcode or type above to add item to voucher. Press Enter to add.</span>
-                            </div>
-                        </div>
-                    </div>
                     <!-- Items Grid Table (Expands to bottom summary bar) -->
                     <div class="table-responsive u-flex-1-1-auto u-ovy-auto u-minh-200px u-h-100pct u-m-0">
                         <table class="desk-grid-table cozy table table-sm mb-0 u-w-100pct" id="order-table">
@@ -487,11 +487,15 @@
                     @php
                         // The server checks again on the reversal form; this only hides a link the user cannot use.
                         $canReverseBills = false;
+                        $allowReverseEditedOrders = false;
                         if (config('commercial.enabled')) {
                             try {
+                                $activeContext = app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
                                 $canReverseBills = app(\App\Services\Commercial\CommercialPermission::class)->allows('purchases-delete',
-                                    app(\App\Services\Platform\CompanyContextResolver::class)->forActor(), (int) auth()->id());
-                            } catch (\Illuminate\Auth\Access\AuthorizationException) {}
+                                    $activeContext, (int) auth()->id());
+                                $companyRecord = \App\Models\Company::find($activeContext->companyId);
+                                $allowReverseEditedOrders = $companyRecord?->allowReverseEditedOrders() ?? false;
+                            } catch (\Throwable) {}
                         }
                     @endphp
                     @forelse($recent_bills as $bill)
@@ -536,7 +540,11 @@
                                     <i class="dripicons-return"></i> Return
                                 </a>
                                 @endif
-                                @if($canReverseBills && $bill->branch_id)
+                                @php
+                                    $isEditedOrder = $bill->isEditedOrder();
+                                    $canShowReversal = $canReverseBills && $bill->branch_id && (!$isEditedOrder || $allowReverseEditedOrders);
+                                @endphp
+                                @if($canShowReversal)
                                     @if($bill->reversed_at)
                                     <a href="javascript:void(0)" class="side-action-btn reverse btn-side-delete-options text-secondary" data-id="{{ $bill->id }}" data-ref="{{ $bill->reference_no ?? ('#'.$bill->id) }}" data-status="{{ $bill->status }}" data-reversed="1" data-reversed-at="{{ $bill->reversed_at }}" data-reversal-reason="{{ $bill->reversal_reason ?? '' }}" title="View Reversal History">
                                         <i class="dripicons-history text-secondary"></i>
@@ -1095,7 +1103,7 @@
                 </div>
                 <div class="voucher-actions-toolbar">
                     <button type="button" id="purchase-details-convert-gst-btn" class="btn btn-sm btn-outline-success mr-2 btn-convert-to-gst" style="{{ 'display:none;' }}" title="Convert Non-GST Bill to standard GST Bill">
-                        <i class="fa fa-refresh mr-1"></i> Convert to GST Bill
+                        <i class="dripicons-clockwise mr-1"></i> Convert to GST Bill
                     </button>
                     <a href="#" id="purchase-details-edit-btn" class="voucher-edit-btn" title="Open Full Bill in Edit Mode">
                         <i class="dripicons-document-edit"></i> Edit Bill
@@ -1103,8 +1111,8 @@
                     <button type="button" id="purchase-print-btn" class="voucher-print-btn" title="Print Purchase Voucher">
                         <i class="dripicons-print"></i> {{__('db.Print')}}
                     </button>
-                    <button type="button" data-dismiss="modal" aria-label="Close" class="close ml-2">
-                        <span aria-hidden="true">&times;</span>
+                    <button type="button" data-dismiss="modal" aria-label="Close" class="voucher-close-btn">
+                        <i class="dripicons-cross"></i>
                     </button>
                 </div>
             </div>
@@ -2734,18 +2742,16 @@
             return;
         }
         multiItemSearchTimer = setTimeout(function() {
-            CommercialProductLookup.search(term, allProducts, 'purchase').then(function(matches) {
-                var filtered = (matches || []).filter(matchesProductMode);
-                filtered.forEach(ensureProductCached);
-                populateMultiItemModal(filtered);
-            }).catch(function() {
-                var lowerTerm = term.toLowerCase();
-                $('#multi-item-tbody tr').each(function() {
-                    var name = $(this).data('name') || '';
-                    var code = $(this).data('code') || '';
-                    $(this).toggle(name.includes(lowerTerm) || code.includes(lowerTerm));
-                });
+            // Local filter for the multi-item modal — no async lookup needed since allProducts is already loaded.
+            var lowerTerm = term.toLowerCase();
+            var filtered = allProducts.filter(function(p) {
+                return matchesProductMode(p) && (
+                    (p.name || '').toLowerCase().includes(lowerTerm) ||
+                    (p.code || '').toLowerCase().includes(lowerTerm)
+                );
             });
+            filtered.forEach(ensureProductCached);
+            populateMultiItemModal(filtered);
         }, 200);
     });
 

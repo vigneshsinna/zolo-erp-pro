@@ -54,6 +54,7 @@
 
                     <div class="card-body p-2">
                         <form id="product-form" data-product-usage="{{ old('product_usage', $lims_product_data->product_usage ?? 'composite') }}">
+                            @csrf
                             <input type="hidden" name="id" value="{{$lims_product_data->id}}" />
                             <div class="zolo-product-grid">
 
@@ -300,6 +301,20 @@
                                         </div>
 
                                         @include('backend.product.partials.stock-policy', ['product' => $lims_product_data, 'colClass' => 'col-6'])
+
+                                        @if(\Schema::hasColumn('products', 'warranty_enabled'))
+                                        <div data-usage-side="sale" class="col-12">
+                                            <div class="form-group">
+                                                <label>Warranty Eligibility Override</label>
+                                                @php $weVal = $lims_product_data->warranty_enabled; @endphp
+                                                <select name="warranty_enabled" class="form-control selectpicker">
+                                                    <option value="" {{ $weVal === null ? 'selected' : '' }}>Inherit Category / Company Policy</option>
+                                                    <option value="1" {{ $weVal === true || $weVal === 1 ? 'selected' : '' }}>Force Enable Warranty for this Product</option>
+                                                    <option value="0" {{ $weVal === false || $weVal === 0 ? 'selected' : '' }}>Exclude from Warranty</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        @endif
 
                                         <div data-usage-side="sale" class="col-6">
                                             <div class="form-group">
@@ -2249,7 +2264,7 @@
         paramName: 'image',
         clickable: true,
         method: 'POST',
-        url:'../update',
+        url: "{{ route('products.updateProduct') }}",
         headers: {
             'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
         },
@@ -2285,8 +2300,11 @@
                                 formData.append('file', fileEl.files[0]);
                             }
                             $.ajax({
-                                type:'POST',
-                                url:'../update',
+                                type: 'POST',
+                                url: "{{ route('products.updateProduct') }}",
+                                headers: {
+                                    'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                                },
                                 data: formData,
                                 contentType: false,
                                 processData: false,
@@ -2365,9 +2383,6 @@
             } else {
                 window.location.reload();
             }
-        },
-            // location.href = redirectUrl;
-            //console.log('sss: '+ response);
         },
         completemultiple: function (file, response) {
             console.log(file, response, "completemultiple");

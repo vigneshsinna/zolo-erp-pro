@@ -27,8 +27,7 @@ class CommercialPermission
         if ($resolver->canManageFinancialYears($actor, $context->companyId)) {
             return $permissions;
         }
-        $role = DB::table('company_user')->where('company_id', $context->companyId)->where('user_id', $actor)->value('role_id_override')
-            ?? DB::table('users')->where('id', $actor)->value('role_id');
+        $role = app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId($actor, $context->companyId, $context->branchId);
         return DB::table('permissions')->join('role_has_permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
             ->join('roles', 'roles.id', '=', 'role_has_permissions.role_id')
             ->where('roles.is_active', true)->where('roles.id', $role)->whereIn('permissions.name', $permissions)

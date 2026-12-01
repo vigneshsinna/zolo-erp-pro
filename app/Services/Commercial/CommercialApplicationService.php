@@ -224,10 +224,35 @@ class CommercialApplicationService
                 throw ValidationException::withMessages(['due_date' => 'Due date must be on or after document date.']);
             }
             $opticalFields = [];
+            $warrantySvc = app(\App\Services\Warranty\WarrantySettingsService::class);
+            $warrantyCfg = $warrantySvc->forCompany($context);
             if ($kind === 'sale') {
-                foreach (['end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no'] as $optCol) {
+                foreach (['end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no', 'lab_no'] as $optCol) {
                     if (isset($data[$optCol]) && \Illuminate\Support\Facades\Schema::hasColumn('sales', $optCol)) {
                         $opticalFields[$optCol] = $data[$optCol];
+                    }
+                }
+                if (\Illuminate\Support\Facades\Schema::hasColumn('sales', 'lab_no') && $warrantySvc->hasTable()) {
+                    $resolvedLabNo = app(\App\Services\Fulfillment\LabNumberService::class)->resolveForCreate(
+                        $context,
+                        isset($data['lab_no']) ? (string) $data['lab_no'] : null,
+                        isset($data['_lab_no_preview']) ? (string) $data['_lab_no_preview'] : null,
+                        false
+                    );
+                    if ($resolvedLabNo !== null) {
+                        $opticalFields['lab_no'] = $resolvedLabNo;
+                    }
+                }
+                if ($warrantyCfg->warranty_enabled && $warrantyCfg->require_end_user_on_warranty_sale
+                    && trim((string) ($data['end_user_name'] ?? '')) === '') {
+                    $eligibility = app(\App\Services\Warranty\WarrantyEligibilityService::class);
+                    foreach ($data['items'] as $itemLine) {
+                        $prod = $products[$itemLine['product_id']] ?? null;
+                        if ($prod && $eligibility->resolveForProduct($prod, $context)['eligible']) {
+                            throw ValidationException::withMessages([
+                                'end_user_name' => 'End-user details are required when selling warranty-eligible products.',
+                            ]);
+                        }
                     }
                 }
             }
@@ -299,7 +324,24 @@ class CommercialApplicationService
             if ($document->posted_at) {
                 DB::afterCommit(fn () => event(new \App\Events\CommercialDocumentPosted($kind, $document->id, $context->companyId, $context->branchId)));
             }
-            return $document->load($kind === 'sale' ? ['customer', 'warehouse', 'productSales', 'payments'] : ['supplier', 'warehouse', 'productPurchases', 'payments']);
+            if ($kind === 'sale' && $warrantyCfg->warranty_enabled && \Illuminate\Support\Facades\Schema::hasTable('warranties')) {
+                $shouldCreateWarranty = array_key_exists('create_warranty_on_sale', $data)
+                    ? filter_var($data['create_warranty_on_sale'], FILTER_VALIDATE_BOOLEAN)
+                    : (bool) $warrantyCfg->auto_create_on_sale;
+                if ($shouldCreateWarranty) {
+                    app(\App\Services\Warranty\WarrantyService::class)->createFromSale(
+                        $document,
+                        $context,
+                        ['specs' => $data['warranty_specs_json'] ?? []],
+                        $actor
+                    );
+                }
+            }
+            $relations = $kind === 'sale' ? ['customer', 'warehouse', 'productSales', 'payments'] : ['supplier', 'warehouse', 'productPurchases', 'payments'];
+            if ($kind === 'sale' && \Illuminate\Support\Facades\Schema::hasTable('warranties')) {
+                $relations[] = 'warranties';
+            }
+            return $document->load($relations);
         });
     }
 
@@ -348,7 +390,7 @@ class CommercialApplicationService
         $attributes = array_intersect_key($data, array_flip(['transport_name', 'lr_number', 'lr_date', 'vehicle_number', 'bale_count', 'bundle_count', 'landed_cost_method', 'capitalise_services', 'sales_order_id', 'purchase_order_id', 'goods_receipt_no',
             'bale_no', 'no_of_bales', 'lr_no', 'station_to', 'order_no', 'credit_days', 'agent_id', 'area_id', 'job_work_receipt_id',
             'cash_discount_percent', 'cash_discount_days', 'job_work_charge_mode', 'job_work_remarks', 'supply_type', 'lut_number', 'payment_terms_type', 'is_non_gst', 'bill_type',
-            'end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no']));
+            'end_user_name', 'end_user_phone', 'end_user_email', 'end_user_address', 'fitting_charge', 'tinting_cost', 'customer_order_no', 'lab_no']));
         if (isset($attributes['job_work_receipt_id'])) validator($attributes, ['job_work_receipt_id' => 'integer|min:1'])->validate();
         if (($attributes['cash_discount_percent'] ?? '') === '') unset($attributes['cash_discount_percent'], $attributes['cash_discount_days']);
         validator($attributes, ['cash_discount_percent' => 'sometimes|numeric|gt:0|max:100', 'cash_discount_days' => 'sometimes|nullable|integer|min:0|max:365',
@@ -359,7 +401,8 @@ class CommercialApplicationService
             'end_user_address' => 'sometimes|nullable|string|max:1000',
             'fitting_charge' => 'sometimes|nullable|numeric|min:0',
             'tinting_cost' => 'sometimes|nullable|numeric|min:0',
-            'customer_order_no' => 'sometimes|nullable|string|max:191'])->validate();
+            'customer_order_no' => 'sometimes|nullable|string|max:191',
+            'lab_no' => 'sometimes|nullable|string|max:64'])->validate();
         foreach (['bale_count', 'bundle_count', 'no_of_bales'] as $count) if (isset($attributes[$count])) validator($attributes, [$count => 'integer|min:0|max:1000000'])->validate();
         if (isset($attributes['credit_days']) && $attributes['credit_days'] !== '') validator($attributes, ['credit_days' => 'integer|min:0|max:3650'])->validate();
         foreach ($attributes as $key => $value) {

@@ -24,6 +24,7 @@ class CompanyWriteGuard
     /** The company lock serializes reviewed stock/balance writers and account setup. */
     public function begin(CompanyContext $context, ?string $businessDate): string
     {
+        app(CompanyContextResolver::class)->assertWriteAllowed($context);
         $company = Company::whereKey($context->companyId)->lockForUpdate()->firstOrFail();
         $date = $businessDate ?? CarbonImmutable::now($company->timezone)->toDateString();
         app(CompanyContextResolver::class)->assertPostingDate($context, $date);
@@ -58,6 +59,21 @@ class CompanyWriteGuard
         }
         if ($selectedBranch && (int) $warehouse->branch_id !== $context->branchId) {
             throw ValidationException::withMessages(['warehouse_id' => 'Warehouse is outside the selected branch.']);
+        }
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+        if ($schema->hasColumn($conn, 'company_user_branches', 'allowed_warehouse_ids_json')) {
+            $rawAllowed = DB::table('company_user_branches')
+                ->where('company_id', $context->companyId)
+                ->where('user_id', $actor)
+                ->where('branch_id', (int) $warehouse->branch_id)
+                ->value('allowed_warehouse_ids_json');
+            if ($rawAllowed !== null) {
+                $allowedIds = array_map('intval', json_decode((string) $rawAllowed, true) ?: []);
+                if (!in_array((int) $warehouse->id, $allowedIds, true)) {
+                    throw new \Illuminate\Auth\Access\AuthorizationException('Warehouse access denied for your user seat.');
+                }
+            }
         }
         app(CompanyContextResolver::class)->resolve($actor, $context->companyId, $warehouse->branch_id, $context->financialYearId);
         return $warehouse;

@@ -22,9 +22,14 @@ class CompanyContextResolver
         $company = $this->authorizedCompany($userId, $companyId);
         $companyId = $company->id;
 
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+
         $branches = $company->branches()->where('is_active', true)
+            ->when($schema->hasColumn($conn, 'company_branches', 'access_mode'), fn ($q) => $q->where('access_mode', '!=', 'suspended'))
             ->whereIn('id', DB::table('company_user_branches')->select('branch_id')
-                ->where('company_id', $companyId)->where('user_id', $userId));
+                ->where('company_id', $companyId)->where('user_id', $userId)
+                ->when($schema->hasColumn($conn, 'company_user_branches', 'is_active'), fn ($q) => $q->where('is_active', true)));
         if ($branchId === null) {
             $authorized = (clone $branches)->get();
             if ($authorized->count() !== 1) {
@@ -33,6 +38,25 @@ class CompanyContextResolver
             $branchId = $authorized->sole()->id;
         } elseif (!(clone $branches)->whereKey($branchId)->exists()) {
             throw new AuthorizationException('Branch access denied.');
+        }
+
+        $user = User::find($userId);
+        if ($user && !MenuSwitches::isDeveloper($user) && $schema->hasColumn($conn, 'company_user', 'allowed_verticals_json')) {
+            $membership = DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->first();
+            if ($membership && $membership->allowed_verticals_json !== null) {
+                $allowedVerts = json_decode((string) $membership->allowed_verticals_json, true);
+                if (is_array($allowedVerts) && !in_array('*', $allowedVerts, true)) {
+                    $branchVert = $schema->hasColumn($conn, 'company_branches', 'vertical_profile_key')
+                        ? DB::table('company_branches')->where('company_id', $companyId)->where('id', $branchId)->value('vertical_profile_key')
+                        : null;
+                    $activeVertical = $branchVert ?: ($schema->hasTable($conn, 'company_industry_settings')
+                        ? DB::table('company_industry_settings')->where('company_id', $companyId)->value('profile_key')
+                        : null) ?: 'general_trading';
+                    if (!in_array($activeVertical, $allowedVerts, true)) {
+                        throw new AuthorizationException("Access to vertical '{$activeVertical}' is restricted for your account.");
+                    }
+                }
+            }
         }
 
         $years = $company->fiscalYears();
@@ -94,6 +118,14 @@ class CompanyContextResolver
         if (!(clone $memberships)->where('company_id', $companyId)->exists()) {
             throw new AuthorizationException('Company access denied.');
         }
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+        if ($schema->hasColumn($conn, 'company_user', 'is_active') && !MenuSwitches::isDeveloper($user)) {
+            $memberActive = (clone $memberships)->where('company_id', $companyId)->value('is_active');
+            if ($memberActive !== null && !(bool) $memberActive) {
+                throw new AuthorizationException('User access to this company is suspended.');
+            }
+        }
         $company = Company::whereKey($companyId)->where('status', 'active')->first();
         if (!$company) {
             throw new AuthorizationException('Company access denied.');
@@ -115,17 +147,48 @@ class CompanyContextResolver
         return $company;
     }
 
-    public function canManageFinancialYears(int $userId, int $companyId): bool
+    public function canManageFinancialYears(int $userId, int $companyId, ?int $branchId = null): bool
     {
         $membership = DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->first();
         $user = User::find($userId);
         if (!$membership || !$user || !$user->is_active || $user->is_deleted) {
             return false;
         }
-        $roleId = (int) ($membership->role_id_override ?? $user->role_id);
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+        if ($schema->hasColumn($conn, 'company_user', 'is_active') && isset($membership->is_active) && !$membership->is_active && !MenuSwitches::isDeveloper($user)) {
+            return false;
+        }
+        $branchId ??= request()->attributes->get(CompanyContext::class)?->branchId;
+        $roleId = app(EffectiveEntitlementService::class)->effectiveRoleId($userId, $companyId, $branchId);
         // Existing RoleController/SettingController reserve administration for Admin/Owner (1/2).
         return in_array($roleId, [1, 2], true)
             && DB::table('roles')->where('id', $roleId)->where('is_active', true)->exists();
+    }
+
+    public function assertWriteAllowed(CompanyContext $context, ?int $actorId = null): void
+    {
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+        $actorId ??= auth()->id();
+        if ($actorId && MenuSwitches::isDeveloper(User::find($actorId))) {
+            return;
+        }
+        if ($schema->hasColumn($conn, 'company_branches', 'access_mode')) {
+            $mode = DB::table('company_branches')->where('company_id', $context->companyId)->where('id', $context->branchId)->value('access_mode');
+            if ($mode === 'read_only') {
+                throw new AuthorizationException('This branch is in read-only mode. Write transactions are disabled.');
+            }
+            if ($mode === 'suspended') {
+                throw new AuthorizationException('This branch is suspended by the platform administrator.');
+            }
+        }
+        if ($actorId && $schema->hasColumn($conn, 'company_user', 'seat_type')) {
+            $seat = DB::table('company_user')->where('company_id', $context->companyId)->where('user_id', $actorId)->value('seat_type');
+            if ($seat === 'auditor_readonly') {
+                throw new AuthorizationException('Auditor seats are read-only and cannot post transactions.');
+            }
+        }
     }
 
     public function assertPostingDate(CompanyContext $context, string $businessDate): void

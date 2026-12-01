@@ -402,7 +402,12 @@
     }
 }
 
+.dev-progress,
 .dev-quota-progress {
     height: 6px;
     min-width: 60px;
+}
+
+.dev-audit-summary {
+    max-width: 200px;
 }

@@ -6,28 +6,32 @@
 <div class="comm-entry-workspace return-workspace" id="return-workspace" data-kind="{{ $kind }}" data-base="{{ url('/compliance') }}"
      data-list-url="{{ url('/compliance/returns?side='.$kind) }}" aria-label="{{ $returnSale ? 'Sales' : 'Purchase' }} return">
     <form id="return-entry-form" novalidate>
-        <div class="desk-card doc-primary-fields compact-fields mb-1">
+        @include('backend.partials.bill-fields-toggle-card', [
+            'scope' => 'return_' . $kind,
+            'title' => 'Customize Return Header Fields',
+        ])
+        <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1" data-bill-fields-container="return_{{ $kind }}">
             <div class="fields-compact-row doc-row-a">
-                <div class="field-compact-item return-bill-field">
+                <div class="field-compact-item return-bill-field" data-bill-field="source_bill" data-bill-field-label="Against Bill *" data-bill-group="Return Details" data-bill-required="1">
                     <label for="return-bill-search" data-help="The posted {{ $returnSale ? 'sales' : 'purchase' }} bill the goods came on. Search by bill number or {{ $returnSale ? 'customer' : 'supplier' }}.|{{ $returnSale ? 'SAL-00012' : 'PUR-00002' }}">Against bill *</label>
                     <input type="text" id="return-bill-search" class="form-control" placeholder="Bill no or {{ $returnSale ? 'customer' : 'supplier' }}…" autocomplete="off"
                            role="combobox" aria-expanded="false" aria-controls="return-bill-results" aria-autocomplete="list">
                     <ul class="return-bill-results" id="return-bill-results" role="listbox" hidden></ul>
                 </div>
-                <div class="field-compact-item doc-party-details">
+                <div class="field-compact-item doc-party-details" data-bill-field="party_details" data-bill-field-label="{{ $returnSale ? 'Customer' : 'Supplier' }}" data-bill-group="Return Details">
                     <label>{{ $returnSale ? 'Customer' : 'Supplier' }}</label>
                     <div class="party-info-compact-inline u-d-flex">
                         <span class="u-fs-11px u-fw-700 u-c-text u-ws-nowrap" id="return-party">—</span>
                         <span class="u-fs-10_5px u-c-text-2 u-ws-nowrap u-ml-auto" id="return-bill-meta">Pick a bill to load its items</span>
                     </div>
                 </div>
-                <div class="field-compact-item u-w-140px u-shrink-0">
+                <div class="field-compact-item u-w-140px u-shrink-0" data-bill-field="return_date" data-bill-field-label="Return Date" data-bill-group="Return Details">
                     <label for="return-date" data-help="Date of the {{ strtolower($returnNote) }}. Stock and accounts post on this date. It cannot be before the bill date.|Today">Return date</label>
                     <input type="date" id="return-date" class="form-control" value="{{ date('Y-m-d') }}" required>
                 </div>
             </div>
             <div class="fields-compact-row doc-row-b">
-                <div class="field-compact-item doc-seg-item">
+                <div class="field-compact-item doc-seg-item" data-bill-field="return_type" data-bill-field-label="Type" data-bill-group="Return Details">
                     <label data-help="Goods return = items go back and stock changes. Rate difference / Discount = value only, no stock.|Goods return for damaged pieces">Type</label>
                     <div class="pill-segmented-compact doc-segment" role="group" aria-label="Return type">
                         <button type="button" class="segment-btn active" data-return-type="quantity">Goods return</button>
@@ -35,7 +39,7 @@
                         <button type="button" class="segment-btn" data-return-type="discount">Discount</button>
                     </div>
                 </div>
-                <div class="field-compact-item return-reason-field">
+                <div class="field-compact-item return-reason-field" data-bill-field="reason" data-bill-field-label="Reason *" data-bill-group="Return Details" data-bill-required="1">
                     <label for="return-reason" data-help="Why the goods came back or the value changed. Printed on the note.|Damaged in transit">Reason *</label>
                     <input type="text" id="return-reason" class="form-control" minlength="3" maxlength="500" placeholder="e.g. Damaged in transit" required>
                 </div>

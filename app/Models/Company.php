@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Company extends Model
 {
     protected $fillable = [
-        'company_group_id', 'code', 'legal_name', 'trade_name', 'country_code', 'base_currency_id',
+        'company_group_id', 'owner_user_id', 'code', 'legal_name', 'trade_name', 'country_code', 'base_currency_id',
         'state_code', 'timezone', 'status', 'settings_json',
     ];
 
@@ -35,5 +35,10 @@ class Company extends Model
     public function fiscalYears(): HasMany
     {
         return $this->hasMany(FiscalYear::class);
+    }
+
+    public function allowReverseEditedOrders(): bool
+    {
+        return (bool) ($this->settings_json['allow_reverse_edited_orders'] ?? false);
     }
 }

@@ -475,7 +475,10 @@
         }
         if (!listOnly) {
             // Only the user's own typing, picking and clicking inside the form counts as an edit (see 'edited').
-            const userEdit = event => { if (event.isTrusted && adapter.inDocument(event.target)) { edited = true; scheduleAutosave(); } };
+            const userEdit = event => {
+                if (event.target && event.target.closest && event.target.closest('.bill-fields-toggle-card')) return;
+                if (event.isTrusted && adapter.inDocument(event.target)) { edited = true; scheduleAutosave(); }
+            };
             document.addEventListener('input', userEdit, true);
             document.addEventListener('change', userEdit, true);
             document.addEventListener('click', event => { if (event.target.closest && event.target.closest('button, a, [role=button], input[type=checkbox], input[type=radio]')) userEdit(event); }, true);

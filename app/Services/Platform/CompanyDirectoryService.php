@@ -46,9 +46,28 @@ class CompanyDirectoryService
     public function isInstallationAdmin(int $userId): bool
     {
         $user = User::find($userId);
+        if (!$user || !$user->is_active || $user->is_deleted) {
+            return false;
+        }
 
-        return $user && $user->is_active && !$user->is_deleted && in_array((int) $user->role_id, [1, 2], true)
-            && DB::table('roles')->where('id', $user->role_id)->where('is_active', true)->exists();
+        if (in_array((int) $user->role_id, [1, 2], true)) {
+            $rolesQuery = DB::table('roles')->where('id', $user->role_id);
+            if (Schema::hasColumn('roles', 'is_active')) {
+                $rolesQuery->where('is_active', true);
+            }
+            return $rolesQuery->exists();
+        }
+
+        if (Schema::hasTable('roles') && Schema::hasColumn('roles', 'name')) {
+            $rolesQuery = DB::table('roles')->where('id', $user->role_id);
+            if (Schema::hasColumn('roles', 'is_active')) {
+                $rolesQuery->where('is_active', true);
+            }
+            $roleName = strtolower(trim((string) $rolesQuery->value('name')));
+            return in_array($roleName, ['admin', 'owner', 'super admin', 'superadmin'], true);
+        }
+
+        return false;
     }
 
     public function canManageGroup(int $userId, ?int $groupId): bool
@@ -98,9 +117,20 @@ class CompanyDirectoryService
         }
 
         $isAdmin = $this->isInstallationAdmin($userId);
+        $user = User::find($userId);
+        $isDev = $user && MenuSwitches::isDeveloper($user);
+        $conn = DB::connection();
+        $schema = app(\App\Support\Database\SchemaCache::class);
+
         $companiesQuery = Company::with('group')->where('status', 'active');
+        $membershipMap = collect();
         if (Schema::hasTable('company_user')) {
-            $companiesQuery->whereIn('id', DB::table('company_user')->where('user_id', $userId)->select('company_id'));
+            $membershipsQuery = DB::table('company_user')->where('user_id', $userId);
+            if (!$isDev && $schema->hasColumn($conn, 'company_user', 'is_active')) {
+                $membershipsQuery->where('is_active', true);
+            }
+            $membershipMap = $membershipsQuery->get()->keyBy('company_id');
+            $companiesQuery->whereIn('id', $membershipMap->keys()->all() ?: [0]);
         }
         $companies = $companiesQuery->orderBy('legal_name')->get();
         $managed = Schema::hasTable('company_group_admins')
@@ -124,20 +154,37 @@ class CompanyDirectoryService
             : [];
         $ungrouped = [];
         foreach ($companies as $company) {
+            $profile = $profiles->get($company->id);
+            $companyVertical = $profile->profile_key ?? 'general_trading';
+            if (!$isDev && $schema->hasColumn($conn, 'company_user', 'allowed_verticals_json')) {
+                $mRow = $membershipMap->get($company->id);
+                if ($mRow && $mRow->allowed_verticals_json !== null) {
+                    $userVerts = json_decode((string) $mRow->allowed_verticals_json, true);
+                    if (is_array($userVerts) && !in_array('*', $userVerts, true) && !in_array($companyVertical, $userVerts, true)) {
+                        continue;
+                    }
+                }
+            }
+
             $branchesQuery = $company->branches()->where('is_active', true);
+            if ($schema->hasColumn($conn, 'company_branches', 'access_mode')) {
+                $branchesQuery->where('access_mode', '!=', 'suspended');
+            }
             if (Schema::hasTable('company_user_branches')) {
-                $hasExplicitBranches = DB::table('company_user_branches')
-                    ->where('company_id', $company->id)->where('user_id', $userId)->exists();
-                if ($hasExplicitBranches || !$isAdmin) {
-                    $branchesQuery->whereIn('id', DB::table('company_user_branches')
-                        ->where('company_id', $company->id)->where('user_id', $userId)->select('branch_id'));
+                $cubQuery = DB::table('company_user_branches')
+                    ->where('company_id', $company->id)->where('user_id', $userId);
+                if (!$isDev && $schema->hasColumn($conn, 'company_user_branches', 'is_active')) {
+                    $cubQuery->where('is_active', true);
+                }
+                $explicitIds = $cubQuery->pluck('branch_id')->all();
+                if ($explicitIds !== [] || !$isAdmin) {
+                    $branchesQuery->whereIn('id', $explicitIds ?: [0]);
                 }
             }
             $branches = $branchesQuery->orderBy('name')->get(['id', 'name']);
             $years = $company->fiscalYears()->orderByDesc('start_date')->get(['id', 'name', 'status', 'start_date', 'end_date']);
             $current = $years->first(fn ($year) => $year->start_date->toDateString() <= $today($company)
                 && $year->end_date->toDateString() >= $today($company));
-            $profile = $profiles->get($company->id);
             $licenseSnap = app(LicenseService::class)->snapshot($company->id);
             $entry = [
                 'id' => $company->id, 'code' => $company->code,
@@ -183,7 +230,12 @@ class CompanyDirectoryService
         ])->validate();
 
         $group = DB::transaction(function () use ($actor, $data) {
-            $group = CompanyGroup::create(['code' => $data['code'], 'name' => $data['name']]);
+            $payload = ['code' => $data['code'], 'name' => $data['name']];
+            if (Schema::hasColumn('company_groups', 'owner_user_id')) {
+                $actorUser = User::find($actor);
+                $payload['owner_user_id'] = ($actorUser && MenuSwitches::isDeveloper($actorUser)) ? null : $actor;
+            }
+            $group = CompanyGroup::create($payload);
             DB::table('company_group_admins')->insert(['company_group_id' => $group->id, 'user_id' => $actor,
                 'created_at' => now(), 'updated_at' => now()]);
             // Only ungrouped companies the actor already administers may be moved in.
@@ -231,6 +283,18 @@ class CompanyDirectoryService
         if (!$this->canManageGroup($actor, $groupId)) {
             throw new AuthorizationException('Group administrator required to add a company.');
         }
+        if (!empty($input['fy_start'])) {
+            try { $input['fy_start'] = \Carbon\Carbon::parse($input['fy_start'])->toDateString(); } catch (\Throwable $e) {}
+        }
+        if (!empty($input['fy_end'])) {
+            try { $input['fy_end'] = \Carbon\Carbon::parse($input['fy_end'])->toDateString(); } catch (\Throwable $e) {}
+        }
+        if (!empty($input['gstin']) && empty(trim((string)($input['address'] ?? '')))) {
+            $input['address'] = trim(($input['city'] ?? '') . ' ' . ($input['state_code'] ?? ''));
+            if (empty($input['address'])) {
+                $input['address'] = 'Registered Office';
+            }
+        }
         $input['code'] = strtoupper($input['code'] ?? '') ?: $this->code($input['trade_name'] ?? $input['legal_name'] ?? '', 'companies');
         $data = Validator::make($input, [
             'legal_name' => 'required|string|max:255', 'trade_name' => 'nullable|string|max:255',
@@ -250,12 +314,17 @@ class CompanyDirectoryService
         }
 
         $company = DB::transaction(function () use ($actor, $groupId, $data, $input, $logo) {
-            $company = Company::create([
+            $companyPayload = [
                 'company_group_id' => $groupId, 'code' => $data['code'], 'legal_name' => $data['legal_name'],
                 'trade_name' => $data['trade_name'] ?? null, 'country_code' => 'IN', 'state_code' => $data['state_code'] ?? null,
                 'base_currency_id' => $data['base_currency_id']
                     ?? (Schema::hasTable('currencies') ? DB::table('currencies')->where('code', 'INR')->value('id') : null), 'timezone' => $data['timezone'],
-            ]);
+            ];
+            if (Schema::hasColumn('companies', 'owner_user_id')) {
+                $actorUser = User::find($actor);
+                $companyPayload['owner_user_id'] = ($actorUser && MenuSwitches::isDeveloper($actorUser)) ? null : $actor;
+            }
+            $company = Company::create($companyPayload);
             $branch = $company->branches()->create(['code' => 'MAIN', 'name' => 'Main branch']);
             $year = $company->fiscalYears()->create(['name' => $this->yearName($data['fy_start'], $data['fy_end']),
                 'start_date' => $data['fy_start'], 'end_date' => $data['fy_end'], 'status' => 'open', 'is_closed' => false]);
@@ -280,8 +349,8 @@ class CompanyDirectoryService
                     'state_code' => $company->state_code, 'gst_effective_from' => $data['fy_start']], $logo, $context, $actor);
             }
             $this->installStarterMasters($company->refresh());
-            // A GST-registered (or declared unregistered) company bills under GST rules from its first invoice: install the standard slabs now.
-            if ((!empty($profile['gstin']) || ($profile['registration_type'] ?? null) === 'unregistered') && config('compliance.enabled') && Schema::hasTable('tax_categories')) {
+            // Install standard GST slabs for every newly created company so tax rates are available on first invoice.
+            if (config('compliance.enabled') && Schema::hasTable('tax_categories')) {
                 app(\App\Services\Tax\GstSetupService::class)->installDefaults($context, $actor);
             }
             DB::table('company_setup_audits')->insert(['company_id' => $company->id, 'actor_id' => $actor,

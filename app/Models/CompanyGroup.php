@@ -8,7 +8,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CompanyGroup extends Model
 {
-    protected $fillable = ['code', 'name', 'status'];
+    protected $fillable = [
+        'owner_user_id', 'code', 'name', 'status',
+        'primary_contact_name', 'primary_contact_email', 'primary_contact_phone', 'billing_gstin',
+    ];
 
     public function companies(): HasMany
     {

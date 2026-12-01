@@ -8,18 +8,18 @@
     opacity: 0;
 }
 
-.product-usage input:checked + span {
-    color: #fff;
+html body .product-usage input:checked+span.btn.btn-outline-primary {
+    color: var(--z-primary-contrast, #fff);
     background: var(--z-primary, #7b247b);
     border-color: var(--z-primary, #7b247b);
 }
 
-.product-usage input:focus-visible + span {
+.product-usage input:focus-visible+span {
     outline: 2px solid var(--z-primary, #7b247b);
     outline-offset: 2px;
 }
 
-.product-usage input:disabled + span {
+.product-usage input:disabled+span {
     opacity: .45;
     cursor: not-allowed;
 }

@@ -98,6 +98,7 @@ class Kernel extends HttpKernel
         \App\Http\Middleware\Authenticate::class,
         \Illuminate\Routing\Middleware\ThrottleRequests::class,
         \Illuminate\Session\Middleware\AuthenticateSession::class,
+        \App\Http\Middleware\Active::class,
         \App\Http\Middleware\ResolveCompanyContext::class,
         \App\Http\Middleware\ResolveLegacyCompanyContext::class,
         \App\Http\Middleware\Common::class,

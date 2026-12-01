@@ -1,6 +1,10 @@
 @push('scripts')
 @php
-$entryAids = app(\App\Services\Industry\DocumentEntryAids::class)->forContext(request()->attributes->get(\App\Services\Platform\CompanyContext::class), $kind);
+$cmdContext = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+$entryAids = app(\App\Services\Industry\DocumentEntryAids::class)->forContext($cmdContext, $kind);
+$labCfg = $kind === 'sale' && $cmdContext
+    ? app(\App\Services\Fulfillment\LabNumberService::class)->getSettings($cmdContext)
+    : [];
 $commandCenterFormConfig = [
     'kind' => $kind, 'shared' => (bool) config('commercial.enabled'),
     'textile' => $entryAids['tracking']['profile'] === 'textile',
@@ -15,6 +19,9 @@ $commandCenterFormConfig = [
     'lotsUrl' => config('operations.enabled') ? url('operations/inventory/lots') : null,
     'printUrl' => config('compliance.enabled') && config('commercial.enabled') ? url('compliance/documents/'.$kind) : null,
     'purchaseOrders' => $kind === 'purchase' && app(\App\Services\Platform\DocumentShortcutRegistry::class)->purchaseOrdersEnabled(),
+    'labReceiptEnabled' => $kind === 'sale' && !empty($labCfg['enabled']),
+    'labPrintOnCreate' => $kind === 'sale' && !empty($labCfg['enabled']) && !empty($labCfg['print_on_create']),
+    'labReceiptUrl' => $kind === 'sale' ? route('sale.lab_receipt', ['id' => '__ID__']) : null,
 ];
 @endphp
 <script type="application/json" id="command-center-form-data">@json($commandCenterFormConfig)</script>

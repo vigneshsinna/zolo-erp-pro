@@ -68,6 +68,11 @@ abstract class CommercialTestCase extends CompanyErpServiceTestCase
         }
         (require database_path('migrations/2026_10_05_000001_create_shared_commercial_contracts.php'))->up();
         config(['commercial.enabled' => true, 'compliance.enabled' => false, 'operations.enabled' => false]);
+        // Allow reversals of edited orders so commercial lifecycle tests can reverse/replace documents.
+        $current = json_decode((string) (DB::table('companies')->where('id', $this->company->id)->value('settings_json') ?? '{}'), true) ?: [];
+        DB::table('companies')->where('id', $this->company->id)->update([
+            'settings_json' => json_encode(array_merge($current, ['allow_reverse_edited_orders' => true])),
+        ]);
         // The Optech master migration positions new columns with after(); the minimal fixture tables need those legacy columns.
         foreach (['customers' => ['postal_code', 'tax_no', 'credit_days'], 'suppliers' => ['postal_code', 'vat_number', 'opening_balance'],
             'products' => ['alert_quantity', 'tax_category_id', 'tax_method'], 'sales' => ['sale_type'], 'purchases' => ['purchase_type', 'reference_no', 'note']] as $table => $legacyColumns) {

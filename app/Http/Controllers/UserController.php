@@ -26,18 +26,18 @@ class UserController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('users-index')){
+        $role = Role::find($this->effectiveRoleId());
+        if($role && $role->hasPermissionTo('users-index')){
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
                 $all_permission[] = $permission->name;
             // Only the active company's users; other companies' staff stay private.
             $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
-            $lims_user_list = User::where('is_deleted', false)
+            $companyUsersQuery = User::where('is_deleted', false)
                 ->when($context && \Illuminate\Support\Facades\Schema::hasTable('company_user'), fn ($q) => $q->whereIn('id', \Illuminate\Support\Facades\DB::table('company_user')->where('company_id', $context->companyId)->select('user_id')))
-                // Developer logins are managed from the developer console and stay out of an admin's list.
-                ->when(!\App\Services\Platform\MenuSwitches::isDeveloper() && \Illuminate\Support\Facades\Schema::hasColumn('users', 'is_developer'), fn ($q) => $q->where('is_developer', false))->get();
-            $numberOfUserAccount = User::where('is_active', true)->count();
+                ->when(!\App\Services\Platform\MenuSwitches::isDeveloper() && \Illuminate\Support\Facades\Schema::hasColumn('users', 'is_developer'), fn ($q) => $q->where('is_developer', false));
+            $lims_user_list = (clone $companyUsersQuery)->get();
+            $numberOfUserAccount = (clone $companyUsersQuery)->where('is_active', true)->count();
             return view('backend.user.index', compact('lims_user_list', 'all_permission', 'numberOfUserAccount'));
         }
         else
@@ -46,13 +46,19 @@ class UserController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('users-add')){
+        $role = Role::find($this->effectiveRoleId());
+        if($role && $role->hasPermissionTo('users-add')){
+            $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
             $lims_role_list = Roles::where('is_active', true)->get();
             $lims_biller_list = Biller::where('is_active', true)->get();
-            $lims_warehouse_list = Warehouse::where('is_active', true)->get();
+            $lims_warehouse_list = Warehouse::where('is_active', true)
+                ->when($context, fn ($q) => $q->where('company_id', $context->companyId)->whereIn('branch_id', app(\App\Services\Platform\BranchAccess::class)->authorizedBranchIds($context)))
+                ->get();
             $lims_customer_group_list = CustomerGroup::where('is_active', true)->get();
-            $numberOfUserAccount = User::where('is_active', true)->count();
+            $numberOfUserAccount = User::where('is_deleted', false)->where('is_active', true)
+                ->when($context && \Illuminate\Support\Facades\Schema::hasTable('company_user'), fn ($q) => $q->whereIn('id', \Illuminate\Support\Facades\DB::table('company_user')->where('company_id', $context->companyId)->select('user_id')))
+                ->when(\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_developer'), fn ($q) => $q->where('is_developer', false))
+                ->count();
             return view('backend.user.create', compact('lims_role_list', 'lims_biller_list', 'lims_warehouse_list', 'lims_customer_group_list', 'numberOfUserAccount'));
         }
         else
@@ -148,12 +154,15 @@ class UserController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('users-edit')){
+        $role = Role::find($this->effectiveRoleId());
+        if($role && $role->hasPermissionTo('users-edit')){
             $lims_user_data = $this->companyUser($id);
+            $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
             $lims_role_list = Roles::where('is_active', true)->get();
             $lims_biller_list = Biller::where('is_active', true)->get();
-            $lims_warehouse_list = Warehouse::where('is_active', true)->get();
+            $lims_warehouse_list = Warehouse::where('is_active', true)
+                ->when($context, fn ($q) => $q->where('company_id', $context->companyId)->whereIn('branch_id', app(\App\Services\Platform\BranchAccess::class)->authorizedBranchIds($context)))
+                ->get();
             [$company_branches, $user_branch_ids] = $this->branchAccess($lims_user_data->id);
             return view('backend.user.edit', compact('lims_user_data', 'lims_role_list', 'lims_biller_list', 'lims_warehouse_list', 'company_branches', 'user_branch_ids'));
         }
@@ -203,36 +212,31 @@ class UserController extends Controller
         if(!config('app.user_verified'))
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
         
-        $user = User::find($request->id);
+        $user = $this->companyUser($request->id);
 
-        if ($user) {
-            $this->guardDeveloper($user);
-            if ($request->boolean('is_active') && !$user->is_active && !($user->is_developer ?? false)) {
-                $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
-                if ($context instanceof \App\Services\Platform\CompanyContext) {
-                    app(\App\Services\Platform\LicenseService::class)->assertCanAddUser($context->companyId);
-                }
+        if ($request->boolean('is_active') && !$user->is_active && !($user->is_developer ?? false)) {
+            $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+            if ($context instanceof \App\Services\Platform\CompanyContext) {
+                app(\App\Services\Platform\LicenseService::class)->assertCanAddUser($context->companyId);
             }
-            $user->is_active = $request->is_active;
-            $user->save();
-            \App\Services\Platform\CompanyDirectoryService::clearCache();
-
-            return response()->json(['success' => true, 'message' => 'User status updated successfully.']);
         }
+        $user->is_active = $request->boolean('is_active');
+        $user->save();
+        \App\Services\Platform\CompanyDirectoryService::clearCache();
 
-        return response()->json(['success' => false, 'message' => 'User not found.']);
+        return response()->json(['success' => true, 'message' => 'User status updated successfully.']);
     } 
 
     public function superadminProfile($id)
     {
+        abort_unless(\App\Services\Platform\MenuSwitches::isDeveloper() || (int) $id === (int) Auth::id(), 403);
         $lims_user_data = User::findOrFail($id);
         return view('landlord.profile', compact('lims_user_data'));
     }
 
     public function profile($id)
     {
-        $lims_user_data = User::findOrFail($id);
-        $this->guardDeveloper($lims_user_data);
+        $lims_user_data = $this->guardSelfOrDeveloper($id);
         return view('backend.user.profile', compact('lims_user_data'));
     }
 
@@ -241,9 +245,8 @@ class UserController extends Controller
         if(!config('app.user_verified'))
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
 
-        $input = $request->all();
-        $lims_user_data = User::findOrFail($id);
-        $this->guardDeveloper($lims_user_data);
+        $input = $request->only(['name', 'email', 'phone', 'company_name']);
+        $lims_user_data = $this->guardSelfOrDeveloper($id);
         $lims_user_data->update($input);
         return redirect()->back()->with('message3', __('db.Data updated successfullly'));
     }
@@ -254,8 +257,7 @@ class UserController extends Controller
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
 
         $input = $request->all();
-        $lims_user_data = User::findOrFail($id);
-        $this->guardDeveloper($lims_user_data);
+        $lims_user_data = $this->guardSelfOrDeveloper($id);
         if($input['new_pass'] != $input['confirm_pass'])
             return redirect("user/" .  "profile/" . $id )->with('message2', __("db.Please Confirm your new password"));
 
@@ -272,11 +274,10 @@ class UserController extends Controller
 
     public function deleteBySelection(Request $request)
     {
-        $user_id = $request['userIdArray'];
+        $user_id = (array) $request['userIdArray'];
         
         foreach ($user_id as $id) {
-            $lims_user_data = User::find($id);
-            $this->guardDeveloper($lims_user_data);
+            $lims_user_data = $this->companyUser($id);
             $lims_user_data->is_deleted = true;
             $lims_user_data->is_active = false;
             $lims_user_data->save();
@@ -289,8 +290,7 @@ class UserController extends Controller
         if(!config('app.user_verified'))
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
 
-        $lims_user_data = User::findOrFail($id);
-        $this->guardDeveloper($lims_user_data);
+        $lims_user_data = $this->companyUser($id);
         $lims_user_data->is_deleted = true;
         $lims_user_data->is_active = false;
         $lims_user_data->save();
@@ -304,11 +304,23 @@ class UserController extends Controller
 
     public function notificationUsers()
     {
-        $notification_users = DB::table('users')->where([
-            ['is_active', true],
-            ['id', '!=', \Auth::user()->id],
-            ['role_id', '!=', '5']
-        ])->get();
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        $query = DB::table('users')
+            ->where('is_active', true)
+            ->where('is_deleted', false)
+            ->where('id', '!=', \Auth::user()->id)
+            ->where('role_id', '!=', '5');
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_developer')) {
+            $query->where('is_developer', false);
+        }
+        if ($context instanceof \App\Services\Platform\CompanyContext && \Illuminate\Support\Facades\Schema::hasTable('company_user')) {
+            $query->whereIn('id', DB::table('company_user')->where('company_id', $context->companyId)
+                ->when(\Illuminate\Support\Facades\Schema::hasColumn('company_user', 'is_active'), fn ($q) => $q->where('is_active', true))
+                ->select('user_id'));
+        } else {
+            $query->whereRaw('1 = 0');
+        }
+        $notification_users = $query->get();
 
         $html = '';
         foreach($notification_users as $user){
@@ -320,7 +332,21 @@ class UserController extends Controller
 
     public function allUsers()
     {
-        $lims_user_list = DB::table('users')->where('is_active', true)->get();
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        $query = DB::table('users')
+            ->where('is_active', true)
+            ->where('is_deleted', false);
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_developer')) {
+            $query->where('is_developer', false);
+        }
+        if ($context instanceof \App\Services\Platform\CompanyContext && \Illuminate\Support\Facades\Schema::hasTable('company_user')) {
+            $query->whereIn('id', DB::table('company_user')->where('company_id', $context->companyId)
+                ->when(\Illuminate\Support\Facades\Schema::hasColumn('company_user', 'is_active'), fn ($q) => $q->where('is_active', true))
+                ->select('user_id'));
+        } else {
+            $query->whereRaw('1 = 0');
+        }
+        $lims_user_list = $query->get();
 
         $html = '';
         foreach($lims_user_list as $user){
@@ -328,6 +354,30 @@ class UserController extends Controller
         }
 
         return response()->json($html);
+    }
+
+    private function effectiveRoleId(): int
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return 0;
+        }
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        if ($context instanceof \App\Services\Platform\CompanyContext) {
+            return app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId);
+        }
+
+        return (int) $user->role_id;
+    }
+
+    private function guardSelfOrDeveloper(int|string $id): User
+    {
+        abort_unless((int) $id === (int) Auth::id() || \App\Services\Platform\MenuSwitches::isDeveloper(), 403,
+            'You can only view or update your own user profile.');
+        $user = User::findOrFail($id);
+        $this->guardDeveloper($user);
+
+        return $user;
     }
     /** A user can be viewed or changed only from a company the user belongs to. */
     /** Only a developer may change a developer login (an admin cannot edit, block or delete it). */

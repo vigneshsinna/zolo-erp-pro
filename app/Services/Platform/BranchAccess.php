@@ -49,6 +49,9 @@ class BranchAccess
         if (!$actorId) {
             return [];
         }
+        $conn = DB::connection();
+        $schema = app(SchemaCache::class);
+
         return $this->authorized[$context->companyId.':'.$actorId] ??= DB::table('company_user_branches as access')
             ->join('company_branches as branch', 'branch.id', '=', 'access.branch_id')
             ->join('company_user as member', function ($join) {
@@ -56,6 +59,9 @@ class BranchAccess
             })
             ->where('access.company_id', $context->companyId)->where('access.user_id', $actorId)
             ->where('branch.company_id', $context->companyId)->where('branch.is_active', true)
+            ->when($schema->hasColumn($conn, 'company_user_branches', 'is_active'), fn ($q) => $q->where('access.is_active', true))
+            ->when($schema->hasColumn($conn, 'company_user', 'is_active'), fn ($q) => $q->where('member.is_active', true))
+            ->when($schema->hasColumn($conn, 'company_branches', 'access_mode'), fn ($q) => $q->where('branch.access_mode', '!=', 'suspended'))
             ->pluck('branch.id')->map(fn ($id) => (int) $id)->all();
     }
 
@@ -147,9 +153,30 @@ class BranchAccess
 
     private function warehouses(Builder $query, CompanyContext $context): Builder
     {
-        return $this->plain($query)->from('warehouses')->select('warehouses.id')
+        $sub = $this->plain($query)->from('warehouses')->select('warehouses.id')
             ->whereRaw($query->getGrammar()->wrap('warehouses.company_id').' = '.(int) $context->companyId)
             ->whereIntegerInRaw('warehouses.branch_id', $this->authorizedBranchIds($context));
+
+        $actorId = auth()->id();
+        $conn = DB::connection();
+        $schema = app(SchemaCache::class);
+        if ($actorId && $context->branchId && $schema->hasColumn($conn, 'company_user_branches', 'allowed_warehouse_ids_json')) {
+            $raw = DB::table('company_user_branches')
+                ->where('company_id', $context->companyId)
+                ->where('user_id', $actorId)
+                ->where('branch_id', $context->branchId)
+                ->value('allowed_warehouse_ids_json');
+            if ($raw !== null) {
+                $allowedIds = array_values(array_map('intval', json_decode((string) $raw, true) ?: []));
+                if ($allowedIds === []) {
+                    $sub->whereRaw('1 = 0');
+                } else {
+                    $sub->whereIntegerInRaw('warehouses.id', $allowedIds);
+                }
+            }
+        }
+
+        return $sub;
     }
 
     private function plain(Builder $query): Builder

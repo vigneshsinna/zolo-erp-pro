@@ -98,10 +98,15 @@ class PurchaseController extends Controller
             $currency_list = Currency::where('is_active', true)->get();
             // Purchase orders (status 4) live in the order register; they are not bills and owe nothing yet.
             $bills = fn () => Purchase::query()->when(config('commercial.enabled'), fn ($q) => $q->where('status', '!=', 4));
-            $todayPurchasesAmount = $bills()->whereDate('created_at', date('Y-m-d'))->sum('grand_total');
-            $todayPurchasesCount = $bills()->whereDate('created_at', date('Y-m-d'))->count();
-            $totalPaid = $bills()->sum('paid_amount');
-            $totalDue = $bills()->selectRaw('SUM(grand_total - paid_amount) as due')->value('due') ?? 0;
+            $todayStart = date('Y-m-d 00:00:00');
+            $todayEnd = date('Y-m-d 23:59:59');
+            $todayAgg = $bills()->where('created_at', '>=', $todayStart)->where('created_at', '<=', $todayEnd)
+                ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(grand_total), 0) as amt')->first();
+            $overallAgg = $bills()->selectRaw('COALESCE(SUM(paid_amount), 0) as paid, COALESCE(SUM(grand_total - paid_amount), 0) as due')->first();
+            $todayPurchasesAmount = (float) ($todayAgg->amt ?? 0);
+            $todayPurchasesCount = (int) ($todayAgg->cnt ?? 0);
+            $totalPaid = (float) ($overallAgg->paid ?? 0);
+            $totalDue = (float) ($overallAgg->due ?? 0);
             $lims_supplier_list = Supplier::where('is_active', true)->select('id', 'name', 'company_name', 'phone_number', 'tax_no', 'vat_number', 'address', 'city', 'state', 'postal_code', 'credit_days', 'purchase_defaults')->limit(200)->get();
             $recent_bills = $bills()->with('supplier:id,name,company_name,phone_number')
                 ->latest('id')
@@ -736,7 +741,14 @@ class PurchaseController extends Controller
         $purchase_status = $request->input('purchase_status');
         $payment_status = $request->input('payment_status');
 
-        $q = Purchase::whereDate('created_at', '>=' ,$request->input('starting_date'))->whereDate('created_at', '<=' ,$request->input('ending_date'));
+        $startingDate = $request->input('starting_date');
+        $endingDate = $request->input('ending_date');
+        $startDt = $startingDate ?: null;
+        $endNextDt = $endingDate ? date('Y-m-d', strtotime($endingDate.' +1 day')) : null;
+
+        $q = Purchase::query()
+            ->when($startDt, fn ($q) => $q->where('purchases.created_at', '>=', $startDt))
+            ->when($endNextDt, fn ($q) => $q->where('purchases.created_at', '<', $endNextDt));
         //check staff access
         $this->staffAccessCheck($q);
         if($warehouse_id)
@@ -777,8 +789,8 @@ class PurchaseController extends Controller
         }
         if(empty($request->input('search.value'))) {
             $q = Purchase::with('supplier', 'warehouse','products')
-                ->whereDate('created_at', '>=' ,$request->input('starting_date'))
-                ->whereDate('created_at', '<=' ,$request->input('ending_date'))
+                ->when($startDt, fn ($q) => $q->where('purchases.created_at', '>=', $startDt))
+                ->when($endNextDt, fn ($q) => $q->where('purchases.created_at', '<', $endNextDt))
                 ->offset($start)
                 ->limit($limit)
                 ->orderBy($order, $dir);
@@ -812,10 +824,8 @@ class PurchaseController extends Controller
                 ->leftJoin('suppliers', 'purchases.supplier_id', '=', 'suppliers.id')
                 ->leftJoin('products', 'product_purchases.product_id', '=', 'products.id')
                 ->whereNull('purchases.deleted_at')
-                ->whereBetween(DB::raw('DATE(purchases.created_at)'), [
-                    $request->input('starting_date'),
-                    $request->input('ending_date')
-                ]);
+                ->when($startDt, fn ($q) => $q->where('purchases.created_at', '>=', $startDt))
+                ->when($endNextDt, fn ($q) => $q->where('purchases.created_at', '<', $endNextDt));
 
             // ✅ APPLY FILTERS FIRST (DO NOT MOVE THESE)
             if ($warehouse_id) {
@@ -975,21 +985,21 @@ class PurchaseController extends Controller
                     $nestedData[$field_name] = $purchase->$field_name;
                 }
                 $nestedData['options'] = '<div class="btn-group">
-                            <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">'.__("db.action").'
+                            <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" data-boundary="window" aria-haspopup="true" aria-expanded="false">'.__("db.action").'
                               <span class="caret"></span>
                               <span class="sr-only">Toggle Dropdown</span>
                             </button>
                             <ul class="dropdown-menu edit-options dropdown-menu-right dropdown-default" user="menu">
                                 <li>
-                                    <button type="button" class="btn btn-link view btn-table-view" data-id="'.$purchase->id.'"><i class="fa fa-eye"></i> '.__('db.View').'</button>
+                                    <button type="button" class="btn btn-link view btn-table-view" data-id="'.$purchase->id.'"><i class="dripicons-preview"></i> '.__('db.View').'</button>
                                 </li>';
                 if($isNonGst && !$purchase->reversed_at)
                     $nestedData['options'] .= '<li>
-                        <button type="button" class="btn btn-link btn-convert-to-gst" data-id="'.$purchase->id.'" data-kind="purchase" data-ref="'.e($purchase->reference_no).'"><i class="fa fa-refresh text-success"></i> Convert to GST Bill</button>
+                        <button type="button" class="btn btn-link btn-convert-to-gst" data-id="'.$purchase->id.'" data-kind="purchase" data-ref="'.e($purchase->reference_no).'"><i class="dripicons-clockwise text-success"></i> Convert to GST Bill</button>
                     </li>';
                 if(in_array("purchases-add", $request['all_permission']))
                     $nestedData['options'] .= '<li>
-                        <button type="button" class="btn btn-link duplicate btn-table-duplicate" data-id="'.$purchase->id.'"><i class="fa fa-copy"></i> '.__('db.Duplicate').'</button>
+                        <button type="button" class="btn btn-link duplicate btn-table-duplicate" data-id="'.$purchase->id.'"><i class="dripicons-copy"></i> '.__('db.Duplicate').'</button>
                         </li>';
                 if(in_array("purchases-edit", $request['all_permission']))
                     $nestedData['options'] .= '<li>
@@ -998,7 +1008,7 @@ class PurchaseController extends Controller
                 if(in_array("purchase-payment-index", $request['all_permission']))
                     $nestedData['options'] .=
                         '<li>
-                            <button type="button" class="get-payment btn btn-link" data-id = "'.$purchase->id.'"><i class="fa fa-money"></i> '.__('db.View Payment').'</button>
+                            <button type="button" class="get-payment btn btn-link" data-id = "'.$purchase->id.'"><i class="dripicons-card"></i> '.__('db.View Payment').'</button>
                         </li>';
 
                 if(in_array("purchase-payment-add", $request['all_permission'])) {
@@ -1020,7 +1030,7 @@ class PurchaseController extends Controller
                                 data-exchange_rate="'.$purchase->exchange_rate.'"
                                 data-toggle="modal"
                                 data-target="#add-payment">
-                                <i class="fa fa-plus"></i> '.__('db.Add Payment').'
+                                <i class="dripicons-plus"></i> '.__('db.Add Payment').'
                             </button>
                         </li>';
                     }
@@ -2573,12 +2583,12 @@ class PurchaseController extends Controller
                 if($sale->sale_status !== 4)
                     $nestedData['options'] .=
                     '<li>
-                        <a href="return-sale/create?reference_no='.$nestedData['reference_no'].'" class="add-payment btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
+                        <a href="return-sale/create?reference_no='.urlencode((string) $sale->reference_no).'" class="add-payment btn btn-link"><i class="dripicons-return"></i> '.__('db.Add Return').'</a>
                     </li>';
 
                 $nestedData['options'] .=
                 '<li>
-                    <button type="button" class="send-sms btn btn-link" data-id = "'.$sale->id.'" data-customer_id="'.$sale->customer_id.'" data-reference_no="'.$nestedData['reference_no'].'" data-sale_status="'.$sale->sale_status.'" data-payment_status="'.$sale->payment_status.'"  data-toggle="modal" data-target="#send-sms"><i class="fa fa-envelope"></i> '.__('db.Send SMS').'</button>
+                    <button type="button" class="send-sms btn btn-link" data-id="'.$sale->id.'" data-customer_id="'.$sale->customer_id.'" data-reference_no="'.e((string) $sale->reference_no).'" data-sale_status="'.$sale->sale_status.'" data-payment_status="'.$sale->payment_status.'" data-toggle="modal" data-target="#send-sms"><i class="dripicons-message"></i> '.__('db.Send SMS').'</button>
                 </li>';
 
                 $nestedData['options'] .=

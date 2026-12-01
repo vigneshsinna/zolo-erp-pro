@@ -726,12 +726,63 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
         $this->get('/select-company')->assertRedirect('/dashboard');
         $this->assertSame($lenz->id, (int) session('company_id'));
 
-        // Assigning an existing admin to Lenzbreeze via Developer Portal also bumps directory cache version.
+        // Assigning an existing admin within a shared company group via Developer Portal bumps directory cache version.
         $this->actingAs($dev, 'web');
-        $this->post('/developer/admins/1/companies', [
-            'company_ids' => [$this->company->id, $lenz->id],
+        $this->post('/developer/groups', ['name' => 'Lenz Holdings', 'code' => 'LENZGRP'])->assertRedirect();
+        $groupId = (int) DB::table('company_groups')->where('code', 'LENZGRP')->value('id');
+        $this->post('/developer/tenants/'.$lenz->id.'/group', ['company_group_id' => $groupId])->assertRedirect();
+        $this->post('/developer/tenants', [
+            'legal_name' => 'Lenzbreeze Lab LLP',
+            'trade_name' => 'Lenz Lab',
+            'code' => 'LENZLAB',
+            'company_group_id' => $groupId,
+            'industry' => 'opticals',
+            'subtype' => 'lens_manufacturing',
+            'saas_plan' => 'growth',
+            'billing_cycle' => 'yearly',
+            'timezone' => 'Asia/Kolkata',
+            'fy_start' => '2026-04-01',
+            'fy_end' => '2027-03-31',
+        ])->assertRedirect();
+        $lenzLab = Company::where('code', 'LENZLAB')->firstOrFail();
+        $lenzAdmin = User::where('email', 'admin@lenzbreeze.test')->firstOrFail();
+
+        $this->post('/developer/admins/'.$lenzAdmin->id.'/companies', [
+            'company_ids' => [$lenz->id, $lenzLab->id],
         ])->assertRedirect();
         $this->assertGreaterThan($afterProvisionVersion, (int) Cache::get('company_directory_global_version', 1));
+    }
+
+    public function test_inactive_and_deleted_users_are_handled_cleanly_at_login_and_middleware(): void
+    {
+        $inactive = User::create([
+            'name' => 'Pending User',
+            'email' => 'pending@samurai.test',
+            'password' => bcrypt('pending123'),
+            'role_id' => 1,
+            'is_active' => false,
+            'is_deleted' => false,
+        ]);
+
+        // Unactivated user cannot sign in via login form (rejected with error), and if active session is
+        // deactivated mid-session, Active middleware sends web routes to /home and API calls to 403.
+        auth()->shouldUse('web');
+        auth()->logout();
+        session()->flush();
+        $this->post('/login', ['name' => 'pending@samurai.test', 'password' => 'pending123'])
+            ->assertRedirect(route('login'))->assertSessionHas('error');
+        $this->assertGuest('web');
+
+        $this->actingAs($inactive);
+        $this->get('/')->assertRedirect('/home');
+        $this->get('/dashboard')->assertRedirect('/home');
+        $this->get('/select-company')->assertRedirect('/home');
+        $this->get('/settings/company')->assertRedirect('/home');
+        $this->get('/developer')->assertRedirect('/home');
+        $this->get('/home')->assertOk()->assertSee('not activated');
+
+        Sanctum::actingAs($inactive);
+        $this->getJson('/api/v1/sales')->assertStatus(403);
     }
 
     public function test_login_blocks_deleted_and_inactive_users_and_prefers_active_reused_email(): void
@@ -787,6 +838,18 @@ class DeveloperLicensingPortalTest extends CompanyContextTestCase
             'name' => 'inactive@lenzbreeze.test',
             'password' => 'StaffPass123',
         ])->assertRedirect(route('login'))->assertSessionHas('error');
+        $this->assertGuest('web');
+
+        $deleted = User::create([
+            'name' => 'Deleted User',
+            'email' => 'deleted@samurai.test',
+            'password' => bcrypt('deleted123'),
+            'role_id' => 1,
+            'is_active' => true,
+            'is_deleted' => true,
+        ]);
+        $this->actingAs($deleted);
+        $this->get('/')->assertRedirect(route('login'));
         $this->assertGuest('web');
     }
 

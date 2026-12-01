@@ -45,6 +45,8 @@ final class SettingsCatalog
                     $item($access->isAdmin && $complianceOn, 'Tax & Document Settings', url('/compliance/setup'), 'gst e-invoice e-way'),
                     $item($access->allows('tax'), GstSetupService::usesGst() ? 'GST & Tax Rates' : 'Tax Rates', GstSetupService::usesGst() ? route('settings.gst') : route('tax.index'), 'gst tax rate hsn'),
                     $item($access->allows('invoice_setting'), 'Invoice Printing', route('settings.invoice.index'), 'invoice print format template'),
+                    $item($access->isAdmin, 'Lab / Job Receipt', route('fulfillment.lab-settings'), 'lab receipt tray job numbering auto print'),
+                    $item($access->isAdmin, 'Shipping Labels', route('fulfillment.shipping-settings'), 'shipping label courier hub a6 a5 packing slip'),
                 ]
             ],
             [
@@ -94,6 +96,7 @@ final class SettingsCatalog
                 'dripicons-toggles',
                 [
                     $item($access->allows('custom_field'), 'Custom Fields', route('custom-fields.index'), 'extra field'),
+                    $item($access->isAdmin, 'Warranty Module', route('warranty.settings'), 'warranty claim serial prefix category end user verification'),
                     $item($access->isAdmin || $roleId <= 2, 'Tables', route('tables.index'), 'restaurant'),
                     $item($access->allows('language_setting'), 'Languages', route('languages'), 'translation'),
                 ]

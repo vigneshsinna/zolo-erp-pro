@@ -59,7 +59,8 @@ class OptechMasterWebTest extends TestCase
         $response->assertSee('Sales Command Center');
         $response->assertSee('Tax Classification');
         $response->assertSee('charges-drawer');
-        $response->assertSee('Charges & remarks', false);
+        $response->assertSee('id="btn-toggle-bill-fields"', false);
+        $response->assertDontSee('+ Transport &amp; Remarks', false);
         $response->assertSee('GRAND TOTAL');
         $response->assertSee('id="document-tabs"', false);
         $response->assertSee('js/document-workspace.js', false);

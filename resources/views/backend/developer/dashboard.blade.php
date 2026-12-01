@@ -286,7 +286,7 @@
                     <tbody>
                         @forelse($audits->take(6) as $a)
                             <tr>
-                                <td class="small text-muted u-ws-nowrap">
+                                <td class="small text-muted text-nowrap">
                                     {{ $a->created_at ? $a->created_at->format('M d, H:i') : '—' }}
                                 </td>
                                 <td class="small">
@@ -295,7 +295,7 @@
                                 <td>
                                     <span class="badge badge-light font-weight-bold">{{ $a->action }}</span>
                                 </td>
-                                <td class="small text-truncate u-maxw-200px" title="{{ $a->summary }}">
+                                <td class="small text-truncate dev-audit-summary" title="{{ $a->summary }}">
                                     {{ $a->summary ?: '—' }}
                                 </td>
                             </tr>

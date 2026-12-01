@@ -1,5 +1,305 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Strict Multi-Axis Subscriber, Vertical, Company & Branch Gating + Upstream Sync — 2026-11-30 (`main`)
+
+- **Integrated Work:**
+  - Committed local strict multi-axis gating (`ec63f3c7`, migration `2026_11_28_000001_add_strict_multi_axis_gating`, `EffectiveEntitlement` / `EffectiveEntitlementService`, subscriber/group isolation, vertical lock enforcement, branch access modes & capability gates, `UserController`/`WarehouseController`/`RoleController`/`PermissionMiddleware`/`Common` leak fixes, and `StrictMultiAxisGatingTest`).
+  - Merged latest `origin/feat/developer-licensing` (`61e34268` — tenant directory cache invalidation, inactive/deleted login guards, R19–R27 copilot & optical completion) into `main`, resolving conflicts across `LoginController`, `UserController`, `CompanyDirectoryService`, `DeveloperTenantService`, `dashboard.blade.php`, `developer.css`, and `DeveloperLicensingPortalTest`.
+
+---
+
+## Merged `origin/feat/developer-licensing` (R01–R18 AI Completion, Optical Workflows & LP-01 Shell) into `ui` & `main` — 2026-11-28 (`ui` & `main`)
+
+- **Integrated Branches:**
+  - Merged `origin/feat/developer-licensing-portal-architecture` (`f94f67fb`) and `origin/feat/developer-licensing` (`6525b2b9`, including `2359b644`) into `ui`, resolved `SESSION_MEMORY.md` cleanly, wired `backend/developer/index.blade.php` onto `backend.developer.layout.main` (`@include('backend.developer.dashboard')`), fixed `DeveloperController` MRR/quota nested snapshot lookup (`license.plan` / `license.limits`), and cleared all 3 `DesignTokensTest` inline-style violations in `dashboard.blade.php`.
+  - Applied additive migrations `2026_11_27_000100`, `2026_11_27_000101`, and `2026_11_27_000200` cleanly.
+
+---
+
+## Developer & SaaS Licensing Control Plane Architecture Plan — 2026-11-27 (`ui`)
+
+- **Created [`docs/architecture/DEVELOPER_LICENSING_PORTAL_ARCHITECTURE.md`](docs/architecture/DEVELOPER_LICENSING_PORTAL_ARCHITECTURE.md):**
+  - Authored the complete master redesign and multi-axis gating blueprint covering the Left Side Panel navigation shell (5 sections, 11 routes, canonical zoloERP UI tokens per `AGENTS.md` §4.4), 6-KPI Executive Licensing Dashboard, unified Group + Independent Subscribers Master Register (10 telemetry columns, 16-action matrix, 7-tab Subscriber 360° Console), `Subscriber → Company → Vertical → Branch → User` monotonic narrowing model, `EffectiveEntitlementService` + O(1) `entitlement_version` caching, additive schema migrations (`company_branch_capabilities`, branch/user/switch extensions), lifecycle state machine, controller decomposition, and 5-phase implementation roadmap (`LP-01` through `LP-05`).
+  - Verified docs-only change (`git status -sb` shows only `docs/architecture/DEVELOPER_LICENSING_PORTAL_ARCHITECTURE.md` and `SESSION_MEMORY.md`; zero runtime PHP/Blade/CSS modifications).
+
+---
+
+## Fix 403 "Active user required for company access." Middleware Race & Auth Guards — 2026-11-27 (`ui` & `main`)
+
+- **Root Cause (`erp.samuraibuiness.in`):**
+  - `\App\Http\Middleware\Active` was missing from `Kernel::$middlewarePriority`, so Laravel's `SortedMiddleware` sorted `ResolveLegacyCompanyContext` *ahead* of `Active` on `GET /` and `GET /dashboard` (`['common', 'auth', 'active', 'legacy.company']`). Newly registered (`is_active = false` in `RegisterController`) or inactive users hitting `/` triggered `CompanyContextResolver::authorizedCompany()` (`403 | Active user required for company access.`) before `Active` could redirect them to `/home`.
+  - Additionally, `LoginController::login()` and `RedirectIfAuthenticated` did not filter `is_deleted` or route inactive users to `/home`, sending them to `/select-company` -> `403`, and `MenuSwitches::isDeveloper()` did not verify `is_active && !is_deleted`.
+- **Changes Applied:**
+  - `app/Http/Kernel.php`: Added `\App\Http\Middleware\Active::class` directly after `AuthenticateSession::class` and before `ResolveCompanyContext::class` / `ResolveLegacyCompanyContext::class`.
+  - `app/Http/Middleware/Active.php`: Added shared `Active::redirectInactiveOrDeleted()` enforcing `!is_deleted` (logout + session invalidate -> `/login`) and `isActive()` (`-> /home` on web, `403 JSON` on API/JSON).
+  - `app/Http/Controllers/Auth/LoginController.php` & `app/Http/Middleware/RedirectIfAuthenticated.php`: Reject `is_deleted` users and redirect inactive users to `/home`.
+  - `app/Services/Platform/MenuSwitches.php`: Require `(bool) $user->is_active && !(bool) $user->is_deleted` in `isDeveloper()`.
+  - `routes/web.php` (`select-company`, `/developer`, `/settings`), `routes/workspace.php` (`/workspace`), `resources/views/backend/layouts/app.blade.php`: Applied `'active'` middleware to authenticated web groups and guarded null `$general_setting` on `/home`.
+- **Verification (`task-16944`):**
+  - `php -l` passed across all modified files, `view:cache` & `route:cache` succeeded, and `php vendor/bin/phpunit tests/Feature/CompanyContextTest.php tests/Feature/DeveloperLicensingPortalTest.php tests/Unit/DesignTokensTest.php` passed **OK (77 tests, 483 assertions)** including new `test_inactive_and_deleted_users_are_handled_cleanly_without_403_company_error`.
+
+---
+
+## Auth & Registration UI Redesign + Developer Portal Account Reset — 2026-11-27 (`ui` & `main`)
+
+- **Enterprise Split-Workspace Auth & Registration UI (`public/css/auth.css`, `login.blade.php`, `register.blade.php`, `passwords/email.blade.php`):**
+  - Replaced dark neon glassmorphism ("AI default UI" gradients) and legacy broken `.form-group-material` / `.input-material` controls with a cohesive split-workspace authentication UI grounded in `public/css/zolo-tokens.css` (`#022051` / `#021840` navy architectural brand rail + `#7d287e` primary plum CTAs + crisp light `#ffffff` / `#f8fafc` form surfaces).
+  - Upgraded `resources/views/backend/auth/register.blade.php` to a responsive 2-column grid with consistent custom-styled `<select>` controls (`Role`, `Biller`, `Warehouse`, `Customer Group`), grouped Customer Profile panel, `old()` input preservation across validation errors, inline `.invalid-feedback` messages, initial role-visibility sync on page load, accessible eye toggles on both password fields, `for="password"` label fix, and cache-busted assets.
+  - Updated `resources/views/backend/auth/login.blade.php` (embedding the local quick-fill dock inside the workspace so footer text is never overlapped) and `resources/views/backend/auth/passwords/email.blade.php` (`ucfirst(__('db.submit'))`, crisp alerts, unified styling).
+- **Developer Login Provisioning & Reset (Active Local `salepro_db`):**
+  - Verified active `.env` database (`salepro_db`) had no `is_developer = 1` user row; provisioned developer account via `php artisan erp:developer developer@zoloerp.com --name=developer` (attached to all companies and active branches) and verified sign-in redirects directly to `/developer`.
+- **Verification:**
+  - `php artisan view:cache && view:clear`, `route:cache && route:clear`, `DesignTokensTest` (4/4), HTTP `GET /login`, `/register`, `/password/reset` (all HTTP 200, `node --check` exit 0), and headless Edge Playwright verification across desktop/mobile + staff/customer role states + live `developer` sign-in to `/developer` (0 console errors, 0 failed assets).
+
+---
+
+## Global Reports, Header Space Reflow, Inline Barcode, Action Menu Fix & Bulk Print / Lab Addons — 2026-11-27 (`ui` & `main`)
+
+- **Global Report Print & Export Standardization (`GlobalReportExportService`, `global-print.blade.php`, `global-pdf.blade.php`, `table-exports.js`):**
+  - Standardized all PDF, Excel (`.xlsx`), CSV, and Print outputs across registers and reports (`ReportController`, `WarrantyReportController`, `InventoryLotReportController`, `customer_group_summary_print`, `periodic_billing_print`, `warranty_register`, `warranty_claims`, `periodic_billing`, `stock-by-lot`, `command-center-form.js`) onto one global letterhead/title/filter/auto-width layout (`<Company>_<Report>_<Date>`) with zero right-edge PDF clipping (`fit` landscape/portrait auto-selection) and frozen OpenXML panes.
+- **Universal Bill Fields Customizer & Intelligent Header Reflow (`bill-fields-customizer.js`, `bill-fields-toggle-card.blade.php`, `commercial-workspace.css`, `document-entry-layout.css`):**
+  - Expanded customizable header fields to Purchase, Returns, Delivery Challan, GRN, and Classic workspaces alongside Sales.
+  - Changed `.doc-primary-fields.has-field-customization > .fields-compact-row` and `.entry-fields-card.has-field-customization > .row` to `display: contents !important` inside a single flex-wrap row with bounded `max-width` per field so hiding fields collapses rows upward and expands `.items-container`.
+- **Inline Compact Barcode Search Next to `ITEMS` (`sale/index.blade.php`, `purchase/index.blade.php`, `delivery_challan/index.blade.php`, `goods_received_note/index.blade.php`):**
+  - Moved `#table-search-row` (`#lims_productcodeSearch`, `Alt+I`) / `.search-box-inline` directly inside `.items-section-header` / `.items-toolbar` right next to `ITEMS 0 line(s)`, reclaiming a full horizontal row for item lines.
+- **Action Dropdown Bug Fix, Left Alignment & Parity (`SaleController::saleData`, `PurchaseController::purchaseData`, `commercial-workspace.css`):**
+  - Fixed unescaped Non-GST `$nestedData['reference_no']` HTML attribute leaks (`return-sale/create?reference_no=...`, `data-reference_no="..."`) and normalized `.dropdown-menu.edit-options` to left-aligned Dripicons items with zero horizontal overflow.
+  - Added gated **Lab Receipt**, **Packing / Shipping Label**, and **Address Label** actions to `SaleController::saleData()` matching the side bill cards.
+- **Bulk Printing & Lab Receipt Numbering Addons (LenzBreeze Parity — Company-Scoped):**
+  - Added `2026_11_27_000006_add_bulk_print_enabled_to_company_warranty_settings.php`, `CompanyWarrantySetting::$casts['bulk_print_enabled']`, and backward-compatible `WarrantySettingsService` guards + Company Profile & Fulfillment Settings toggles.
+  - Added `GET sales/bulk-invoices` (`SaleController::bulkInvoices` + `bulk_invoices_print.blade.php`), `GET sales/bulk-lab-receipts` (`SaleController::bulkLabReceipts` + `bulk_lab_receipts.blade.php`), DataTable + Split-View selection-order bulk print toolbars, `lab_no` search/sort/badge column in `SaleController::saleData()`, side-card Lab pill, and `#quick-edit-lab-no-modal` (`Save`, `Auto`, `Save & Print`).
+- **Verification:**
+  - `php -l`, `node --check` (external JS + inline script VM checks), `view:cache`, `route:cache` passed cleanly.
+  - PHPUnit verified across `DesignTokensTest`, `GlobalReportExportTest` (4 tests), `SalesBillFieldCustomizationTest` (7 tests), `LabReceiptAndShippingLabelsTest` (3 tests), `DeveloperLicensingPortalTest`, `WarrantyModuleTest`, `WarrantyReportsTest`, `ProductUpdateFlowTest`, `CommercialUiWiringTest`, and `OpticalProfileIsolationAndProductBoxesTest`: all green (`task-16514` 52/53 pre-fixture fix + `task-16551` 7/7 tests, 67 assertions on `DesignTokensTest` + `LabReceiptAndShippingLabelsTest`).
+
+---
+
+## Sales Bill Header Field Customizer, Inline Warranty Fields & Workspace Cleanup — 2026-11-27 (`ui` & `main`)
+
+- **Changes Implemented:**
+  1. **Removed `DRAFTS` Title Badge (`resources/views/backend/partials/document-draft-tabs.blade.php`):**
+     - Removed `.document-tabs-lead` (`DRAFTS` pill) so the draft strip displays open draft tabs (`Draft 1`, `Draft 2`, `+ New Draft`, tab counter, status) cleanly without redundant title chrome.
+  2. **Removed Transport & Remarks Clutter (`resources/views/backend/sale/index.blade.php`):**
+     - Removed `+ Transport & Remarks →` (`#btn-quick-logistics`), `+ Optical/End-User & Warranty →` (`#btn-quick-optical`), bottom-bar `#btn-bottom-charges` (`Charges & remarks`), `#remarks-summary-preview` (`Remarks: Add transport, LR and bale details`), and modal tab `#tab-optical` / `#pane-optical` (keeping hidden `#charges-drawer` / `#hidden-*` inputs intact for API/DC compatibility).
+  3. **Brought Warranty & End-User Fields Directly Onto Sales Page (`resources/views/backend/sale/index.blade.php`, `public/js/command-center-form.js`):**
+     - Added Row 3 (`.doc-row-c`) inside `.doc-primary-fields` above the product table with `End-User Name`, `End-User Phone`, `End-User Email`, `End-User Address`, `Customer Order No`, dynamic `Job / Lab No.` (with `Auto` button), `Issue Warranty` segmented toggle, configured `warrantyCustomSpecs`, and optical `Fitting Charge` / `Tinting Cost`.
+     - Synced bi-directionally to `#hidden-*`, `command-center-form.js` (`payload()`, `command-center-reset`, `command-center-loaded`), `loadSaleToForm()`, and `resetFormToNew()`.
+  4. **Top-Menu Expandable Bill Field Visibility Card (`command-center-nav.blade.php`, `sale/index.blade.php`, `command-center.css`, `commercial-workspace.css`, `document-workspace.js`):**
+     - Added `#btn-toggle-bill-fields` in `command-center-nav` and `#btn-navbar-bill-fields` in `@section('navbar-center')` that expand `#bill-fields-toggle-card` with checkboxes for every header field above the product table (`Document & Party`, `Billing & Tax`, `Warranty & End-User`, with `Party *` locked required).
+     - Selections persist permanently in `localStorage` (`zolo_sale_bill_fields_v1_c<companyId>`), hidden rows collapse with zero vertical gap, `#bill-fields-toggle-card` is ignored by draft dirty-tracking in `document-workspace.js`, and all CSS uses `zolo-tokens.css` variables (`DesignTokensTest` 100% compliant).
+- **Verification:**
+  - `php -l`, `node --check` (external JS + extracted inline `<script>`), `php artisan view:cache; php artisan view:clear` passed with 0 errors.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/SalesBillFieldCustomizationTest.php tests/Feature/WarrantyModuleTest.php tests/Feature/ProductUpdateFlowTest.php tests/Feature/CommercialUiWiringTest.php tests/Feature/OpticalProfileIsolationAndProductBoxesTest.php`: **OK (33 tests, 264 assertions)**.
+
+---
+
+## Warranty Workspace Layout CSS Fix & Main/UI Clean Sync — 2026-11-27 (`ui` & `main`)
+
+- **Issue Fixed (`/warranties` stacked KPI cards & unstyled header bar):**
+  - `warranty/index.blade.php` and `warranty/reports/*.blade.php` used `.comm-command-bar`, `.kpi-summary-strip`, `.kpi-card`, `.desk-filter-card`, and `.desk-card-wrapper`, which are per-workspace classes (not global `zolo-components.css` rules) and were missing from `public/css/pages/warranty.css`.
+  - Added canonical workspace, `html.app-shell #content` flex-unlock, scoped `.comm-command-bar` (so `<x-settings-command-bar>` on `/settings/*` keeps its dark `--z-ink` bar), 4-column responsive `.kpi-summary-strip`, `.desk-filter-card`, and `.desk-card-wrapper` rules using `zolo-tokens.css` variables in [public/css/pages/warranty.css](public/css/pages/warranty.css).
+  - Normalized `status` and `customer_id` filter `<select>` height (`form-control-sm`) in [resources/views/backend/warranty/index.blade.php](resources/views/backend/warranty/index.blade.php).
+- **Branch Synchronization & Verification (`ui` & `main`):**
+  - Merged `origin/main` (PR #48 Developer Licensing Portal) cleanly into `ui` and fast-forwarded `main`.
+  - Applied `2026_11_26_000001_create_saas_licensing_tables` on local `salepro_db`.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/WarrantyModuleTest.php tests/Feature/WarrantyReportsTest.php tests/Feature/LabReceiptAndShippingLabelsTest.php tests/Feature/ProductUpdateFlowTest.php tests/Feature/DeveloperLicensingPortalTest.php`: **OK (23 tests, 310 assertions)**.
+  - `php artisan route:cache; php artisan route:clear; php artisan view:cache; php artisan view:clear`: passed cleanly.
+
+---
+
+## Compact Lab Receipt Sticker & Full Lenzbreeze Shipping Label Parity — 2026-11-26 (`ui`)
+
+- **Lab Receipt Sticker Parity (`resources/views/backend/sale/lab_receipt.blade.php`, `LabNumberService.php`, `WarrantySettingsService.php`, `lab_settings.blade.php`):**
+  1. Rebuilt `lab_receipt.blade.php` to match Lenzbreeze's left-aligned **`320px` adhesive sticker format** (`@page { size: 100mm auto; margin: 0mm 3mm; }`, keeping `320px` sticker width inside `@media print`, compact bold `12px / 17px` print typography, dotted row separators, zero outer box/header/footer):
+     - Row 1: Customer Name `(City/Place)` + top-right bold Lab/Tray No.
+     - Row 2: `Ord No. <ref>` & right-aligned `Dt. <date>`
+     - Row 3 (optional): `Cust Ord No. <customer_order_no / end_user_name>`
+     - Row 4–5: Optical `SPH / CYL / AXIS / Eye` + `TYPE / ADD / BASE / DIA` (or compact `ITEM / QTY / TYPE` for non-optical items), plus optional Warranty QR checkbox (unchecked by default).
+  2. Allowed blank `lab_no_label` (changed default from `'Job / Lab No.'` to `''`) so bare numbers like `71` print directly unless an admin configures a custom prefix in Lab Receipt Settings.
+- **Full Shipping Label Customization Suite (`PackingSlipController.php`, `packing_slip/invoice.blade.php`, `packing_slip/index.blade.php`, `FulfillmentSettingsController.php`, `sale/index.blade.php`):**
+  1. Implemented all **7 physical paper formats** (`A5 Dual 2-Up`, `A5 Full`, `A5 Half`, `A6 / 4×6" Thermal`, `A4 4-Up`, `A4 Quarter`, `A4 2-Up Combo`) with dynamic print sheet repacking (`rebuildPrintSheets()`), live `@page` rules, and screen Zoom controls (`100%`, `115%`, `130%`).
+  2. Added full customization toggles (`Show Package Table`, `Show Item Details` concealed barcode vs full name/Rx, `Show Prices`, `Show Payment Status`, `Print Slip`, `Print Invoice`), `localStorage` + cookie persistence, 3-level density scaling (`density-spacious`, `density-compact`, `density-ultra-compact`), expanded address/3-box routing when table is hidden, Code 128 barcodes + `TRK-XXXXXX` concealed tokens, and `FROM` / `TO` / `BOX QR` dispatch routing — 100% multi-company and zero hardcoded brand/optical text.
+  3. Upgraded `packing_slip/index.blade.php` with **Bulk Print Labels** & **Combined Label** buttons (preserving checkbox selection order, compliant with `DesignTokensTest`), and added a **Shipping Label** button inside `#sale-details`.
+- **Verification:**
+  - `php -l` on all modified PHP files: 0 syntax errors.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/LabReceiptAndShippingLabelsTest.php tests/Feature/ProductUpdateFlowTest.php tests/Feature/WarrantyModuleTest.php tests/Feature/WarrantyReportsTest.php`: **OK (14 tests, 140 assertions)** (includes `node --check` on embedded JS in `lab_receipt.blade.php` and `packing_slip/invoice.blade.php`).
+  - `php artisan view:cache; php artisan view:clear`: passed cleanly.
+
+---
+
+## Product Details Modal Tokens, Dripicons Unification & Sales Bill Lookup Fix — 2026-11-26 (`ui`)
+
+- **UI / Design Token & Icon Fixes:**
+  1. Refactored [public/css/pages/voucher-preview-modal.css](public/css/pages/voucher-preview-modal.css) and [public/css/pages/product-history.css](public/css/pages/product-history.css) to use semantic tokens from `zolo-tokens.css` (`--z-primary*`, `--z-surface*`, `--z-border*`, `--z-text*`, `--z-table-head-*`, `--z-danger`, `--z-success`) instead of hardcoded legacy indigo/violet/fuchsia/mint/amber colors, and added missing `.voucher-close-btn` styles.
+  2. Replaced legacy FontAwesome 4 icons (`fa-cube`, `fa-shopping-bag`, `fa-truck`, `fa-cubes`, `fa-pencil`, `fa-building`, `fa-tags`, `fa-eye`, `fa-edit`, `fa-trash`, `fa-flask`, `fa-refresh`, `fa-reply`, `fa-undo`) with Dripicons across [resources/views/backend/product/index.blade.php](resources/views/backend/product/index.blade.php), [app/Http/Controllers/ProductController.php](app/Http/Controllers/ProductController.php), [resources/views/backend/product/history.blade.php](resources/views/backend/product/history.blade.php), [resources/views/backend/sale/index.blade.php](resources/views/backend/sale/index.blade.php), and [resources/views/backend/purchase/index.blade.php](resources/views/backend/purchase/index.blade.php).
+  3. Fixed empty Variant table header appearing for non-variant products in `#product-details` (`if (Number(product[19]) === 1)` and showing `#product-variant-section` only when `variantData.length > 0`).
+- **Product Usage Visibility & Sales Lookup Fix:**
+  1. Added missing `$context` variable to closure `use (...)` in [app/Services/Commercial/ProductQueryService.php](app/Services/Commercial/ProductQueryService.php) (`resolveForProduct($product, $context)` when warranty is enabled).
+  2. Exposed `product_usage` cleanly in [app/Http/Controllers/ProductController.php](app/Http/Controllers/ProductController.php) (badge on Purchase-only / Sales-only rows, filtered history links, and index `22` of `$nestedData['product']`) and in `#product-details` (`#product-modal-usage-badge`, `Product Usage` fact row, and conditional `Sales` / `Purchase (GRN)` toolbar buttons).
+  3. Updated local dev `products.id = 33` (`a`, `ITM-245453`, Company 6 `LenzBreeze`) in `salepro_db` from `product_usage = 'purchase'` to `'composite'` and verified `ProductQueryService::search('a', new CompanyContext(6, 1, 1), 'customer', null)` returns it.
+- **Verification:**
+  - `php -l` on modified PHP files: 0 syntax errors.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php tests/Feature/ProductUpdateFlowTest.php`: **OK (9 tests, 48 assertions)**.
+  - `php artisan view:cache; php artisan view:clear`: passed cleanly.
+
+---
+
+## Separated Warranty / Lab / Shipping Settings, Product Update & Sales Lookup Fix — 2026-11-26 (`ui`)
+
+- **Blockers Fixed:**
+  1. **Product Update Fix (`resources/views/backend/product/edit.blade.php` & `public/css/product-usage.css`):**
+     - Removed stray orphaned `},` closing brace at line 2389 in `edit.blade.php` Dropzone config that caused a browser `SyntaxError`, preventing `#submit-btn` click and AJAX submit from registering.
+     - Increased specificity in `public/css/product-usage.css` (`html body .product-usage input:checked + span.btn.btn-outline-primary`) so the active `Purchase` / `Sales` / `Composite` radio pill visually highlights instead of being overridden by `zolo-components.css`.
+  2. **Why Products Weren't Showing in Sales (`app/Services/Commercial/ProductQueryService.php` & Product #33):**
+     - Fixed missing `$eligibilityService` variable in closure `use ($rank, $normalized, $gstRates, $exclusive, $eligibilityService)` in `ProductQueryService::formatResults()`, which previously threw HTTP 500 `Undefined variable $eligibilityService` on `/commercial/sale/search/products`.
+     - Confirmed `Product #33` (`a` / `ITM-245453`) in local DB (`salepro_db`) also has `product_usage = 'purchase'`, which intentionally excludes it from `Product::forBill('sale')` until switched to `composite` or `sale`.
+- **Separated Modules & Lenzbreeze-Aligned Flows:**
+  - Added additive migration `2026_11_27_000005_add_lab_print_on_create_to_warranty_settings.php` (`company_warranty_settings.lab_no_print_on_create`, `sales_orders.lab_no`) and ran pending `2026_11_27_000001..000005` migrations on local `salepro_db`.
+  - Split the single cramped Settings page into three dedicated, independent screens & routes:
+    - **Warranty Module** (`settings/warranty` — `WarrantySettingsController`) -> `resources/views/backend/warranty/settings.blade.php`
+    - **Lab / Job Receipt** (`settings/lab-receipt` — `FulfillmentSettingsController@editLabReceipt|updateLabReceipt`) -> `resources/views/backend/fulfillment/lab_settings.blade.php`
+    - **Shipping Labels & Hub Routing** (`settings/shipping-labels` — `FulfillmentSettingsController@editShippingLabels|updateShippingLabels`) -> `resources/views/backend/fulfillment/shipping_settings.blade.php`
+  - Updated `settings-command-bar.blade.php`, `SettingsCatalog.php`, `company/profile.blade.php`, `warranty/index.blade.php`, `public/css/pages/warranty.css`, and `sidebar.blade.php` (added `Packing Slips & Labels` cleanly under Selling).
+- **Lab Receipt Print During Order Creation & Shipping Labels Polish:**
+  - Added `Save & Print Lab` (`#btn-form-save-print-lab`) + automatic `?autoprint=1` Lab Receipt print trigger when `lab_no_print_on_create` is enabled in `resources/views/backend/sale/index.blade.php`, `partials/command-center-form.blade.php`, `public/js/command-center-form.js`, `OrderLifecycleService.php`, and `SaleController.php` (`storeSale`, `genLabReceipt`, `updateLabNo` supporting both `Sale` bills and `SalesOrder` `?order=1`).
+  - Upgraded `PackingSlipController.php` & `resources/views/backend/packing_slip/invoice.blade.php` with Lenzbreeze-inspired **FROM Hub / TO Hub / Box QR** 3-box strip, `[✓]` pick checkboxes, toggleable Detail Slip (Page 2), `thermal_100mm` support, and `localStorage` prefs (zero hardcoded brand/optical text).
+- **Verification:**
+  - `tests/Feature/ProductUpdateFlowTest.php`: JS structural compilation (`node --check`) + `products.updateProduct` + `ProductQueryService::search` + `SalesOrder` `lab_no` & `lab_receipt?autoprint=1`.
+
+---
+
+## Generalized Warranty Module, End-User Order Capture, Lab Receipt, Multi-Format Shipping Labels & Reports — 2026-11-26 (`ui`)
+
+- **Scope Completed:** Executed Tasks 1–8 from `docs/WARRANTY_AND_FULFILLMENT_IMPLEMENTATION_TASKS.md`.
+- **Database & Models:**
+  - Added 4 additive migrations: `company_warranty_settings`, `warranties`, `warranty_claim_events`, and nullable columns on `categories` (`has_warranty`, `default_warranty_months`), `products` (`warranty_enabled`), and `sales` (`lab_no` + guarded end-user/order columns).
+  - Created `CompanyWarrantySetting`, `Warranty`, `WarrantyClaimEvent`; updated `Category`, `Product`, and `Sale` (fixing dangling `SaleWarrantyGuarantee` relation to point to `Warranty::class`).
+- **Services (Zero Core Changes, Multi-Tenant & Atomic):**
+  - `WarrantySettingsService`, `WarrantyEligibilityService` (3-tier cascade: `Product > Category > Company Policy`), `WarrantyService` (per-company atomic serials, B2B Retailer + End-User order capture, claim events, HMAC-verified public QR links), and `LabNumberService` (`continuous|daily|monthly|cyclic` with `lockForUpdate()`).
+- **UI, Controllers & Routes:**
+  - Company Profile (`CompanyProfileController` + `profile.blade.php`), `WarrantySettingsController` (`settings/warranty`), `CategoryController` & `ProductController` (+ `#category-modal` & product create/edit), `ProductQueryService`.
+  - Decoupled `resources/views/backend/sale/index.blade.php` from `$isOpticalProfile`; hooked `CommercialApplicationService` & `SaleController`.
+  - Built `WarrantyController`, `PublicWarrantyController` (`warranty/verify`), `WarrantyReportController` (`warranty_register`, `warranty_claims`, `periodic_billing` GST vs Estimate), `ReportController::customerGroupSummaryPrint` & `customerGroupExcel`, generalized `SaleController::genLabReceipt`/`nextLabNo`/`updateLabNo`/`addressPrint`, and multi-format `PackingSlipController` (`bySale`, `combined`, `bulk`, A6/A5 Full/A5 Dual + configurable logistics hubs).
+- **Verification:**
+  - `php vendor/bin/phpunit tests/Feature/WarrantyModuleTest.php tests/Feature/LabReceiptAndShippingLabelsTest.php tests/Feature/WarrantyReportsTest.php tests/Unit/DesignTokensTest.php tests/Feature/CapabilityEngineTest.php tests/Feature/OpticalProfileIsolationAndProductBoxesTest.php`: **OK (37 tests, 242 assertions)** on isolated test DB (`sqlite::memory:`).
+  - Note: Local MySQL daemon on port `3307` is not running and `SwitchableCapabilityTest` has a pre-existing failure on `sidebar.blade.php:538` (`id="stock-by-lot-menu"`, introduced in `76ae0fcf`).
+
+---
+
+## Warranty, End-User Order Capture, Lab Receipt & Shipping Labels — Low-Level Agent Task Specification — 2026-11-26 (`ui`)
+
+- **Request Summary:**
+  - Analyzed reference implementation in `F:\PROJECTS\WEBSITES\lenzbreeze` and target repository `f:\PROJECTS\WEBSITES\zolo-erp-pro`, and created an executable step-by-step Markdown task runbook for a low-level execution agent.
+- **Deliverable Created:**
+  - `docs/WARRANTY_AND_FULFILLMENT_IMPLEMENTATION_TASKS.md`
+- **Key Architectural Decisions Captured:**
+  - **Zero Core Modifications:** Does not alter core posting/inventory/accounting services or `CapabilityCatalog::SWITCHABLE` / `OPTIONAL_ACTIVATION_READY`.
+  - **100% Company-Profile-Based & Zero Hardcoding:** Driven by company-scoped `company_warranty_settings` across all 6 industry profiles (`general_trading`, `fmcg`, `textile`, `timber`, `solar`, `opticals`) with zero hardcoded store names, prefixes, or hub maps.
+  - **3-Tier Warranty Cascade:** `Product override (Inherit / Enable / Exclude)` > `Category default (has_warranty + default_warranty_months)` > `Company default (opt_in / all_unless_excluded + default_warranty_months)`.
+  - **Order Entry Separation:** Retailer/Store remains billed customer (`sales.customer_id`); End User details (`end_user_*`) captured in order workspace (`resources/views/backend/sale/index.blade.php`) generate manufacturer warranty records (`warranties`).
+  - **CI & Guardrail Readiness:** Enforces `Schema::hasTable` / `Schema::hasColumn` guards on shared paths (`sidebar.blade.php`, `ProductQueryService`, `CommercialApplicationService`, `CompanyProfileController`, `SaleController`) and `DesignTokensTest` compliance (`public/css/pages/warranty.css` + printable filename matching `SKIP_VIEWS`).
+- **PR #47 Note:** Branch `ui` remains at commit `4c9fd3b8`; no PHP/Blade runtime code was modified in this documentation step.
+
+---
+
+## Schema Column Guard in CompanyDirectoryService & PR #47 Gate Readiness — 2026-11-26 (`ui`)
+
+- **Context & CI Diagnostics:**
+  - In `MySQL / company` on PR #47, `CompanyGroupDirectoryTest::test_staff_cannot_create_groups_or_companies` failed with:
+    ```
+    QueryException: Unknown column 'name' in 'field list' (select `name` from `roles` where `id` = 4 and `is_active` = 1)
+    ```
+  - **Root Cause:** In test environments (`CompanyContextTestCase`), the minimal `roles` fixture is provisioned with only `id` and `is_active` (no `name` column). Calling `->value('name')` when `user->role_id` is non-1/2 threw an SQL error instead of returning `AuthorizationException`.
+  - **Resolution:**
+    - Added `Schema::hasTable('roles') && Schema::hasColumn('roles', 'name')` guard in `CompanyDirectoryService::isInstallationAdmin()`.
+    - Verified `CompanyGroupDirectoryTest`: **11/11 passed (100%, 50 assertions)**.
+
+---
+
+## CI Acceptance Gate Clean Pass & Order Reversal Refinement — 2026-11-26 (`ui`)
+
+- **Context & CI Diagnostics:**
+  - In PR #47 check runs on commit `1626d394`, `MySQL / operations` reported failures in `TextileInventoryDefaultsTest` and `ManufacturingJobWorkTest`:
+    1. `ManufacturingJobWorkTest::test_a_wrong_service_bill_is_corrected_by_reversal_and_rebooking` failed with `ValidationException: Reversal of edited orders is disabled for this company`.
+    2. `TextileInventoryDefaultsTest::test_lot_report_has_opening_inward_outward_closing_reversal_and_branch_scope_without_expiry` failed asserting outward_qty `0` matches `3`.
+  - **Root Causes & Resolutions:**
+    - **False Positive in `isEditedOrder()`:** Heuristic `abs(updated_at - created_at) > 5` incorrectly flagged newly billed service bills (which attach expense items shortly after creation) as "edited orders". Removed timestamp heuristic so `isEditedOrder()` strictly inspects explicit edit indicators (`replaces_id`, `attributes_json['is_edited']`, `attributes_json['edited_at']`).
+    - **Ledger Query vs. Simplified Stock Separation:** Restored `whereIn('m.status', ['posted', 'reversed'])` in `IndustryStockQueries.php` and `MaterialDocumentService.php` to preserve historical date-scoped audit ledgers. Reversed/edited movements remain properly suppressed in `SimplifiedStockService.php` (which powers the simplified client-facing stock report).
+  - **Verification:**
+    - `php vendor/bin/phpunit tests/Feature/TextileInventoryDefaultsTest.php`: **11/11 passed (100%, 85 assertions)**.
+    - `php vendor/bin/phpunit tests/Feature/ManufacturingJobWorkTest.php tests/Feature/IndustryFlowIntegrationTest.php`: **17/17 passed (100%, 176 assertions)**.
+    - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php`: **4/4 passed (100%)**.
+
+---
+
+## Route Cache Serialization Fix & PR #47 Gate Readiness — 2026-11-26 (`ui`)
+
+- **Context & CI Diagnostics:**
+  - In PR #47 check runs, `Clean database / MySQL 8.0` and `MySQL 8.4` failed during `php artisan route:cache`:
+    ```
+    LogicException: Unable to prepare route [products/update] for serialization. Another route has already been assigned name [products.update].
+    ```
+  - **Root Cause:** `Route::resource('products', ProductController::class)` natively reserves name `products.update` for `PUT/PATCH products/{product}`. Defining `Route::post('products/update', 'updateProduct')->name('products.update')` created a duplicate name collision that blocks route serialization.
+  - **Resolution:**
+    - Renamed custom POST action route to `products.updateProduct` in `routes/web.php`.
+    - Updated AJAX Dropzone and fallback URL targets in `resources/views/backend/product/edit.blade.php` to `{{ route('products.updateProduct') }}`.
+    - Verified `php artisan route:cache` passes with `INFO Routes cached successfully.`.
+  - **Remotes & Branch State:**
+    - Fetched all upstream branches from `origin` and `nandha-origin`.
+    - Local branch `ui` is up to date with remote tracking.
+
+---
+
+## Product Update Fix, Edited Order Reversal Suppression & Tenant Override, Clean Stock Totals, and Company Creation — 2026-11-21 (`ui`)
+
+- **Context & User Inquiries:**
+  1. *"why these errors coming? check and fix"* (Ref: `media_1795163077921_1c1bbb42.png` showing VS Code error: *"Failed to save 'index.blade.php': The content of the file is newer. Please compare your version with the file contents or overwrite the content of the file with your changes."* and *'document-drafts.css'*).
+  2. *"1. product update not working"*
+  3. *"2. Inventory > stock - UI change for reveresed (dont show reverse option if edited orders, tenant based over ride option) which means never show the edited stocks, it confuses the client"*
+  4. *"3. company creation not working properly."*
+
+- **Technical Analysis & Solutions Delivered:**
+  1. **VS Code "Failed to save: The content of the file is newer" Explanation:**
+     - **Cause:** When an agent, Git checkout/pull, or external process writes or edits a file on disk while the user has an unsaved/dirty buffer open in VS Code / IDE, VS Code detects the disk file timestamp is newer than the editor's loaded version. Auto-save or `Ctrl+S` triggers this warning to prevent accidental overwrite of external edits.
+     - **Action:** Clicking **"Overwrite"** applies the editor's version; clicking **"Compare"** displays a side-by-side diff. If the external file contains desired updates, closing the tab and reopening it reloads the fresh disk version cleanly.
+  2. **Product Edit/Update Resolution (`product/edit.blade.php`, `ProductController.php`, `routes/web.php`):**
+     - Added `@csrf` token inside `#product-form` and passed `headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') }` in AJAX fallback to prevent 419 Page Expired errors.
+     - Registered named route `products.update` (`->name('products.update')`) and replaced brittle relative URL `'../update'` with `route('products.update')`.
+     - Guarded `explode(',', $general_setting->modules ?? '')` in `ProductController` (lines 433 and 1478) to avoid PHP 8.5 fatal TypeErrors when `general_settings.modules` is NULL.
+     - Allowed products with `company_id IS NULL` to be claimed and updated under the active company context rather than throwing a 404 model not found exception.
+  3. **Reversal Suppression for Edited Orders & Tenant Override (`Sale.php`, `Purchase.php`, `sale/index.blade.php`, `purchase/index.blade.php`, `CommercialReversalService.php`, `Company.php`, `CompanyProfileService.php`, `company/profile.blade.php`):**
+     - Implemented `isEditedOrder(): bool` on `Sale` and `Purchase` models inspecting `replaces_id`, `attributes_json['is_edited']`, `attributes_json['edited_at']`, and timestamp discrepancies.
+     - Added `allowReverseEditedOrders(): bool` to `Company` model reading `$this->settings_json['allow_reverse_edited_orders']`.
+     - Added tenant override checkbox in **Company Profile** (`allow_reverse_edited_orders`).
+     - Wrapped the "Reverse" button in `sale/index.blade.php` and `purchase/index.blade.php` with:
+       ```php
+       $canShowReversal = !$bill->isEditedOrder() || ($company->allowReverseEditedOrders() ?? false);
+       ```
+     - Enforced server-side guard in `CommercialReversalService::reverse()` rejecting reversal attempts on edited orders when the tenant override is disabled.
+  4. **Never Show Reversed/Edited Stocks in Stock Totals (`SimplifiedStockService.php`, `IndustryStockQueries.php`, `MaterialDocumentService.php`, `InventoryLotReportController.php`):**
+     - Replaced all `whereIn('m.status', ['posted', 'reversed'])` queries with:
+       ```php
+       where('m.projection_mode', 'applied')
+           ->where('m.status', 'posted')
+           ->where('m.movement_type', '!=', 'reversal')
+           ->whereNull('m.reversal_of_id')
+       ```
+     - Fully prevents client confusion: reversed stock movements and their offsetting lines are completely excluded from inward, outward, and in-hand godown stock sums.
+  5. **Company Creation & Onboarding Streamlining (`CompanySelectorController.php`, `CompanyDirectoryService.php`):**
+     - Defaulted `registration_type => 'regular'` if missing from requests.
+     - Allowed admin role detection by name (`['admin', 'owner', 'super admin', 'superadmin']`) beyond hardcoded IDs `[1, 2]`.
+     - Pre-normalized `fy_start` and `fy_end` dates via Carbon.
+     - Auto-populated fallback address if GSTIN provided without street address.
+     - Seamless session entry: upon successful creation, invokes `$this->enter($request, $company->id)` to immediately switch the user's workspace to the new company.
+
+- **Verification & Test Suite:**
+  - `php -l`: 0 syntax errors across all modified PHP and Blade files.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php`: **4/4 passed (100%)**.
+  - `php vendor/bin/phpunit tests/Feature/SimplifiedStockAndTimelineTest.php`: **5/5 passed (100%, 57 assertions)**.
+  - `php vendor/bin/phpunit tests/Feature/CompanyGroupDirectoryTest.php`: **11/11 passed (100%, 50 assertions)**.
+
+---
+
 ## Tenant Directory Cache Invalidation & Login Active/Deleted Guard Fix — 2026-11-29
 
 - **Root Cause & Fixes:**
@@ -1184,8 +1484,6 @@
 
 ---
 
----
-
 ## Auto-Scrollable Catalog Bar with Slim Pill Design, PR #32 Merge & VPS Live Deployment — 2026-11-20 (`ui` & `main`)
 
 - **Merge & Production VPS Deployment:**
@@ -1286,6 +1584,104 @@
 
 ---
 
+## Schema Column Guard in CompanyDirectoryService & PR #47 Gate Readiness — 2026-11-26 (`ui`)
+
+- **Context & CI Diagnostics:**
+  - In `MySQL / company` on PR #47, `CompanyGroupDirectoryTest::test_staff_cannot_create_groups_or_companies` failed with:
+    ```
+    QueryException: Unknown column 'name' in 'field list' (select `name` from `roles` where `id` = 4 and `is_active` = 1)
+    ```
+  - **Root Cause:** In test environments (`CompanyContextTestCase`), the minimal `roles` fixture is provisioned with only `id` and `is_active` (no `name` column). Calling `->value('name')` when `user->role_id` is non-1/2 threw an SQL error instead of returning `AuthorizationException`.
+  - **Resolution:**
+    - Added `Schema::hasTable('roles') && Schema::hasColumn('roles', 'name')` guard in `CompanyDirectoryService::isInstallationAdmin()`.
+    - Verified `CompanyGroupDirectoryTest`: **11/11 passed (100%, 50 assertions)**.
+
+---
+
+## CI Acceptance Gate Clean Pass & Order Reversal Refinement — 2026-11-26 (`ui`)
+
+- **Context & CI Diagnostics:**
+  - In PR #47 check runs on commit `1626d394`, `MySQL / operations` reported failures in `TextileInventoryDefaultsTest` and `ManufacturingJobWorkTest`:
+    1. `ManufacturingJobWorkTest::test_a_wrong_service_bill_is_corrected_by_reversal_and_rebooking` failed with `ValidationException: Reversal of edited orders is disabled for this company`.
+    2. `TextileInventoryDefaultsTest::test_lot_report_has_opening_inward_outward_closing_reversal_and_branch_scope_without_expiry` failed asserting outward_qty `0` matches `3`.
+  - **Root Causes & Resolutions:**
+    - **False Positive in `isEditedOrder()`:** Heuristic `abs(updated_at - created_at) > 5` incorrectly flagged newly billed service bills (which attach expense items shortly after creation) as "edited orders". Removed timestamp heuristic so `isEditedOrder()` strictly inspects explicit edit indicators (`replaces_id`, `attributes_json['is_edited']`, `attributes_json['edited_at']`).
+    - **Ledger Query vs. Simplified Stock Separation:** Restored `whereIn('m.status', ['posted', 'reversed'])` in `IndustryStockQueries.php` and `MaterialDocumentService.php` to preserve historical date-scoped audit ledgers. Reversed/edited movements remain properly suppressed in `SimplifiedStockService.php` (which powers the simplified client-facing stock report).
+  - **Verification:**
+    - `php vendor/bin/phpunit tests/Feature/TextileInventoryDefaultsTest.php`: **11/11 passed (100%, 85 assertions)**.
+    - `php vendor/bin/phpunit tests/Feature/ManufacturingJobWorkTest.php tests/Feature/IndustryFlowIntegrationTest.php`: **17/17 passed (100%, 176 assertions)**.
+    - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php`: **4/4 passed (100%)**.
+
+---
+
+## Route Cache Serialization Fix & PR #47 Gate Readiness — 2026-11-26 (`ui`)
+
+- **Context & CI Diagnostics:**
+  - In PR #47 check runs, `Clean database / MySQL 8.0` and `MySQL 8.4` failed during `php artisan route:cache`:
+    ```
+    LogicException: Unable to prepare route [products/update] for serialization. Another route has already been assigned name [products.update].
+    ```
+  - **Root Cause:** `Route::resource('products', ProductController::class)` natively reserves name `products.update` for `PUT/PATCH products/{product}`. Defining `Route::post('products/update', 'updateProduct')->name('products.update')` created a duplicate name collision that blocks route serialization.
+  - **Resolution:**
+    - Renamed custom POST action route to `products.updateProduct` in `routes/web.php`.
+    - Updated AJAX Dropzone and fallback URL targets in `resources/views/backend/product/edit.blade.php` to `{{ route('products.updateProduct') }}`.
+    - Verified `php artisan route:cache` passes with `INFO Routes cached successfully.`.
+  - **Remotes & Branch State:**
+    - Fetched all upstream branches from `origin` and `nandha-origin`.
+    - Local branch `ui` is up to date with remote tracking.
+
+---
+
+## Product Update Fix, Edited Order Reversal Suppression & Tenant Override, Clean Stock Totals, and Company Creation — 2026-11-21 (`ui`)
+
+- **Context & User Inquiries:**
+  1. *"why these errors coming? check and fix"* (Ref: `media_1795163077921_1c1bbb42.png` showing VS Code error: *"Failed to save 'index.blade.php': The content of the file is newer. Please compare your version with the file contents or overwrite the content of the file with your changes."* and *'document-drafts.css'*).
+  2. *"1. product update not working"*
+  3. *"2. Inventory > stock - UI change for reveresed (dont show reverse option if edited orders, tenant based over ride option) which means never show the edited stocks, it confuses the client"*
+  4. *"3. company creation not working properly."*
+
+- **Technical Analysis & Solutions Delivered:**
+  1. **VS Code "Failed to save: The content of the file is newer" Explanation:**
+     - **Cause:** When an agent, Git checkout/pull, or external process writes or edits a file on disk while the user has an unsaved/dirty buffer open in VS Code / IDE, VS Code detects the disk file timestamp is newer than the editor's loaded version. Auto-save or `Ctrl+S` triggers this warning to prevent accidental overwrite of external edits.
+     - **Action:** Clicking **"Overwrite"** applies the editor's version; clicking **"Compare"** displays a side-by-side diff. If the external file contains desired updates, closing the tab and reopening it reloads the fresh disk version cleanly.
+  2. **Product Edit/Update Resolution (`product/edit.blade.php`, `ProductController.php`, `routes/web.php`):**
+     - Added `@csrf` token inside `#product-form` and passed `headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') }` in AJAX fallback to prevent 419 Page Expired errors.
+     - Registered named route `products.update` (`->name('products.update')`) and replaced brittle relative URL `'../update'` with `route('products.update')`.
+     - Guarded `explode(',', $general_setting->modules ?? '')` in `ProductController` (lines 433 and 1478) to avoid PHP 8.5 fatal TypeErrors when `general_settings.modules` is NULL.
+     - Allowed products with `company_id IS NULL` to be claimed and updated under the active company context rather than throwing a 404 model not found exception.
+  3. **Reversal Suppression for Edited Orders & Tenant Override (`Sale.php`, `Purchase.php`, `sale/index.blade.php`, `purchase/index.blade.php`, `CommercialReversalService.php`, `Company.php`, `CompanyProfileService.php`, `company/profile.blade.php`):**
+     - Implemented `isEditedOrder(): bool` on `Sale` and `Purchase` models inspecting `replaces_id`, `attributes_json['is_edited']`, `attributes_json['edited_at']`, and timestamp discrepancies.
+     - Added `allowReverseEditedOrders(): bool` to `Company` model reading `$this->settings_json['allow_reverse_edited_orders']`.
+     - Added tenant override checkbox in **Company Profile** (`allow_reverse_edited_orders`).
+     - Wrapped the "Reverse" button in `sale/index.blade.php` and `purchase/index.blade.php` with:
+       ```php
+       $canShowReversal = !$bill->isEditedOrder() || ($company->allowReverseEditedOrders() ?? false);
+       ```
+     - Enforced server-side guard in `CommercialReversalService::reverse()` rejecting reversal attempts on edited orders when the tenant override is disabled.
+  4. **Never Show Reversed/Edited Stocks in Stock Totals (`SimplifiedStockService.php`, `IndustryStockQueries.php`, `MaterialDocumentService.php`, `InventoryLotReportController.php`):**
+     - Replaced all `whereIn('m.status', ['posted', 'reversed'])` queries with:
+       ```php
+       where('m.projection_mode', 'applied')
+           ->where('m.status', 'posted')
+           ->where('m.movement_type', '!=', 'reversal')
+           ->whereNull('m.reversal_of_id')
+       ```
+     - Fully prevents client confusion: reversed stock movements and their offsetting lines are completely excluded from inward, outward, and in-hand godown stock sums.
+  5. **Company Creation & Onboarding Streamlining (`CompanySelectorController.php`, `CompanyDirectoryService.php`):**
+     - Defaulted `registration_type => 'regular'` if missing from requests.
+     - Allowed admin role detection by name (`['admin', 'owner', 'super admin', 'superadmin']`) beyond hardcoded IDs `[1, 2]`.
+     - Pre-normalized `fy_start` and `fy_end` dates via Carbon.
+     - Auto-populated fallback address if GSTIN provided without street address.
+     - Seamless session entry: upon successful creation, invokes `$this->enter($request, $company->id)` to immediately switch the user's workspace to the new company.
+
+- **Verification & Test Suite:**
+  - `php -l`: 0 syntax errors across all modified PHP and Blade files.
+  - `php vendor/bin/phpunit tests/Unit/DesignTokensTest.php`: **4/4 passed (100%)**.
+  - `php vendor/bin/phpunit tests/Feature/SimplifiedStockAndTimelineTest.php`: **5/5 passed (100%, 57 assertions)**.
+  - `php vendor/bin/phpunit tests/Feature/CompanyGroupDirectoryTest.php`: **11/11 passed (100%, 50 assertions)**.
+
+---
+
 ## Auto-Scrollable Catalog Bar with Slim Pill Design, PR #32 Merge & VPS Live Deployment — 2026-11-20 (`ui` & `main`)
 
 - **Merge & Production VPS Deployment:**
@@ -1294,6 +1690,33 @@
   - **Deploy to VPS:** Automated deployment workflow (`deploy.yml`, Run `44686332845`) completed successfully with status `completed / success` on PHP 8.5.
   - **Live Verification:** `https://erp.samuraibuiness.in/login` verified returning HTTP 200 OK.
   - **Remotes Synchronized:** `origin/main`, `nandha-origin/main`, `origin/ui`, and `nandha-origin/ui` are completely updated.
+
+---
+
+## Multi-Tenant SaaS Developer Portal & 45-Module Licensing Engine (37 ERP + 8 AI, merged from `main` PR #48) — 2026-11-26
+
+- **Architecture Clarified:**
+  - Confirmed zoloERP Pro uses **single-DB multi-company SaaS isolation** (`company_groups` -> `companies` -> `company_branches` -> `fiscal_years`, scoped by `company_id` via `ResolveCompanyContext` and `ScopesCompanyQueries`), while legacy SalePro `stancl/tenancy` / `zoloerp_landlord` references (`TenantInfo`, `SuperAdminAuth`, `AddonInstallController::saasInstall`) are retired/unused.
+  - Mapped all **45 capabilities** in `CapabilityCatalog::DEFINITIONS`: **37 ERP modules** (5 core + 32 optional/switchable) across 10 groups (`core`, `inventory`, `sales`, `manufacturing`, `operations`, `service`, `hrm`, `printing`, `communications`, `integrations`), **6 industry profiles** (`general_trading`, `fmcg`, `textile`, `timber`, `solar`, `opticals`), plus **8 AI Operating Layer modules** (`ai.copilot`, `ai.actions`, `ai.multimodal`, `ai.documents`, `ai.workflows`, `ai.operations`, `ai.schedules`, `ai.mcp`).
+- **Deliverables Integrated:**
+  1. **Schema & Models (`database/migrations/2026_11_26_000001_create_saas_licensing_tables.php`, `SaasPlanSeeder`):**
+     - Created idempotent tables `saas_plans`, `company_licenses`, `company_license_modules`, and `company_license_audits` with models under `app/Models/Platform/`.
+     - Included ERP quotas (`max_users`, `max_branches`, `max_warehouses`, `max_monthly_invoices`) and AI quotas (`ai_monthly_credits`, `ai_monthly_media_pages`, `ai_max_concurrent_runs`, `ai_daily_token_limit`, `ai_read_only`).
+     - Seeded 5 SaaS tiers (`trial`, `starter`, `growth`, `industry_pro`, `enterprise`) with tiered AI entitlements and auto-initialized existing companies onto `enterprise` baseline.
+  2. **Licensing & Provisioning Services (`app/Services/Platform/LicenseService.php`, `DeveloperTenantService.php`):**
+     - Added status lifecycle (`trial`, `active`, `grace`, `suspended`, `expired`, `cancelled`), license key generation/rotation, 45-module dependency-aware entitlement resolution (`ai.*` actions depend on `ai.copilot`), per-module add-on expiries, live ERP + AI quota metering (`quotaUsage`), `aiEntitlement()`, automatic `ai_feature_settings` sync (`enabled`, `read_only`, `multimodal_enabled`, `daily_token_limit`, `daily_media_upload_limit` guarded by `SchemaCache`), and full tenant onboarding.
+  3. **Runtime Enforcement & Admin Bypass Lock:**
+     - Fixed static schema cache cross-test leak in `MenuSwitches` via `SchemaCache`.
+     - Wired license checks into `CapabilityService` (`snapshot`, `enable`, `applyProfile`, `syncFromLicense`), locked `POST /addon/toggle` and unlicensed `CompanyProfileController` toggles for non-developers, blocked suspended/expired companies in `CompanyContextResolver` and `ResolveCompanyContext` (`CompanyLicenseBlockedException` + `backend/developer/blocked.blade.php`), and enforced seat/branch/warehouse/monthly-invoice quotas in `UserController`, `CompanySetupService`, `WarehouseController`, `CommercialApplicationService`, `SaleService`, and `SaleController`.
+  4. **Developer Portal UI, API & CLI (`/developer`, `DeveloperController`, `ManageLicense`):**
+     - Replaced basic `/developer` console with a 5-tab SaaS Control Plane (`Tenants & Licensing`, `SaaS Plans`, `Admin Logins`, `Module Catalog`, `License Audit Log`) styled with `zolo-tokens.css` (`public/css/pages/developer.css`), including ERP + AI quota overrides and AI read-only controls, grace/trial topbar warning banner, `GET /api/v1/company-context/license` (returning `license`, `usage`, and `ai`), and `php artisan erp:license`.
+- **Verification (`tests/Feature/DeveloperLicensingPortalTest.php` + Regression):**
+  - Ran `php artisan optimize:clear; php vendor/bin/phpunit` across `DesignTokensTest`, `DeveloperLicensingPortalTest` (9 tests including `test_ai_modules_and_credit_quotas_are_licensed_and_synced_cleanly`), `MenuSwitchesTest`, `CapabilityEngineTest`, `WorkspaceSecurityTest`, `CompanyGroupDirectoryTest`, `CompanyGroupIndustryTest`, `NavigationAuditResolutionTest`, and `PlatformMigrationTest`: **71 tests, 539 assertions, 0 failures, 0 errors, 1 skipped** (MySQL-only `PlatformMigrationTest` check).
+  - Pre-existing note on `main`: `SwitchableCapabilityTest` (run separately earlier) has 1 pre-existing failure at line 55 because `resources/views/backend/layout/sidebar.blade.php:499` renders `#stock-by-lot-menu` unconditionally in Reporting.
+
+---
+
+## Hover-Based Auto-Scrolling & Slim Pill Catalog Integration (`ui` & `main`)
 
 - **Context & User Clarification:**
   1. *"actually i mean this is the auto scrollable with new pill design.. not the tree type below.."* (Ref: `media_1795152618172_da4106ca.png` pointing to the top Lifecycle Product Catalog row, and `media_1795151752345_5368026e.png`).

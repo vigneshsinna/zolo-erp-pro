@@ -138,11 +138,15 @@ class ProductController extends Controller
         }
 
         // One authorized stock query owns filtering, displayed quantity and quantity ordering.
+        $allowedWarehouseIds = ($context && $warehouse_id === 0)
+            ? Warehouse::forCompany($context)->pluck('id')->all()
+            : [];
         $visibleStock = Product_Warehouse::query()
-            ->when($context, fn ($q) => $q->forCompany($context)
-                ->whereHas('product', fn ($product) => $product->forCompany($context))
-                ->whereHas('warehouse', fn ($warehouse) => $warehouse->forCompany($context)))
+            ->when($context, fn ($q) => $q->forCompany($context))
             ->when($warehouse_id > 0, fn ($q) => $q->where('product_warehouse.warehouse_id', $warehouse_id))
+            ->when($context && $warehouse_id === 0, fn ($q) => $allowedWarehouseIds === []
+                ? $q->whereRaw('1 = 0')
+                : $q->whereIn('product_warehouse.warehouse_id', $allowedWarehouseIds))
             ->whereColumn('product_warehouse.product_id', 'products.id')
             ->selectRaw('COALESCE(SUM(product_warehouse.qty), 0)');
 
@@ -274,7 +278,12 @@ class ProductController extends Controller
             $nestedData['key'] = $key;
 
             // Name only: thumbnails made every row two lines tall; the details dialog still shows real images.
-            $nestedData['name'] = '<span class="product-name-cell">'.e($product->name).'</span>';
+            $usageBadge = match ($product->product_usage ?? 'composite') {
+                'purchase' => ' <span class="badge badge-warning ml-1">Purchase only</span>',
+                'sale' => ' <span class="badge badge-secondary ml-1">Sales only</span>',
+                default => '',
+            };
+            $nestedData['name'] = '<span class="product-name-cell">'.e($product->name).'</span>'.$usageBadge;
             $nestedData['code'] = $product->code;
             $nestedData['brand'] = $product->brand->title ?? "N/A";
             $nestedData['category'] = $product->category->name ?? "N/A";
@@ -330,26 +339,32 @@ class ProductController extends Controller
                 </button>
                 <ul class="dropdown-menu edit-options dropdown-menu-right dropdown-default" user="menu">
                     <li>
-                        <button type="button" class="btn btn-link view"><i class="fa fa-eye"></i> '.__('db.View').'</button>
+                        <button type="button" class="btn btn-link view"><i class="dripicons-preview"></i> '.__('db.View').'</button>
                     </li>';
 
             if(in_array("products-edit", $all_permission))
                 $nestedData['options'] .= '<li>
-                    <a href="'.route('products.edit', $product->id).'" class="btn btn-link"><i class="fa fa-edit"></i> '.__('db.edit').'</a>
+                    <a href="'.route('products.edit', $product->id).'" class="btn btn-link"><i class="dripicons-document-edit"></i> '.__('db.edit').'</a>
                 </li>';
 
             if(in_array("product_history", $all_permission)) {
-                $nestedData['options'] .= '
+                $usage = $product->product_usage ?? 'composite';
+                if ($usage !== 'purchase') {
+                    $nestedData['options'] .= '
                     <li>
-                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'sales']).'" class="btn btn-link text-purple"><i class="fa fa-shopping-bag text-primary"></i> '.__("db.Sale").' History</a>
-                    </li>
-                    <li>
-                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'purchases']).'" class="btn btn-link text-success"><i class="fa fa-truck text-success"></i> '.__("db.Purchase").' (GRN)</a>
+                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'sales']).'" class="btn btn-link"><i class="dripicons-cart"></i> '.__("db.Sale").' History</a>
                     </li>';
+                }
+                if ($usage !== 'sale') {
+                    $nestedData['options'] .= '
+                    <li>
+                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'purchases']).'" class="btn btn-link"><i class="dripicons-download"></i> '.__("db.Purchase").' (GRN)</a>
+                    </li>';
+                }
                 if ($product->type === 'combo') {
                     $nestedData['options'] .= '
                     <li>
-                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'composition']).'" class="btn btn-link text-warning"><i class="fa fa-cubes text-warning"></i> Composition</a>
+                        <a href="'.route('products.history', ['product_id' => $product->id, 'tab' => 'composition']).'" class="btn btn-link"><i class="dripicons-stack"></i> Composition</a>
                     </li>';
                 }
             }
@@ -366,7 +381,7 @@ class ProductController extends Controller
             if(in_array("products-delete", $all_permission))
                 $nestedData['options'] .= \Form::open(["route" => ["products.destroy", $product->id], "method" => "DELETE"] ).'
                     <li>
-                    <button type="submit" class="btn btn-link" onclick="return confirmDelete()"><i class="fa fa-trash"></i> '.__("db.delete").'</button>
+                    <button type="submit" class="btn btn-link text-danger" onclick="return confirmDelete()"><i class="dripicons-trash"></i> '.__("db.delete").'</button>
                     </li>'.\Form::close().'
                 </ul>
             </div>';
@@ -398,7 +413,8 @@ class ProductController extends Controller
                 ' "'.$product->image.'"',
                 ' "'.$product->is_variant.'"',
                 '"'.@$nestedData['combo_unit'].'"',
-                '"'.@$nestedData['wastage_percent'].'"]'
+                '"'.@$nestedData['wastage_percent'].'"',
+                '"'.($product->product_usage ?: 'composite').'"]'
             );
 
             $data[] = $nestedData;
@@ -430,7 +446,7 @@ class ProductController extends Controller
             $lims_product_type_list = $isOptical ? ProductType::forCompany($companyId)->where('is_active', true)->orderBy('name')->get() : collect();
 
             $general_setting = DB::table('general_settings')->select('modules')->first();
-            if(in_array('restaurant',explode(',',$general_setting->modules))){
+            if(in_array('restaurant', explode(',', $general_setting->modules ?? ''))){
                 $kitchen_list = DB::table('kitchens')->where('is_active',1)->get();
                 $menu_type_list = DB::table('menu_type')->where('is_active',1)->get();
 
@@ -496,6 +512,12 @@ class ProductController extends Controller
             if (!isset($data['warranty'])) {
                 unset($data['warranty']);
                 unset($data['warranty_type']);
+            }
+            if (\Schema::hasColumn('products', 'warranty_enabled')) {
+                $we = $request->input('warranty_enabled');
+                $data['warranty_enabled'] = ($we === null || $we === '') ? null : (int) ((int) $we === 1);
+            } else {
+                unset($data['warranty_enabled']);
             }
             if (!isset($data['guarantee'])) {
                 unset($data['guarantee']);
@@ -1381,7 +1403,16 @@ class ProductController extends Controller
         try {
             $masterContext = app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
             \App\Models\Company::whereKey($masterContext->companyId)->lockForUpdate()->firstOrFail();
-            $lims_product_data = Product::forCompany($masterContext)->whereKey($request->input('id'))->lockForUpdate()->firstOrFail();
+            $lims_product_data = Product::whereKey($request->input('id'))
+                ->where(function ($query) use ($masterContext) {
+                    $query->where('company_id', $masterContext->companyId)
+                          ->orWhereNull('company_id');
+                })
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($lims_product_data->company_id === null) {
+                $lims_product_data->company_id = $masterContext->companyId;
+            }
 
             $this->validate($request, [
                 'name' => 'required|string|max:255',
@@ -1466,7 +1497,7 @@ class ProductController extends Controller
                     $data['is_online'] = 0;
             }
 
-            if(in_array('restaurant', explode(',',$general_setting->modules))) {
+            if(in_array('restaurant', explode(',', $general_setting->modules ?? ''))) {
                 $data['slug'] = Str::slug($data['name'], '-');
                 $data['slug'] = preg_replace('/[^A-Za-z0-9\-]/', '', $data['slug']);
                 $data['slug'] = str_replace( '\/', '/', $data['slug'] );
@@ -1711,6 +1742,12 @@ class ProductController extends Controller
             if (!isset($data['warranty'])) {
                 $data['warranty'] = null;
                 $data['warranty_type'] = null;
+            }
+            if (\Schema::hasColumn('products', 'warranty_enabled')) {
+                $we = $request->input('warranty_enabled');
+                $data['warranty_enabled'] = ($we === null || $we === '') ? null : (int) ((int) $we === 1);
+            } else {
+                unset($data['warranty_enabled']);
             }
             if (!isset($data['guarantee'])) {
                 $data['guarantee'] = null;

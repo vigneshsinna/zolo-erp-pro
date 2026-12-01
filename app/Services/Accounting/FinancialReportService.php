@@ -20,21 +20,90 @@ use Illuminate\Validation\ValidationException;
 
 class FinancialReportService
 {
+    private array $memoAllBranches = [];
+    private array $memoMainBranch = [];
+
+    private function requestMemoKey(CompanyContext $context, string $extra = ''): string
+    {
+        $reqKey = app()->bound('request') ? (string) spl_object_id(request()) : 'cli';
+        return $reqKey.':'.$context->companyId.':'.$context->branchId.':'.(auth()->id() ?? 0).':'.$extra;
+    }
+
+    private function isMainBranch(CompanyContext $context): bool
+    {
+        $key = $this->requestMemoKey($context);
+        return $this->memoMainBranch[$key] ??= (
+            $this->allBranches($context)
+            || \App\Models\CompanyBranch::whereKey($context->branchId)->value('code') === 'MAIN'
+        );
+    }
+
+    private function nextDate(string $date): string
+    {
+        return CarbonImmutable::parse($date)->addDay()->toDateString();
+    }
+
+    private function sumUnits(mixed $value): int
+    {
+        if ($value === null || $value === '') {
+            return 0;
+        }
+        if (is_string($value) && preg_match('/^-?\d{1,14}(?:\.\d{1,4})?$/D', $value)) {
+            return LedgerAmount::units($value);
+        }
+        return LedgerAmount::units((float) $value);
+    }
+
+    /** Batch-compute historical opening balances via a single indexed SQL aggregation instead of N+1 cursor scans. */
+    public function openingBalances(iterable $accounts, CompanyContext $context, string $start): array
+    {
+        $accountList = [];
+        foreach ($accounts as $account) {
+            $accountList[$account->id] = $account;
+        }
+        if ($accountList === []) {
+            return [];
+        }
+
+        $all = $this->allBranches($context);
+        $main = $all || $this->isMainBranch($context);
+
+        $sums = DB::table('journal_items')
+            ->join('journal_entries', 'journal_entries.id', '=', 'journal_items.journal_entry_id')
+            ->where('journal_items.company_id', $context->companyId)
+            ->whereIn('journal_items.chart_of_account_id', array_keys($accountList))
+            ->where('journal_entries.company_id', $context->companyId)
+            ->where('journal_entries.status', 'posted')
+            ->when(!$all, fn ($q) => $q->where(fn ($q) => $q->where('journal_entries.branch_id', $context->branchId)
+                ->when($main, fn ($q) => $q->orWhereNull('journal_entries.branch_id'))))
+            ->where(fn ($q) => $q->whereNull('journal_entries.financial_year_id')
+                ->orWhereExists(fn ($fy) => $fy->selectRaw('1')
+                    ->from('fiscal_years')
+                    ->whereColumn('fiscal_years.id', 'journal_entries.financial_year_id')
+                    ->where('fiscal_years.company_id', $context->companyId)))
+            ->where('journal_entries.entry_date', '<', $start)
+            ->groupBy('journal_items.chart_of_account_id')
+            ->selectRaw('journal_items.chart_of_account_id, COALESCE(SUM(journal_items.debit), 0) as debit_sum, COALESCE(SUM(journal_items.credit), 0) as credit_sum')
+            ->get()
+            ->keyBy('chart_of_account_id');
+
+        $balances = [];
+        foreach ($accountList as $id => $account) {
+            $amount = $main ? LedgerAmount::units($account->opening_balance) : 0;
+            if ($row = $sums->get($id)) {
+                $change = $this->sumUnits($row->debit_sum) - $this->sumUnits($row->credit_sum);
+                $amount += $account->isDebitNormal() ? $change : -$change;
+            }
+            $balances[$id] = (float) LedgerAmount::decimal($amount);
+        }
+
+        return $balances;
+    }
+
     /** Carry prior posted activity into the selected period without changing historical FY dates. */
     public function openingBalance(ChartOfAccount $account, CompanyContext $context, string $start): float
     {
-        $all = $this->allBranches($context);
-        $main = $all || \App\Models\CompanyBranch::whereKey($context->branchId)->value('code') === 'MAIN';
-        $amount = $main ? LedgerAmount::units($account->opening_balance) : 0;
-        foreach (JournalItem::forCompany($context)->where('chart_of_account_id', $account->id)
-            ->whereHas('journalEntry', fn ($q) => $q->forCompany($context)->where('status', 'posted')
-                ->when(!$all, fn ($q) => $q->where(fn ($q) => $q->where('branch_id', $context->branchId)->when($main, fn ($q) => $q->orWhereNull('branch_id'))))
-                ->where(fn ($q) => $q->whereNull('financial_year_id')->orWhereIn('financial_year_id', FiscalYear::where('company_id', $context->companyId)->select('id')))
-                ->whereDate('entry_date', '<', $start))->cursor() as $item) {
-            $change = LedgerAmount::units($item->debit) - LedgerAmount::units($item->credit);
-            $amount += $account->isDebitNormal() ? $change : -$change;
-        }
-        return (float) LedgerAmount::decimal($amount);
+        return $this->openingBalances([$account], $context, $start)[$account->id] ?? 0.0;
     }
     public function range(CompanyContext $context, ?string $start = null, ?string $end = null): array
     {
@@ -61,32 +130,43 @@ class FinancialReportService
         if ($this->allBranches($context)) {
             return $query;
         }
-        $main = \App\Models\CompanyBranch::whereKey($context->branchId)->value('code') === 'MAIN';
+        $main = $this->isMainBranch($context);
         return $query->where(fn ($q) => $q->where('branch_id', $context->branchId)->when($main, fn ($q) => $q->orWhereNull('branch_id')));
     }
 
     /** True when the request asks for the whole company (?branch_scope=all) and the user is authorised for every active branch. */
     public function allBranches(CompanyContext $context): bool
     {
-        if (!app()->bound('request') || request()->query('branch_scope') !== 'all') {
+        $branchScope = app()->bound('request') ? (string) request()->query('branch_scope', '') : '';
+        if ($branchScope !== 'all') {
             return false;
+        }
+        $key = $this->requestMemoKey($context, $branchScope);
+        if (array_key_exists($key, $this->memoAllBranches)) {
+            return $this->memoAllBranches[$key];
         }
         $active = \App\Models\CompanyBranch::where('company_id', $context->companyId)->where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id);
         $granted = collect(app(\App\Services\Platform\BranchAccess::class)->authorizedBranchIds($context))->map(fn ($id) => (int) $id);
-        return $active->isNotEmpty() && $active->diff($granted)->isEmpty();
+        return $this->memoAllBranches[$key] = ($active->isNotEmpty() && $active->diff($granted)->isEmpty());
     }
 
     public function lines(CompanyContext $context, string $start, string $end): Builder
     {
+        $endNext = $this->nextDate($end);
         return JournalItem::forCompany($context)->whereHas('account', fn ($q) => $q->forCompany($context))
-            ->whereHas('journalEntry', fn ($q) => $this->scopeEntries($q, $context)->whereDate('entry_date', '>=', $start)->whereDate('entry_date', '<=', $end));
+            ->whereHas('journalEntry', fn ($q) => $this->scopeEntries($q, $context)
+                ->where('entry_date', '>=', $start)
+                ->where('entry_date', '<', $endNext));
     }
 
     public function dayBook(CompanyContext $context, ?string $start = null, ?string $end = null, bool $cashOnly = false): array
     {
         $context = app(CompanyWriteGuard::class)->context($context, auth()->id());
         [$start, $end] = $this->range($context, $start, $end);
-        $query = $this->scopeEntries(JournalEntry::withOwnedItems($context), $context)->whereDate('entry_date', '>=', $start)->whereDate('entry_date', '<=', $end);
+        $endNext = $this->nextDate($end);
+        $query = $this->scopeEntries(JournalEntry::withOwnedItems($context), $context)
+            ->where('entry_date', '>=', $start)
+            ->where('entry_date', '<', $endNext);
         if ($cashOnly) {
             $query->whereHas('items', fn ($q) => $q->forCompany($context)->whereHas('account', fn ($q) => $q->forCompany($context)->whereIn('control_type', ['cash', 'bank'])));
         }
@@ -148,10 +228,14 @@ class FinancialReportService
                 throw ValidationException::withMessages([$field => 'Select a company-owned report filter.']);
             }
         }
+        $asOfNext = $this->nextDate($asOf);
         $items = AccountOpenItem::forCompany($context)->where('branch_id', $context->branchId)
-            ->where('party_type', $partyType)->whereDate('document_date', '<=', $asOf)->orderBy('due_date')->get();
-        $allocations = AccountAllocation::forCompany($context)->whereDate('allocation_date', '<=', $asOf)
-            ->where(fn ($q) => $q->whereIn('debit_open_item_id', $items->pluck('id'))->orWhereIn('credit_open_item_id', $items->pluck('id')))->get();
+            ->where('party_type', $partyType)->where('document_date', '<', $asOfNext)->orderBy('due_date')->get();
+        $itemIds = $items->pluck('id');
+        $allocations = $itemIds->isEmpty()
+            ? collect()
+            : AccountAllocation::forCompany($context)->where('allocation_date', '<', $asOfNext)
+                ->where(fn ($q) => $q->whereIn('debit_open_item_id', $itemIds)->orWhereIn('credit_open_item_id', $itemIds))->get();
         $effects = [];
         foreach ($allocations as $allocation) {
             $amount = LedgerAmount::units($allocation->allocated_amount) * ($allocation->reversal_of_id ? -1 : 1);
@@ -162,12 +246,18 @@ class FinancialReportService
         foreach ($cutoffs as $cutoff) { $labels[] = $lower.'-'.$cutoff; $lower = $cutoff + 1; }
         $labels[] = end($cutoffs).'+';
         $totals = array_fill_keys([...$labels, 'credits'], 0);
-        $parties = $partyModel::where('company_id', $context->companyId)->whereIn('id', $items->pluck('party_id'))->get()->keyBy('id');
+        $partyIds = $items->pluck('party_id')->filter()->unique();
+        $parties = $partyIds->isEmpty()
+            ? collect()
+            : $partyModel::where('company_id', $context->companyId)->whereIn('id', $partyIds)->get()->keyBy('id');
         $accounts = ChartOfAccount::forCompany($context)->get()->keyBy('id');
-        $main = \App\Models\CompanyBranch::whereKey($context->branchId)->value('code') === 'MAIN';
-        $sales = \App\Models\Sale::forCompany($context)
-            ->whereHas('warehouse', fn ($q) => $q->forCompany($context)->where('branch_id', $context->branchId))
-            ->whereIn('id', $items->where('source_type', 'sale')->pluck('source_id'))->get()->keyBy('id');
+        $main = $this->isMainBranch($context);
+        $saleIds = $items->where('source_type', 'sale')->pluck('source_id')->filter()->unique();
+        $sales = $saleIds->isEmpty()
+            ? collect()
+            : \App\Models\Sale::forCompany($context)
+                ->whereIn('warehouse_id', \App\Models\Warehouse::where('company_id', $context->companyId)->where('branch_id', $context->branchId)->select('id'))
+                ->whereIn('id', $saleIds)->get()->keyBy('id');
         $agents = $this->ageingNames('agents', $context);
         $areas = $this->ageingNames('areas', $context);
         $salesmen = $this->ageingNames('employees', $context);
@@ -208,10 +298,21 @@ class FinancialReportService
         foreach ($controls as $account) {
             if ($main) { $control += LedgerAmount::units($account->opening_balance); }
         }
-        foreach (JournalItem::forCompany($context)->whereIn('chart_of_account_id', $controls->keys())
-            ->whereHas('journalEntry', fn ($q) => $q->forCompany($context)->where('status', 'posted')->whereDate('entry_date', '<=', $asOf)
-                ->where(fn ($q) => $q->where('branch_id', $context->branchId)->when($main, fn ($q) => $q->orWhereNull('branch_id'))))->cursor() as $line) {
-            $control += (LedgerAmount::units($line->debit) - LedgerAmount::units($line->credit)) * ($partyType === 'customer' ? 1 : -1);
+        $controlIds = $controls->keys()->all();
+        if ($controlIds !== []) {
+            $controlRow = DB::table('journal_items')
+                ->join('journal_entries', 'journal_entries.id', '=', 'journal_items.journal_entry_id')
+                ->where('journal_items.company_id', $context->companyId)
+                ->whereIn('journal_items.chart_of_account_id', $controlIds)
+                ->where('journal_entries.company_id', $context->companyId)
+                ->where('journal_entries.status', 'posted')
+                ->where('journal_entries.entry_date', '<', $asOfNext)
+                ->where(fn ($q) => $q->where('journal_entries.branch_id', $context->branchId)->when($main, fn ($q) => $q->orWhereNull('journal_entries.branch_id')))
+                ->selectRaw('COALESCE(SUM(journal_items.debit), 0) as debit_sum, COALESCE(SUM(journal_items.credit), 0) as credit_sum')
+                ->first();
+            if ($controlRow) {
+                $control += ($this->sumUnits($controlRow->debit_sum) - $this->sumUnits($controlRow->credit_sum)) * ($partyType === 'customer' ? 1 : -1);
+            }
         }
         return ['as_of_date' => $asOf, 'party_type' => $partyType, 'rows' => $rows,
             'filters' => $filters, 'bucket_cutoffs' => $cutoffs, 'totals' => array_map(LedgerAmount::decimal(...), $totals),
@@ -252,32 +353,73 @@ class FinancialReportService
         }
         return ['account' => $account, 'months' => $rows];
     }
-    /** Historical opening-balance semantics remain unchanged; every activity row and header is owned. */
-    private function accountActivity(CompanyContext $context, ?string $startDate, ?string $endDate, bool $withClosing = false): Builder
+    /**
+     * Aggregate debit and credit sums per chart_of_account_id in SQL without hydrating JournalItem models.
+     *
+     * @param  array<int, int|string>  $accountIds
+     * @return array<int, array{debit: float, credit: float}>
+     */
+    private function periodActivitySums(CompanyContext $context, array $accountIds, ?string $startDate, ?string $endDate, bool $withClosing = false): array
     {
-        return ChartOfAccount::forCompany($context)->with([
-            'journalItems' => fn ($q) => $q->forCompany($context)
-                ->whereHas('journalEntry', function ($q) use ($context, $startDate, $endDate, $withClosing) {
-                    app(FinancialReportService::class)->scopeEntries($q, $context);
-                    if (!$withClosing) {
-                        $this->withoutClosingEntries($q);
-                    }
-                    if ($startDate) {
-                        $q->whereDate('entry_date', '>=', $startDate);
-                    }
-                    if ($endDate) {
-                        $q->whereDate('entry_date', '<=', $endDate);
-                    }
-                }),
-        ]);
+        if ($accountIds === []) {
+            return [];
+        }
+
+        $all = $this->allBranches($context);
+        $main = $this->isMainBranch($context);
+
+        $query = DB::table('journal_items')
+            ->join('journal_entries', 'journal_entries.id', '=', 'journal_items.journal_entry_id')
+            ->where('journal_items.company_id', $context->companyId)
+            ->whereIn('journal_items.chart_of_account_id', $accountIds)
+            ->where('journal_entries.company_id', $context->companyId)
+            ->where('journal_entries.status', 'posted')
+            ->where(fn ($q) => $q->where('journal_entries.financial_year_id', $context->financialYearId)
+                ->orWhereNull('journal_entries.financial_year_id'));
+
+        if (!$all) {
+            $query->where(fn ($q) => $q->where('journal_entries.branch_id', $context->branchId)
+                ->when($main, fn ($q) => $q->orWhereNull('journal_entries.branch_id')));
+        }
+        if (!$withClosing) {
+            $this->withoutClosingEntriesQuery($query, 'journal_entries');
+        }
+        if ($startDate) {
+            $query->where('journal_entries.entry_date', '>=', $startDate);
+        }
+        if ($endDate) {
+            $query->where('journal_entries.entry_date', '<', $this->nextDate($endDate));
+        }
+
+        $rows = $query->groupBy('journal_items.chart_of_account_id')
+            ->selectRaw('journal_items.chart_of_account_id, COALESCE(SUM(journal_items.debit), 0) as debit_sum, COALESCE(SUM(journal_items.credit), 0) as credit_sum')
+            ->get();
+
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[(int) $row->chart_of_account_id] = [
+                'debit' => (float) LedgerAmount::decimal($this->sumUnits($row->debit_sum)),
+                'credit' => (float) LedgerAmount::decimal($this->sumUnits($row->credit_sum)),
+            ];
+        }
+        return $totals;
     }
 
     /** Year-end close entries (and their reversals on reopening) move profit to equity; they are not income or expense. */
     private function withoutClosingEntries(Builder $query): void
     {
-        $closing = JournalEntry::query()->withoutGlobalScopes()->where('reference_type', 'year_close')->select('id');
-        $query->where(fn ($q) => $q->whereNull('reference_type')->orWhere('reference_type', '!=', 'year_close'))
-            ->where(fn ($q) => $q->whereNull('reversal_of_id')->orWhereNotIn('reversal_of_id', $closing));
+        $this->withoutClosingEntriesQuery($query, $query->getModel()->getTable());
+    }
+
+    private function withoutClosingEntriesQuery($query, string $table): void
+    {
+        $query->where(fn ($q) => $q->whereNull("{$table}.reference_type")->orWhere("{$table}.reference_type", '!=', 'year_close'))
+            ->where(fn ($q) => $q->whereNull("{$table}.reversal_of_id")->orWhereNotExists(
+                fn ($sub) => $sub->selectRaw('1')
+                    ->from('journal_entries as closing_je')
+                    ->whereColumn('closing_je.id', "{$table}.reversal_of_id")
+                    ->where('closing_je.reference_type', 'year_close')
+            ));
     }
 
     // ==========================================
@@ -291,20 +433,23 @@ class FinancialReportService
     public function getTrialBalance(?string $startDate = null, ?string $endDate = null, ?CompanyContext $context = null): array
     {
         $context = app(CompanyWriteGuard::class)->context($context, auth()->id());
-        [$startDate, $endDate] = app(FinancialReportService::class)->range($context, $startDate, $endDate);
+        [$startDate, $endDate] = $this->range($context, $startDate, $endDate);
         return DB::transaction(function () use ($startDate, $endDate, $context) {
-            $accounts = $this->accountActivity($context, $startDate, $endDate)->orderBy('code')->get();
+            $accounts = ChartOfAccount::forCompany($context)->orderBy('code')->get();
+            $accountIds = $accounts->pluck('id')->all();
+            $activity = $this->periodActivitySums($context, $accountIds, $startDate, $endDate);
+            $openings = $this->openingBalances($accounts, $context, $startDate);
 
             $rows = [];
             $totalDebit = 0.0;
             $totalCredit = 0.0;
 
             foreach ($accounts as $account) {
-                $debit = (float) $account->journalItems->sum('debit');
-                $credit = (float) $account->journalItems->sum('credit');
+                $debit = $activity[$account->id]['debit'] ?? 0.0;
+                $credit = $activity[$account->id]['credit'] ?? 0.0;
 
                 // Skip zero activity accounts if both debit & credit are zero and opening is zero
-                $opening = $this->openingBalance($account, $context, $startDate);
+                $opening = $openings[$account->id] ?? 0.0;
                 if ($debit == 0 && $credit == 0 && $opening == 0) {
                     continue;
                 }
@@ -361,9 +506,10 @@ class FinancialReportService
     public function getProfitAndLoss(?string $startDate = null, ?string $endDate = null, ?CompanyContext $context = null, bool $withClosing = false): array
     {
         $context = app(CompanyWriteGuard::class)->context($context, auth()->id());
-        [$startDate, $endDate] = app(FinancialReportService::class)->range($context, $startDate, $endDate);
+        [$startDate, $endDate] = $this->range($context, $startDate, $endDate);
         return DB::transaction(function () use ($startDate, $endDate, $context, $withClosing) {
-            $accounts = $this->accountActivity($context, $startDate, $endDate, $withClosing)->whereIn('type', ['revenue', 'expense'])->orderBy('code')->get();
+            $accounts = ChartOfAccount::forCompany($context)->whereIn('type', ['revenue', 'expense'])->orderBy('code')->get();
+            $activity = $this->periodActivitySums($context, $accounts->pluck('id')->all(), $startDate, $endDate, $withClosing);
 
             $revenues = [];
             $cogs = [];
@@ -374,8 +520,8 @@ class FinancialReportService
             $totalOperatingExpense = 0.0;
 
             foreach ($accounts as $acc) {
-                $debits = (float) $acc->journalItems->sum('debit');
-                $credits = (float) $acc->journalItems->sum('credit');
+                $debits = $activity[$acc->id]['debit'] ?? 0.0;
+                $credits = $activity[$acc->id]['credit'] ?? 0.0;
 
                 if ($acc->type === 'revenue') {
                     // Credit normal
@@ -426,11 +572,13 @@ class FinancialReportService
     public function getBalanceSheet(?string $asOfDate = null, ?CompanyContext $context = null): array
     {
         $context = app(CompanyWriteGuard::class)->context($context, auth()->id());
-        [$startDate, $asOfDate] = app(FinancialReportService::class)->range($context, null, $asOfDate);
+        [$startDate, $asOfDate] = $this->range($context, null, $asOfDate);
         return DB::transaction(function () use ($startDate, $asOfDate, $context) {
 
             // Equity includes the year-end transfer to Retained Earnings, so the earnings below include it too.
-            $accounts = $this->accountActivity($context, $startDate, $asOfDate, true)->whereIn('type', ['asset', 'liability', 'equity'])->orderBy('code')->get();
+            $accounts = ChartOfAccount::forCompany($context)->whereIn('type', ['asset', 'liability', 'equity'])->orderBy('code')->get();
+            $activity = $this->periodActivitySums($context, $accounts->pluck('id')->all(), $startDate, $asOfDate, true);
+            $openings = $this->openingBalances($accounts, $context, $startDate);
 
             $assets = [];
             $liabilities = [];
@@ -441,23 +589,24 @@ class FinancialReportService
             $totalEquity = 0.0;
 
             foreach ($accounts as $acc) {
-                $debits = (float) $acc->journalItems->sum('debit');
-                $credits = (float) $acc->journalItems->sum('credit');
+                $debits = $activity[$acc->id]['debit'] ?? 0.0;
+                $credits = $activity[$acc->id]['credit'] ?? 0.0;
+                $opening = $openings[$acc->id] ?? 0.0;
 
                 if ($acc->type === 'asset') {
-                    $balance = $this->openingBalance($acc, $context, $startDate) + ($debits - $credits);
+                    $balance = $opening + ($debits - $credits);
                     if ($balance != 0) {
                         $assets[] = ['code' => $acc->code, 'name' => $acc->name, 'sub_type' => $acc->sub_type, 'balance' => round($balance, 4)];
                         $totalAssets += $balance;
                     }
                 } elseif ($acc->type === 'liability') {
-                    $balance = $this->openingBalance($acc, $context, $startDate) + ($credits - $debits);
+                    $balance = $opening + ($credits - $debits);
                     if ($balance != 0) {
                         $liabilities[] = ['code' => $acc->code, 'name' => $acc->name, 'sub_type' => $acc->sub_type, 'balance' => round($balance, 4)];
                         $totalLiabilities += $balance;
                     }
                 } elseif ($acc->type === 'equity') {
-                    $balance = $this->openingBalance($acc, $context, $startDate) + ($credits - $debits);
+                    $balance = $opening + ($credits - $debits);
                     if ($balance != 0) {
                         $equities[] = ['code' => $acc->code, 'name' => $acc->name, 'sub_type' => $acc->sub_type, 'balance' => round($balance, 4)];
                         $totalEquity += $balance;
@@ -469,8 +618,10 @@ class FinancialReportService
             $pnl = $this->getProfitAndLoss($startDate, $asOfDate, $context, true);
             $currentEarnings = $pnl['net_income'];
             $priorEarnings = 0.0;
-            foreach (ChartOfAccount::forCompany($context)->whereIn('type', ['revenue', 'expense'])->get() as $account) {
-                $balance = $this->openingBalance($account, $context, $startDate);
+            $pnlAccounts = ChartOfAccount::forCompany($context)->whereIn('type', ['revenue', 'expense'])->get();
+            $priorOpenings = $this->openingBalances($pnlAccounts, $context, $startDate);
+            foreach ($pnlAccounts as $account) {
+                $balance = $priorOpenings[$account->id] ?? 0.0;
                 $priorEarnings += $account->type === 'revenue' ? $balance : -$balance;
             }
             if ($priorEarnings != 0) {
@@ -510,19 +661,20 @@ class FinancialReportService
     public function getGeneralLedger(int $accountId, ?string $startDate = null, ?string $endDate = null, ?CompanyContext $context = null): array
     {
         $context = app(CompanyWriteGuard::class)->context($context, auth()->id());
-        [$startDate, $endDate] = app(FinancialReportService::class)->range($context, $startDate, $endDate);
+        [$startDate, $endDate] = $this->range($context, $startDate, $endDate);
         return DB::transaction(function () use ($accountId, $startDate, $endDate, $context) {
             $account = ChartOfAccount::forCompany($context)->findOrFail($accountId);
 
+            $endNext = $endDate ? $this->nextDate($endDate) : null;
             $query = JournalItem::forCompany($context)->with(['journalEntry' => fn ($q) => $q->forCompany($context)])
                 ->where('chart_of_account_id', $accountId)
-                ->whereHas('journalEntry', function ($q) use ($context, $startDate, $endDate) {
-                    app(FinancialReportService::class)->scopeEntries($q, $context);
+                ->whereHas('journalEntry', function ($q) use ($context, $startDate, $endNext) {
+                    $this->scopeEntries($q, $context);
                     if ($startDate) {
-                        $q->whereDate('entry_date', '>=', $startDate);
+                        $q->where('entry_date', '>=', $startDate);
                     }
-                    if ($endDate) {
-                        $q->whereDate('entry_date', '<=', $endDate);
+                    if ($endNext) {
+                        $q->where('entry_date', '<', $endNext);
                     }
                 });
 

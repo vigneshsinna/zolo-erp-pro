@@ -1,5 +1,5 @@
 @php
-    $currentTab = request()->query('tab', 'dashboard');
+    $currentTab = $tab ?? request()->query('tab', 'dashboard');
     $devTotalSubscribers = $stats['tenants_total'] ?? 0;
     $devActivePlans = $stats['plans_active'] ?? 0;
     $devTotalModules = $stats['modules_total'] ?? 45;

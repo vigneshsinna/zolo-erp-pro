@@ -31,6 +31,9 @@ class CompanyLicense extends Model
         'ai_max_concurrent_runs',
         'ai_daily_token_limit',
         'ai_read_only',
+        'allowed_verticals_json',
+        'seat_limits_json',
+        'entitlement_version',
         'notes',
         'managed_by',
     ];
@@ -51,6 +54,9 @@ class CompanyLicense extends Model
         'ai_max_concurrent_runs' => 'integer',
         'ai_daily_token_limit' => 'integer',
         'ai_read_only' => 'boolean',
+        'allowed_verticals_json' => 'array',
+        'seat_limits_json' => 'array',
+        'entitlement_version' => 'integer',
         'managed_by' => 'integer',
     ];
 
