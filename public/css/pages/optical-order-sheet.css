@@ -200,18 +200,19 @@ table.oos-table tbody tr.oos-row-error td {
 
 /* Explicit calibrated widths summing cleanly to 100% on desktop without clipping */
 .oos-col-ord      { width: 54px; min-width: 54px; text-align: center; }
-.oos-col-customer { width: 15%; min-width: 155px; }
-.oos-col-brand    { width: 9%; min-width: 98px; }
-.oos-col-product  { width: 15%; min-width: 155px; }
-.oos-col-eye      { width: 34px; text-align: center; }
-.oos-col-rx       { width: 60px; min-width: 56px; }
-.oos-col-axis     { width: 60px; min-width: 56px; }
-.oos-col-qty      { width: 62px; min-width: 58px; }
-.oos-col-spec     { width: 9%; min-width: 96px; }
-.oos-col-rate     { width: 72px; min-width: 68px; }
-.oos-col-disc     { width: 60px; min-width: 56px; }
-.oos-col-remark   { width: 8.5%; min-width: 96px; }
-.oos-col-act      { width: 64px; text-align: center; white-space: nowrap; }
+.oos-col-customer { width: 13.5%; min-width: 145px; }
+.oos-col-brand    { width: 7.5%; min-width: 82px; }
+.oos-col-type     { width: 8%; min-width: 86px; }
+.oos-col-product  { width: 13%; min-width: 140px; }
+.oos-col-eye      { width: 32px; text-align: center; }
+.oos-col-rx       { width: 58px; min-width: 54px; }
+.oos-col-axis     { width: 58px; min-width: 54px; }
+.oos-col-qty      { width: 58px; min-width: 54px; }
+.oos-col-spec     { width: 7.5%; min-width: 86px; }
+.oos-col-rate     { width: 68px; min-width: 64px; }
+.oos-col-disc     { width: 56px; min-width: 52px; }
+.oos-col-remark   { width: 8%; min-width: 88px; }
+.oos-col-act      { width: 62px; text-align: center; white-space: nowrap; }
 
 .oos-ord-num {
     text-align: center;

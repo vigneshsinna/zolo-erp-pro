@@ -140,8 +140,11 @@ final class OpticalOrderSheetController extends Controller
         $context = $this->context($request, false);
 
         $brandId = $request->integer('brand_id');
+        $productTypeId = $request->integer('product_type_id');
         $term = trim((string) $request->query('q', ''));
         $limit = max(1, min(80, $request->integer('limit', 50)));
+
+        $hasProductTypeCol = Schema::hasColumn('products', 'product_type_id');
 
         $query = Product::withoutGlobalScopes()
             ->where('company_id', $context->companyId)
@@ -153,6 +156,10 @@ final class OpticalOrderSheetController extends Controller
             $query->where('brand_id', $brandId);
         }
 
+        if ($hasProductTypeCol && $productTypeId > 0) {
+            $query->where('product_type_id', $productTypeId);
+        }
+
         if ($term !== '') {
             $like = '%' . addcslashes($term, '%_\\') . '%';
             $query->where(function ($q) use ($like): void {
@@ -161,13 +168,18 @@ final class OpticalOrderSheetController extends Controller
             });
         }
 
+        $selectCols = ['id', 'name', 'code', 'brand_id', 'unit_id', 'sale_unit_id', 'price', 'tax_id'];
+        if ($hasProductTypeCol) {
+            $selectCols[] = 'product_type_id';
+        }
+
         $products = $query
             ->orderBy('name')
             ->limit($limit)
-            ->get(['id', 'name', 'code', 'brand_id', 'unit_id', 'sale_unit_id', 'price', 'tax_id']);
+            ->get($selectCols);
 
         return response()->json([
-            'items' => $products->map(static function (Product $product): array {
+            'items' => $products->map(static function (Product $product) use ($hasProductTypeCol): array {
                 $unitId = (int) ($product->sale_unit_id ?: $product->unit_id);
                 return [
                     'id' => (int) $product->id,
@@ -175,6 +187,7 @@ final class OpticalOrderSheetController extends Controller
                     'code' => (string) ($product->code ?? ''),
                     'brand_id' => $product->brand_id ? (int) $product->brand_id : null,
                     'brand_name' => (string) ($product->brand?->title ?? ''),
+                    'product_type_id' => ($hasProductTypeCol && $product->product_type_id) ? (int) $product->product_type_id : null,
                     'unit_id' => $unitId > 0 ? $unitId : null,
                     'price' => round((float) ($product->price ?? 0), 2),
                     'tax_rate' => round((float) ($product->tax?->rate ?? 0), 2),
@@ -198,6 +211,7 @@ final class OpticalOrderSheetController extends Controller
             'orders.*.sheet_ord_no' => ['nullable', 'string', 'max:32'],
             'orders.*.customer_id' => ['required', 'integer', 'min:1'],
             'orders.*.brand_id' => ['nullable', 'integer', 'min:1'],
+            'orders.*.product_type_id' => ['nullable', 'integer', 'min:1'],
             'orders.*.product_id' => ['nullable', 'integer', 'min:1'],
             'orders.*.qty' => ['nullable', 'numeric', 'gt:0', 'max:9999'],
             'orders.*.unit_rate' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
@@ -264,6 +278,12 @@ final class OpticalOrderSheetController extends Controller
             ->where('company_id', $context->companyId)
             ->pluck('title', 'id');
 
+        $productTypeNames = Schema::hasTable('product_types')
+            ? \App\Models\ProductType::withoutGlobalScopes()
+                ->where('company_id', $context->companyId)
+                ->pluck('name', 'id')
+            : collect();
+
         $errors = [];
         $preparedBlocks = [];
 
@@ -308,6 +328,8 @@ final class OpticalOrderSheetController extends Controller
 
             $brandId = !empty($row['brand_id']) ? (int) $row['brand_id'] : null;
             $brandName = $brandId ? (string) ($brandTitles[$brandId] ?? '') : '';
+            $productTypeId = !empty($row['product_type_id']) ? (int) $row['product_type_id'] : null;
+            $productTypeName = $productTypeId ? (string) ($productTypeNames[$productTypeId] ?? '') : '';
             $srcUnc = trim((string) ($row['src_unc'] ?? ''));
             $custOrdNo = trim((string) ($row['customer_order_no'] ?? ''));
             $remark = trim((string) ($row['remark'] ?? ''));
@@ -360,10 +382,14 @@ final class OpticalOrderSheetController extends Controller
                 $discountTotal += $lineDiscount;
 
                 $effectiveBrand = $brandName !== '' ? $brandName : (string) ($product->brand?->title ?? '');
+                $effectiveTypeId = $productTypeId ?: (!empty($product->product_type_id) ? (int) $product->product_type_id : null);
+                $effectiveTypeName = $productTypeName !== '' ? $productTypeName : ($effectiveTypeId ? (string) ($productTypeNames[$effectiveTypeId] ?? '') : '');
                 $rxMeta = array_filter([
                     'sheet_ord_no' => $sheetOrdNo,
                     'brand_id' => $brandId ?: ($product->brand_id ? (int) $product->brand_id : null),
                     'brand_name' => $effectiveBrand !== '' ? $effectiveBrand : null,
+                    'product_type_id' => $effectiveTypeId,
+                    'lens_type_label' => $effectiveTypeName !== '' ? $effectiveTypeName : null,
                     'src_unc' => $srcUnc !== '' ? $srcUnc : null,
                     'gross_pair_rate' => $grossPairRate,
                     'line_discount' => $lineDiscount,

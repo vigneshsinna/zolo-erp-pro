@@ -95,6 +95,7 @@
                         <th class="oos-col-ord">Ord</th>
                         <th class="oos-col-customer">Customer / Shop *</th>
                         <th class="oos-col-brand">Brand</th>
+                        <th class="oos-col-type">Type</th>
                         <th class="oos-col-product">Lens / Product *</th>
                         <th class="oos-col-eye">Eye</th>
                         <th class="oos-col-rx text-center">SPH</th>
@@ -152,6 +153,7 @@
         'labLabel' => $labLabel,
         'customers' => $customers->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'city' => $c->city])->values()->all(),
         'brands' => $brands->map(fn ($b) => ['id' => $b->id, 'title' => $b->title])->values()->all(),
+        'productTypes' => collect($productTypes)->map(fn ($name, $id) => ['id' => (int) $id, 'name' => (string) $name])->values()->all(),
     ];
 @endphp
 <script>
