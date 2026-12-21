@@ -199,22 +199,24 @@ table.oos-table tbody tr.oos-row-error td {
 }
 
 /* Explicit calibrated widths summing cleanly to 100% on desktop without clipping */
-.oos-col-ord      { width: 42px; text-align: center; }
-.oos-col-customer { width: 15%; min-width: 155px; }
-.oos-col-brand    { width: 9%; min-width: 96px; }
-.oos-col-product  { width: 15%; min-width: 155px; }
-.oos-col-eye      { width: 34px; text-align: center; }
-.oos-col-rx       { width: 60px; min-width: 56px; }
-.oos-col-axis     { width: 60px; min-width: 56px; }
-.oos-col-qty      { width: 62px; min-width: 58px; }
-.oos-col-spec     { width: 9%; min-width: 98px; }
-.oos-col-rate     { width: 74px; min-width: 68px; }
-.oos-col-disc     { width: 62px; min-width: 56px; }
-.oos-col-remark   { width: 9%; min-width: 100px; }
-.oos-col-act      { width: 66px; text-align: center; white-space: nowrap; }
+.oos-col-ord      { width: 54px; min-width: 54px; text-align: center; }
+.oos-col-customer { width: 13.5%; min-width: 145px; }
+.oos-col-brand    { width: 7.5%; min-width: 82px; }
+.oos-col-type     { width: 8%; min-width: 86px; }
+.oos-col-product  { width: 13%; min-width: 140px; }
+.oos-col-eye      { width: 32px; text-align: center; }
+.oos-col-rx       { width: 58px; min-width: 54px; }
+.oos-col-axis     { width: 58px; min-width: 54px; }
+.oos-col-qty      { width: 58px; min-width: 54px; }
+.oos-col-spec     { width: 7.5%; min-width: 86px; }
+.oos-col-rate     { width: 68px; min-width: 64px; }
+.oos-col-disc     { width: 56px; min-width: 52px; }
+.oos-col-remark   { width: 8%; min-width: 88px; }
+.oos-col-act      { width: 62px; text-align: center; white-space: nowrap; }
 
 .oos-ord-num {
     text-align: center;
+    padding: 4px 2px !important;
 }
 
 .oos-eye-badge {
@@ -242,7 +244,7 @@ table.oos-table tbody tr.oos-row-error td {
 .oos-cell-input {
     box-sizing: border-box;
     height: 29px;
-    padding: 2px 4px;
+    padding: 2px 4px !important;
     font-size: 12px;
     line-height: 1.25;
     border-radius: 4px;
@@ -282,17 +284,20 @@ table.oos-table tbody tr.oos-row-error td {
 }
 
 .oos-cell-rx {
-    text-align: center;
+    text-align: center !important;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    padding: 2px 2px;
+    padding: 2px 2px !important;
 }
 
 .oos-ord-input {
-    padding: 2px 2px;
+    width: 100% !important;
+    padding: 2px 2px !important;
+    text-align: center !important;
     font-weight: 800;
     color: var(--z-ink, #022051);
     font-size: 12px;
+    letter-spacing: 0;
 }
 
 .oos-cell-invalid {
@@ -300,34 +305,62 @@ table.oos-table tbody tr.oos-row-error td {
     background: rgba(220, 38, 38, 0.08) !important;
 }
 
-/* Keep Select2 controls compact inside the fixed table grid */
-.oos-table .select2-container {
+/* Native zoloERP bootstrap-select searchable dropdown styling inside grid */
+.oos-table .bootstrap-select,
+.oos-filter-field .bootstrap-select {
     width: 100% !important;
     min-width: 0 !important;
 }
 
-.oos-table .select2-container--default .select2-selection--single {
+.oos-table .bootstrap-select > .dropdown-toggle {
     height: 29px;
+    padding: 3px 22px 3px 7px !important;
+    font-size: 12px;
+    line-height: 21px;
     border: 1px solid var(--neo-border, #cbd5e1);
     border-radius: 4px;
+    background: var(--neo-surface, #ffffff) !important;
+    color: var(--z-text, #0f172a) !important;
+    box-shadow: none !important;
+}
+
+.oos-table .bootstrap-select > .dropdown-toggle .filter-option {
     display: flex;
     align-items: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-.oos-table .select2-container--default .select2-selection--single .select2-selection__rendered {
-    line-height: 27px;
+.oos-table .bootstrap-select > .dropdown-toggle .filter-option-inner-inner {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.oos-table .bootstrap-select > .dropdown-toggle.bs-placeholder {
+    color: #94a3b8 !important;
+}
+
+.oos-filter-field .bootstrap-select > .dropdown-toggle {
+    height: 31px;
+    padding: 4px 24px 4px 8px !important;
     font-size: 12px;
-    padding-left: 6px;
-    padding-right: 18px;
+    border: 1px solid var(--neo-border, #cbd5e1);
+    border-radius: 4px;
+    background: var(--neo-surface, #ffffff) !important;
 }
 
-.oos-table .select2-container--default .select2-selection--single .select2-selection__arrow {
-    height: 27px;
-    right: 2px;
+/* Ensure dropdown menu rendered on body stays crisp and above table headers */
+.bootstrap-select.oos-bs-wrap .dropdown-menu,
+body > .bs-container.bootstrap-select .dropdown-menu {
+    z-index: 2050 !important;
+    min-width: 240px;
 }
 
-.oos-table .select2-container--default .select2-selection--single .select2-selection__clear {
-    margin-right: 2px;
+.bootstrap-select .bs-searchbox input.form-control {
+    height: 30px;
+    font-size: 12px;
+    padding: 4px 8px;
 }
 
 .oos-row-meta {
@@ -345,6 +378,39 @@ table.oos-table tbody tr.oos-row-error td {
 .oos-qty-hint {
     font-weight: 700;
     color: var(--z-ink, #022051);
+}
+
+.oos-pair-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    margin: 0;
+    cursor: pointer;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--z-ink, #022051);
+    user-select: none;
+}
+
+.oos-pair-toggle input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--z-primary, #7d287e);
+    cursor: pointer;
+}
+
+.oos-pair-label {
+    font-size: 10px;
+    line-height: 1.1;
+    color: var(--z-text-muted, #64748b);
+    font-weight: 700;
+}
+
+.oos-pair-toggle input:checked + .oos-pair-label {
+    color: var(--z-primary, #7d287e);
 }
 
 .oos-line-total {

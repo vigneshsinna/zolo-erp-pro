@@ -407,4 +407,58 @@ class OpticalOrderSheetTest extends CompanyContextTestCase
         $this->assertCount(2, $order->items);
         $this->assertSame('A1, A2', $order->attributes_json['customer_order_no']);
     }
+
+    public function test_optional_product_uses_pending_placeholder_and_pair_checkbox_controls_qty(): void
+    {
+        $ctx = new CompanyContext($this->opticalCompanyId, $this->opticalBranchId, $this->opticalFyId);
+        DB::table('company_user')->updateOrInsert(
+            ['company_id' => $this->opticalCompanyId, 'user_id' => $this->operator->id],
+            ['is_default' => true]
+        );
+
+        $storeReq = Request::create('/commercial/optical/order-sheet', 'POST', [
+            'business_date' => '2026-12-21',
+            'warehouse_id' => 1,
+            'group_by' => 'order',
+            'idempotency_key' => 'test-sheet-optional-prod-01',
+            'orders' => [
+                // No product_id + is_pair=false -> 0.5P Single
+                [
+                    'sheet_ord_no' => '01',
+                    'customer_id' => 11,
+                    'brand_id' => 1,
+                    'is_pair' => false,
+                    'unit_rate' => 400,
+                    'eyes' => ['re' => ['sph' => '-1.50']],
+                ],
+                // No product_id + is_pair=true -> 1.0P Pair
+                [
+                    'sheet_ord_no' => '02',
+                    'customer_id' => 12,
+                    'brand_id' => 1,
+                    'is_pair' => true,
+                    'unit_rate' => 400,
+                    'eyes' => ['le' => ['sph' => '-2.00']],
+                ],
+            ],
+        ]);
+        $storeReq->setUserResolver(fn () => $this->operator);
+        $storeReq->attributes->set(CompanyContext::class, $ctx);
+
+        $resp = app(OpticalOrderSheetController::class)->store($storeReq);
+        $this->assertSame(201, $resp->getStatusCode());
+        $data = $resp->getData(true);
+        $this->assertSame(2, $data['count']);
+
+        $singleOrder = SalesOrder::with('items')->findOrFail($data['orders'][0]['id']);
+        $singleItem = $singleOrder->items->first();
+        $this->assertEquals(0.5, $singleItem->qty);
+        $this->assertTrue((bool) ($singleItem->optical_spec_json['prescription_json']['product_pending'] ?? false));
+        $this->assertEquals(200.0, $singleOrder->attributes_json['net_total']);
+
+        $pairOrder = SalesOrder::with('items')->findOrFail($data['orders'][1]['id']);
+        $pairItem = $pairOrder->items->first();
+        $this->assertEquals(1.0, $pairItem->qty);
+        $this->assertEquals(400.0, $pairOrder->attributes_json['net_total']);
+    }
 }

@@ -140,8 +140,11 @@ final class OpticalOrderSheetController extends Controller
         $context = $this->context($request, false);
 
         $brandId = $request->integer('brand_id');
+        $productTypeId = $request->integer('product_type_id');
         $term = trim((string) $request->query('q', ''));
         $limit = max(1, min(80, $request->integer('limit', 50)));
+
+        $hasProductTypeCol = Schema::hasColumn('products', 'product_type_id');
 
         $query = Product::withoutGlobalScopes()
             ->where('company_id', $context->companyId)
@@ -153,6 +156,10 @@ final class OpticalOrderSheetController extends Controller
             $query->where('brand_id', $brandId);
         }
 
+        if ($hasProductTypeCol && $productTypeId > 0) {
+            $query->where('product_type_id', $productTypeId);
+        }
+
         if ($term !== '') {
             $like = '%' . addcslashes($term, '%_\\') . '%';
             $query->where(function ($q) use ($like): void {
@@ -161,13 +168,18 @@ final class OpticalOrderSheetController extends Controller
             });
         }
 
+        $selectCols = ['id', 'name', 'code', 'brand_id', 'unit_id', 'sale_unit_id', 'price', 'tax_id'];
+        if ($hasProductTypeCol) {
+            $selectCols[] = 'product_type_id';
+        }
+
         $products = $query
             ->orderBy('name')
             ->limit($limit)
-            ->get(['id', 'name', 'code', 'brand_id', 'unit_id', 'sale_unit_id', 'price', 'tax_id']);
+            ->get($selectCols);
 
         return response()->json([
-            'items' => $products->map(static function (Product $product): array {
+            'items' => $products->map(static function (Product $product) use ($hasProductTypeCol): array {
                 $unitId = (int) ($product->sale_unit_id ?: $product->unit_id);
                 return [
                     'id' => (int) $product->id,
@@ -175,6 +187,7 @@ final class OpticalOrderSheetController extends Controller
                     'code' => (string) ($product->code ?? ''),
                     'brand_id' => $product->brand_id ? (int) $product->brand_id : null,
                     'brand_name' => (string) ($product->brand?->title ?? ''),
+                    'product_type_id' => ($hasProductTypeCol && $product->product_type_id) ? (int) $product->product_type_id : null,
                     'unit_id' => $unitId > 0 ? $unitId : null,
                     'price' => round((float) ($product->price ?? 0), 2),
                     'tax_rate' => round((float) ($product->tax?->rate ?? 0), 2),
@@ -198,8 +211,10 @@ final class OpticalOrderSheetController extends Controller
             'orders.*.sheet_ord_no' => ['nullable', 'string', 'max:32'],
             'orders.*.customer_id' => ['required', 'integer', 'min:1'],
             'orders.*.brand_id' => ['nullable', 'integer', 'min:1'],
+            'orders.*.product_type_id' => ['nullable', 'integer', 'min:1'],
             'orders.*.product_id' => ['nullable', 'integer', 'min:1'],
             'orders.*.qty' => ['nullable', 'numeric', 'gt:0', 'max:9999'],
+            'orders.*.is_pair' => ['nullable', 'boolean'],
             'orders.*.unit_rate' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'orders.*.discount' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'orders.*.src_unc' => ['nullable', 'string', 'max:120'],
@@ -264,6 +279,14 @@ final class OpticalOrderSheetController extends Controller
             ->where('company_id', $context->companyId)
             ->pluck('title', 'id');
 
+        $productTypeNames = Schema::hasTable('product_types')
+            ? \App\Models\ProductType::withoutGlobalScopes()
+                ->where('company_id', $context->companyId)
+                ->pluck('name', 'id')
+            : collect();
+
+        $pendingProduct = null;
+
         $errors = [];
         $preparedBlocks = [];
 
@@ -299,8 +322,15 @@ final class OpticalOrderSheetController extends Controller
             }
 
             $eyeCount = ($reActive ? 1 : 0) + ($leActive ? 1 : 0);
+            $hasExplicitPair = array_key_exists('is_pair', $row) && $row['is_pair'] !== null && $row['is_pair'] !== '';
             $rowQtyOverride = isset($row['qty']) && $row['qty'] !== '' && $row['qty'] !== null ? (float) $row['qty'] : null;
-            $rowTotalQty = $rowQtyOverride ?? ($eyeCount === 2 ? 1.0 : 0.5);
+            if ($rowQtyOverride !== null) {
+                $rowTotalQty = $rowQtyOverride;
+            } elseif ($hasExplicitPair) {
+                $rowTotalQty = filter_var($row['is_pair'], FILTER_VALIDATE_BOOLEAN) ? 1.0 : 0.5;
+            } else {
+                $rowTotalQty = $eyeCount === 2 ? 1.0 : 0.5;
+            }
             $perEyeQty = $eyeCount === 2 ? round($rowTotalQty / 2, 4) : $rowTotalQty;
 
             $rowDiscount = isset($row['discount']) && $row['discount'] !== '' ? max(0.0, (float) $row['discount']) : 0.0;
@@ -308,6 +338,8 @@ final class OpticalOrderSheetController extends Controller
 
             $brandId = !empty($row['brand_id']) ? (int) $row['brand_id'] : null;
             $brandName = $brandId ? (string) ($brandTitles[$brandId] ?? '') : '';
+            $productTypeId = !empty($row['product_type_id']) ? (int) $row['product_type_id'] : null;
+            $productTypeName = $productTypeId ? (string) ($productTypeNames[$productTypeId] ?? '') : '';
             $srcUnc = trim((string) ($row['src_unc'] ?? ''));
             $custOrdNo = trim((string) ($row['customer_order_no'] ?? ''));
             $remark = trim((string) ($row['remark'] ?? ''));
@@ -324,10 +356,17 @@ final class OpticalOrderSheetController extends Controller
                 }
 
                 $prodId = !empty($eyeData['product_id']) ? (int) $eyeData['product_id'] : (int) ($row['product_id'] ?? 0);
-                $product = $products->get($prodId);
-                if (!$product) {
-                    $errors["orders.{$idx}.product_id"] = "Row {$rowNum} ({$eyeCode}): Select an active lens product.";
-                    continue;
+                $isPendingProduct = false;
+                if ($prodId > 0) {
+                    $product = $products->get($prodId);
+                    if (!$product) {
+                        $errors["orders.{$idx}.product_id"] = "Row {$rowNum} ({$eyeCode}): Selected lens product was not found in this company.";
+                        continue;
+                    }
+                } else {
+                    $pendingProduct ??= $this->resolvePendingOpticalProduct($context);
+                    $product = $pendingProduct;
+                    $isPendingProduct = true;
                 }
 
                 try {
@@ -360,14 +399,19 @@ final class OpticalOrderSheetController extends Controller
                 $discountTotal += $lineDiscount;
 
                 $effectiveBrand = $brandName !== '' ? $brandName : (string) ($product->brand?->title ?? '');
+                $effectiveTypeId = $productTypeId ?: (!empty($product->product_type_id) ? (int) $product->product_type_id : null);
+                $effectiveTypeName = $productTypeName !== '' ? $productTypeName : ($effectiveTypeId ? (string) ($productTypeNames[$effectiveTypeId] ?? '') : '');
                 $rxMeta = array_filter([
                     'sheet_ord_no' => $sheetOrdNo,
                     'brand_id' => $brandId ?: ($product->brand_id ? (int) $product->brand_id : null),
                     'brand_name' => $effectiveBrand !== '' ? $effectiveBrand : null,
+                    'product_type_id' => $effectiveTypeId,
+                    'lens_type_label' => $effectiveTypeName !== '' ? $effectiveTypeName : null,
                     'src_unc' => $srcUnc !== '' ? $srcUnc : null,
                     'gross_pair_rate' => $grossPairRate,
                     'line_discount' => $lineDiscount,
                     'party_order_no' => $custOrdNo !== '' ? $custOrdNo : null,
+                    'product_pending' => $isPendingProduct ? true : null,
                 ], static fn ($v) => $v !== null && $v !== '');
 
                 $item = [
@@ -542,5 +586,74 @@ final class OpticalOrderSheetController extends Controller
             }
         }
         return false;
+    }
+
+    /**
+     * Resolve or lazily create a company-scoped placeholder product so fast phone
+     * intake orders can be created even when the exact SKU is not yet selected.
+     */
+    private function resolvePendingOpticalProduct(CompanyContext $context): Product
+    {
+        $code = 'OPT-RX-PENDING';
+        $existing = Product::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->where('code', $code)
+            ->first();
+
+        if ($existing) {
+            if (!$existing->is_active) {
+                $existing->forceFill(['is_active' => true])->save();
+            }
+            return $existing;
+        }
+
+        $unitId = (int) (DB::table('units')
+            ->where('company_id', $context->companyId)
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->value('id') ?? 0);
+
+        if ($unitId <= 0) {
+            $unitPayload = [
+                'company_id' => $context->companyId,
+                'unit_code' => 'pair',
+                'unit_name' => 'Pair',
+                'operator' => '*',
+                'operation_value' => 1,
+                'is_active' => true,
+            ];
+            if (Schema::hasColumn('units', 'created_at')) {
+                $unitPayload['created_at'] = now();
+                $unitPayload['updated_at'] = now();
+            }
+            $unitId = (int) DB::table('units')->insertGetId($unitPayload);
+        }
+
+        $payload = [
+            'company_id' => $context->companyId,
+            'name' => 'Optical RX Order (Pending Item)',
+            'code' => $code,
+            'type' => 'service',
+            'barcode_symbology' => 'C128',
+            'unit_id' => $unitId,
+            'sale_unit_id' => $unitId,
+            'purchase_unit_id' => $unitId,
+            'cost' => 0,
+            'price' => 0,
+            'qty' => 0,
+            'is_active' => true,
+            'product_usage' => 'composite',
+        ];
+
+        $product = new Product();
+        $filtered = [];
+        foreach ($payload as $col => $val) {
+            if (Schema::hasColumn('products', $col)) {
+                $filtered[$col] = $val;
+            }
+        }
+        $product->forceFill($filtered)->save();
+
+        return $product;
     }
 }
