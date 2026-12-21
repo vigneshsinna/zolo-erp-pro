@@ -12,6 +12,8 @@
     var productCache = loadProductCacheFromStorage();
     var productMetaById = {};
     var productSearchTimers = {};
+    var inFlightProductRequests = {};
+    var brandTypesCache = {};
     var rowCounter = 0;
     var submitting = false;
     var restoring = false;
@@ -167,40 +169,72 @@
         }).slice(0, 60);
     }
 
-    function fetchProducts(brandId, typeId, q) {
-        var key = String(brandId || 0) + '|' + String(typeId || 0) + '|' + String(q || '').trim().toLowerCase();
+    function fetchProducts(brandId, typeId, q, includeTypes) {
+        var bKey = String(brandId || 0);
+        var key = bKey + '|' + String(typeId || 0) + '|' + String(q || '').trim().toLowerCase();
         var cached = productCache[key];
 
         if (!navigator.onLine) {
             var offlineItems = cached || searchOfflineProducts(brandId, typeId, q);
             indexProductItems(offlineItems);
-            return Promise.resolve(offlineItems);
+            return Promise.resolve({ items: offlineItems, available_types: brandTypesCache[bKey] || null });
         }
 
-        if (cached && cached.length > 0) {
+        if (cached && cached.length > 0 && (!includeTypes || brandTypesCache[bKey])) {
             indexProductItems(cached);
-            return Promise.resolve(cached);
+            return Promise.resolve({ items: cached, available_types: brandTypesCache[bKey] || null });
+        }
+
+        var reqKey = key + (includeTypes ? '|T' : '');
+        if (inFlightProductRequests[reqKey]) {
+            return inFlightProductRequests[reqKey];
         }
 
         var url = cfg.productsUrl
             + '?brand_id=' + encodeURIComponent(brandId || '')
             + '&product_type_id=' + encodeURIComponent(typeId || '')
             + '&q=' + encodeURIComponent(q || '')
+            + (includeTypes ? '&include_types=1' : '')
             + '&limit=60';
-        return fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+        var promise = fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
             .then(function (res) { return res.json(); })
             .then(function (data) {
                 var items = (data && Array.isArray(data.items)) ? data.items : [];
                 productCache[key] = items;
                 indexProductItems(items);
+                if (data && Array.isArray(data.available_types)) {
+                    brandTypesCache[bKey] = data.available_types;
+                }
                 persistProductCacheToStorage();
-                return items;
+                return { items: items, available_types: (data && Array.isArray(data.available_types)) ? data.available_types : (brandTypesCache[bKey] || null) };
             })
             .catch(function () {
                 var fallback = cached || searchOfflineProducts(brandId, typeId, q);
                 indexProductItems(fallback);
-                return fallback;
+                return { items: fallback, available_types: brandTypesCache[bKey] || null };
+            })
+            .finally(function () {
+                delete inFlightProductRequests[reqKey];
             });
+
+        inFlightProductRequests[reqKey] = promise;
+        return promise;
+    }
+
+    function updateTypeOptions(typeSel, availableTypes, preserveVal) {
+        if (!typeSel) return;
+        var list = Array.isArray(availableTypes) ? availableTypes : (cfg.productTypes || []);
+        var keep = preserveVal !== undefined ? String(preserveVal || '') : String(typeSel.value || '');
+        var stillValid = false;
+        var html = '<option value="">All Types</option>';
+        list.forEach(function (t) {
+            var tid = String(t.id);
+            if (tid === keep) stillValid = true;
+            html += '<option value="' + escapeHtml(tid) + '" data-tokens="' + escapeHtml(t.name) + '"' + (tid === keep ? ' selected' : '') + '>' + escapeHtml(t.name) + '</option>';
+        });
+        typeSel.innerHTML = html;
+        typeSel.value = stillValid ? keep : '';
+        refreshPicker(typeSel);
     }
 
     function refreshPicker(el) {
@@ -278,12 +312,13 @@
                     var typeId = typeSel ? (typeSel.value || '') : '';
                     var keepVal = selectEl.value;
                     var keepMeta = keepVal ? productMetaById[keepVal] : null;
-                    fetchProducts(brandId, typeId, term).then(function (items) {
+                    fetchProducts(brandId, typeId, term, false).then(function (res) {
+                        var items = res.items || [];
                         var currentText = String($box.val() || '').trim();
                         if (currentText !== term) return;
                         renderProductOptions(selectEl, items, keepMeta);
                         if (sp.$searchbox) {
-                            sp.$searchbox.val(currentText).trigger('propertychange');
+                            sp.$searchbox.val(currentText).trigger('propertychange').focus();
                         }
                     });
                 }, 180);
@@ -299,8 +334,12 @@
         initSearchablePicker(selectEl, 'Search lens...');
         bindProductLiveAjaxSearch(selectEl, bid);
 
-        fetchProducts(brandId, typeId, '').then(function (items) {
-            renderProductOptions(selectEl, items, presetProduct);
+        fetchProducts(brandId, typeId, '', !!brandId).then(function (res) {
+            if (brandId && Array.isArray(res.available_types)) {
+                var typeSel = tbody.querySelector('select.oos-type[data-block="' + bid + '"]');
+                updateTypeOptions(typeSel, res.available_types, typeId);
+            }
+            renderProductOptions(selectEl, res.items || [], presetProduct);
         });
     }
 
@@ -442,8 +481,19 @@
             window.jQuery(brandSel).off('changed.bs.select.oos change.oos').on('changed.bs.select.oos change.oos', function () {
                 if (restoring) return;
                 prodSel.value = '';
-                fetchProducts(brandSel.value || '', typeSel ? (typeSel.value || '') : '', '').then(function (items) {
-                    renderProductOptions(prodSel, items, null);
+                var prevType = typeSel ? (typeSel.value || '') : '';
+                fetchProducts(brandSel.value || '', '', '', true).then(function (res) {
+                    if (typeSel) {
+                        updateTypeOptions(typeSel, brandSel.value ? res.available_types : cfg.productTypes, prevType);
+                    }
+                    var effectiveType = typeSel ? (typeSel.value || '') : '';
+                    if (effectiveType) {
+                        fetchProducts(brandSel.value || '', effectiveType, '', false).then(function (filtered) {
+                            renderProductOptions(prodSel, filtered.items || [], null);
+                        });
+                    } else {
+                        renderProductOptions(prodSel, res.items || [], null);
+                    }
                 });
                 saveDraftInstant();
             });
@@ -451,8 +501,8 @@
                 window.jQuery(typeSel).off('changed.bs.select.oos change.oos').on('changed.bs.select.oos change.oos', function () {
                     if (restoring) return;
                     prodSel.value = '';
-                    fetchProducts(brandSel.value || '', typeSel.value || '', '').then(function (items) {
-                        renderProductOptions(prodSel, items, null);
+                    fetchProducts(brandSel.value || '', typeSel.value || '', '', false).then(function (res) {
+                        renderProductOptions(prodSel, res.items || [], null);
                     });
                     saveDraftInstant();
                 });

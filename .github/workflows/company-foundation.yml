@@ -6,17 +6,33 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: erp-acceptance-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   mysql:
-    name: MySQL / ${{ matrix.suite }}
+    name: MySQL / ${{ matrix.label }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        suite: [company, commercial, concurrency, compliance, operations, delivery, legacy-mysql, ai]
+        include:
+          - { label: company-1, suite: company, shard: 1, shards: 2 }
+          - { label: company-2, suite: company, shard: 2, shards: 2 }
+          - { label: commercial-1, suite: commercial, shard: 1, shards: 2 }
+          - { label: commercial-2, suite: commercial, shard: 2, shards: 2 }
+          - { label: compliance-1, suite: compliance, shard: 1, shards: 2 }
+          - { label: compliance-2, suite: compliance, shard: 2, shards: 2 }
+          - { label: operations-1, suite: operations, shard: 1, shards: 2 }
+          - { label: operations-2, suite: operations, shard: 2, shards: 2 }
+          - { label: concurrency, suite: concurrency, shard: 1, shards: 1 }
+          - { label: delivery, suite: delivery, shard: 1, shards: 1 }
+          - { label: legacy-mysql, suite: legacy-mysql, shard: 1, shards: 1 }
+          - { label: ai, suite: ai, shard: 1, shards: 1 }
     services:
       mysql:
         image: mysql:8.4
@@ -47,6 +63,14 @@ jobs:
           php-version: '8.5'
           extensions: pdo_mysql, pdo_sqlite, zip, gd, bcmath
           coverage: none
+      - name: Resolve Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-php85-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: ${{ runner.os }}-php85-composer-
       - run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
       - name: Create an empty restricted backup rehearsal target
         if: matrix.suite == 'delivery'
@@ -67,7 +91,27 @@ jobs:
           ERP_RESTORE_DB_DATABASE: zolo_test_restore_delivery
           ERP_RESTORE_DB_USERNAME: zolo_restore
           ERP_RESTORE_DB_PASSWORD: fixture-only
-        run: php vendor/bin/phpunit -c phpunit.${{ matrix.suite }}.xml
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ matrix.shards }}
+          SUITE_CONFIG: phpunit.${{ matrix.suite }}.xml
+        run: |
+          if [ "$SHARD_TOTAL" -eq 1 ]; then
+            php vendor/bin/phpunit -c "$SUITE_CONFIG"
+          else
+            mapfile -t files < <(php -r '
+              $xml = simplexml_load_file($argv[1]);
+              $all = [];
+              foreach ($xml->xpath("//testsuite/file") as $f) { $all[] = (string) $f; }
+              $idx = ((int) $argv[2]) - 1;
+              $tot = (int) $argv[3];
+              foreach ($all as $i => $file) {
+                if ($i % $tot === $idx) echo $file . PHP_EOL;
+              }
+            ' "$SUITE_CONFIG" "$SHARD_INDEX" "$SHARD_TOTAL")
+            echo "Running shard $SHARD_INDEX/$SHARD_TOTAL (${#files[@]} files) from $SUITE_CONFIG:"
+            printf '  %s\n' "${files[@]}"
+            php vendor/bin/phpunit -c "$SUITE_CONFIG" -- "${files[@]}"
+          fi
       - name: AI release checks against disposable MySQL
         if: matrix.suite == 'ai'
         env:
@@ -119,6 +163,14 @@ jobs:
           php-version: '8.5'
           extensions: pdo_mysql, pdo_sqlite, zip, gd, bcmath
           coverage: none
+      - name: Resolve Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-php85-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: ${{ runner.os }}-php85-composer-
       - run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
       - name: Verify dependency lock and runtime
         run: |

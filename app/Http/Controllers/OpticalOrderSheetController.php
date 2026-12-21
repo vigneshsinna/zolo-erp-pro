@@ -178,7 +178,27 @@ final class OpticalOrderSheetController extends Controller
             ->limit($limit)
             ->get($selectCols);
 
-        return response()->json([
+        $availableTypes = null;
+        if ($hasProductTypeCol && $request->boolean('include_types') && Schema::hasTable('product_types')) {
+            $typesQuery = DB::table('products as p')
+                ->join('product_types as pt', 'pt.id', '=', 'p.product_type_id')
+                ->where('p.company_id', $context->companyId)
+                ->where('p.is_active', true)
+                ->where('pt.company_id', $context->companyId)
+                ->whereIn('p.product_usage', ['sale', 'composite']);
+            if ($brandId > 0) {
+                $typesQuery->where('p.brand_id', $brandId);
+            }
+            $availableTypes = $typesQuery
+                ->distinct()
+                ->orderBy('pt.name')
+                ->get(['pt.id', 'pt.name'])
+                ->map(static fn ($t): array => ['id' => (int) $t->id, 'name' => (string) $t->name])
+                ->values()
+                ->all();
+        }
+
+        $payload = [
             'items' => $products->map(static function (Product $product) use ($hasProductTypeCol): array {
                 $unitId = (int) ($product->sale_unit_id ?: $product->unit_id);
                 return [
@@ -193,7 +213,13 @@ final class OpticalOrderSheetController extends Controller
                     'tax_rate' => round((float) ($product->tax?->rate ?? 0), 2),
                 ];
             })->values()->all(),
-        ]);
+        ];
+
+        if ($availableTypes !== null) {
+            $payload['available_types'] = $availableTypes;
+        }
+
+        return response()->json($payload);
     }
 
     public function store(Request $request): JsonResponse
