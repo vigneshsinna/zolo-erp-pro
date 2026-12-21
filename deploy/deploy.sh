@@ -34,6 +34,13 @@ stage=$(mktemp -d "$PWD/.deploy.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 git archive "$ref" | tar -x -C "$stage"
 
+stock_migration="$stage/database/migrations/2026_11_30_000001_index_stock_and_sales_registers.php"
+if [[ "$operation" != rollback && -f "$stock_migration" ]]; then
+    # Check existing IDs before the release can place the ERP in maintenance mode.
+    stock_check=$(ERP_WAREHOUSE_INDEX_MIGRATION="$stock_migration" "$current_php" artisan tinker --execute='(require getenv("ERP_WAREHOUSE_INDEX_MIGRATION"))->assertWarehouseProductIdsConvertible(); echo "Warehouse product ID preflight passed.".PHP_EOL;')
+    grep -Fx 'Warehouse product ID preflight passed.' <<< "$stock_check"
+fi
+
 echo "Current VPS runtime"
 mysql --version
 systemctl is-active "php$current_php_version-fpm" || true

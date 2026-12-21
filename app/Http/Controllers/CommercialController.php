@@ -158,7 +158,8 @@ class CommercialController extends Controller
         app(CommercialPermission::class)->assert($kind === 'sale' ? 'sales-add' : 'purchases-add', $this->context($request), $request->user()->id);
         $data = $resource === 'parties' ? app(PartyQueryService::class)->search($kind, $request->input('q', ''), $this->context($request))
             : app(ProductQueryService::class)->search($request->input('q', ''), $this->context($request),
-                $kind === 'sale' ? 'customer' : 'supplier', $request->integer('party_id') ?: null);
+                $kind === 'sale' ? 'customer' : 'supplier', $request->integer('party_id') ?: null,
+                substring: !config('commercial.enabled'));
         if ($resource === 'products' && $kind === 'sale' && !app(CommercialPermission::class)->allows('purchases-index', $this->context($request), $request->user()->id)) {
             $data = array_map(function ($product) { unset($product['cost']); return $product; }, $data);
         }

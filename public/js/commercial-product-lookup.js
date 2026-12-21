@@ -20,13 +20,25 @@
             const signal = inFlightController.signal;
 
             const modeFilter = typeof mode === 'function' ? mode : () => true;
+            const localMatches = () => (Array.isArray(products) ? products : [])
+                .filter(product => modeFilter(product) && (normalize(product.code).includes(query) || normalize(product.name).includes(query)))
+                .map(product => ({...product, match_rank: normalize(product.code) === query ? 0 : (normalize(product.name) === query ? 3 : 4)}));
+            const sortMatches = (left, right) => left.match_rank - right.match_rank || String(left.code).localeCompare(String(right.code));
+            const visibleMatches = serverMatches => {
+                const visible = serverMatches.filter(modeFilter);
+                if (!root.CommercialProductLookup.includeLocalMatches) return visible.slice(0, 50);
+                const key = product => JSON.stringify([product.id, product.code]);
+                const matches = new Map(localMatches().map(product => [key(product), product]));
+                visible.forEach(product => matches.set(key(product), product));
+                return [...matches.values()].sort(sortMatches).slice(0, 50);
+            };
 
             // If commercial lookup endpoint is enabled, use server results directly
             if (root.CommercialProductLookup.enabled !== false) {
                 const cacheKey = kind + ':' + selectedParty + ':' + query;
                 if (queryCache.has(cacheKey)) {
                     const cached = queryCache.get(cacheKey);
-                    return cached.filter(modeFilter);
+                    return visibleMatches(cached);
                 }
 
                 try {
@@ -50,7 +62,7 @@
                         ...product,
                         match_rank: product.match_rank !== undefined ? product.match_rank
                             : (normalize(product.code) === query ? 0 : (normalize(product.name) === query ? 3 : 4))
-                    })).sort((a, b) => a.match_rank - b.match_rank || String(a.code).localeCompare(String(b.code)));
+                    })).sort(sortMatches);
 
                     // Cache up to 100 queries
                     if (queryCache.size > 100) {
@@ -59,7 +71,7 @@
                     }
                     queryCache.set(cacheKey, serverMatches);
 
-                    return serverMatches.filter(modeFilter).slice(0, 50);
+                    return visibleMatches(serverMatches);
                 } catch (err) {
                     if (err.name === 'AbortError') {
                         return []; // Stale request aborted; ignore
@@ -72,10 +84,7 @@
             }
 
             // Local fallback (when offline or commercial endpoint explicitly disabled)
-            if (!Array.isArray(products)) return [];
-            return products.filter(product => modeFilter(product) && (normalize(product.code).includes(query) || normalize(product.name).includes(query)))
-                .map(product => ({...product, match_rank: normalize(product.code) === query ? 0 : (normalize(product.name) === query ? 3 : 4)}))
-                .sort((a, b) => a.match_rank - b.match_rank || String(a.code).localeCompare(String(b.code))).slice(0, 50);
+            return localMatches().sort(sortMatches).slice(0, 50);
         },
         exact(matches, term) {
             if (!Array.isArray(matches) || !matches.length) return null;

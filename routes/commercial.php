@@ -30,11 +30,16 @@ Route::prefix('documents')->middleware(['auth', 'company.context'])->where(['kin
     Route::delete('{kind}/drafts/{id}', [CommercialController::class, 'destroyDraft']);
 });
 
+// Catalog reads use company permissions independently of the posting adapter.
+Route::get('commercial/{kind}/search/products', [CommercialController::class, 'search'])
+    ->whereIn('kind', ['sale', 'purchase'])->defaults('resource', 'products')
+    ->middleware(['auth', 'company.context']);
+
 Route::prefix('commercial')->middleware(['auth', 'company.context', RequireSharedCommercial::class])
     ->where(['kind' => 'sale|purchase', 'resource' => 'parties|products|agents|areas|bill-sundries|sale-types|purchase-types|remarks|series', 'id' => '[0-9]+'])->group(function () {
         Route::post('{kind}', [CommercialController::class, 'store']);
         Route::post('{kind}/preview', [CommercialController::class, 'preview']);
-        Route::get('{kind}/search/{resource}', [CommercialController::class, 'search']);
+        Route::get('{kind}/search/{resource}', [CommercialController::class, 'search'])->whereIn('resource', ['parties']);
         Route::get('{kind}/party/{id}', [CommercialController::class, 'party']);
         Route::get('{kind}/previous-rates', [CommercialController::class, 'previousRates']);
         Route::get('{kind}/material-sources', [CommercialController::class, 'materialSources']);
