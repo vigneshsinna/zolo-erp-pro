@@ -19,7 +19,7 @@ class TaxController extends Controller
         if (\App\Services\Tax\GstSetupService::usesGst() && !request()->boolean('legacy')) {
             return redirect()->route('settings.gst');
         }
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('tax')) {
             $lims_tax_all = Tax::where('is_active', true)->get();
             return view('backend.tax.create', compact('lims_tax_all'));

@@ -27,7 +27,7 @@ class HRMController extends Controller
      */
     public function attendance()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('attendance')) {
             $lims_employee_list = Employee::where('is_active', true)->get();
             $lims_hrm_setting_data = HrmSetting::latest()->first();
@@ -76,7 +76,7 @@ class HRMController extends Controller
      */
     public function leave()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if ($role->hasPermissionTo('leave')) {
             $leaves = Leave::with(['employee', 'leaveType'])->latest()->get();
             $leaveTypes = LeaveType::all();

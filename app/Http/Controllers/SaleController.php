@@ -106,7 +106,7 @@ class SaleController extends Controller
     public function index(Request $request)
     {
 
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('sales-index')) {
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -2146,7 +2146,7 @@ class SaleController extends Controller
         $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
         // Scoped reads must not consume or populate installation-wide lookup caches.
         $remember = fn ($key, $ttl, $read) => $context ? $read() : Cache::remember($key, $ttl, $read);
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('sales-add')) {
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -2353,7 +2353,7 @@ class SaleController extends Controller
 
     public function createSale($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('sales-edit')) {
             $lims_biller_list = Biller::where('is_active', true)->get();
             $lims_reward_point_setting_data = RewardPointSetting::latest()->first();
@@ -2898,7 +2898,7 @@ class SaleController extends Controller
 
     public function saleByCsv()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('sales-add')){
             $lims_customer_list = Customer::where('is_active', true)->get();
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();
@@ -3091,7 +3091,7 @@ class SaleController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('sales-edit')){
             return redirect()->route('sales.index', ['edit' => $id]);
         }else{
@@ -5223,7 +5223,7 @@ class SaleController extends Controller
 
     public function forceDelete($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if (!$role->hasPermissionTo('sales-delete')) {
             return request()->expectsJson()
                 ? response()->json(['success' => false, 'message' => __('db.not_permitted')], 403)

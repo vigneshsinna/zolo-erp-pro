@@ -15,6 +15,21 @@ class Controller extends BaseController
 {
     use AuthorizesRequests, ValidatesRequests, FileHandleTrait;
 
+    protected function effectiveRoleId(): int
+    {
+        $user = \Illuminate\Support\Facades\Auth::user();
+        if (!$user) {
+            return 0;
+        }
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+        if ($context instanceof \App\Services\Platform\CompanyContext) {
+            return app(\App\Services\Platform\EffectiveEntitlementService::class)
+                ->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId);
+        }
+
+        return (int) $user->role_id;
+    }
+
     public function setSuccessMessage($message)
 	{
     	session()->flash('message',$message);

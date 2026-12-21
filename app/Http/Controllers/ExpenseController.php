@@ -25,7 +25,7 @@ class ExpenseController extends Controller
 
     public function index(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('expenses-index')){
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -259,7 +259,7 @@ class ExpenseController extends Controller
 
     public function edit($id)
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if ($role->hasPermissionTo('expenses-edit')) {
             $lims_expense_data = Expense::findOrFail($id);
             $lims_expense_data->date = date('d-m-Y', strtotime($lims_expense_data->created_at->toDateString()));

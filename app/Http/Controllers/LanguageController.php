@@ -17,7 +17,7 @@ class LanguageController extends Controller
     
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if(!$role->hasPermissionTo('language_setting')) {
             return redirect('/dashboard')->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
         }

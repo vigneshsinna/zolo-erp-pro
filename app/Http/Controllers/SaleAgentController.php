@@ -21,7 +21,7 @@ class SaleAgentController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
 
         if ($role && $role->hasPermissionTo('sale-agents')) {
 
@@ -70,7 +70,7 @@ class SaleAgentController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('employees-add')){
             $lims_role_list = Role::where('is_active', true)->where('id','!=',5)->get();
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();

@@ -25,7 +25,7 @@ class CategoryController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('category')) {
             return view('backend.category.create');
         }

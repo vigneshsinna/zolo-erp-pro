@@ -11,7 +11,7 @@ class LeaveTypeController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if ($role->hasPermissionTo('leave-type')) {
             $leaveTypes = LeaveType::all();
             return view('backend.hrm.leave_type.index', compact('leaveTypes'));

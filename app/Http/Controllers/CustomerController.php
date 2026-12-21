@@ -47,7 +47,7 @@ class CustomerController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('customers-index')){
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -443,7 +443,7 @@ class CustomerController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('customers-add')){
             $lims_customer_group_all = CustomerGroup::where('is_active',true)->get();
             $custom_fields = CustomField::where('belongs_to', 'customer')->get();
@@ -637,7 +637,7 @@ class CustomerController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('customers-edit')){
             $lims_customer_data = Customer::findOrFail($id);
             $lims_customer_group_all = CustomerGroup::where('is_active',true)->get();
@@ -712,7 +712,7 @@ class CustomerController extends Controller
 
     public function importCustomer(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('customers-add')){
             $upload=$request->file('file');
             $ext = pathinfo($upload->getClientOriginalName(), PATHINFO_EXTENSION);

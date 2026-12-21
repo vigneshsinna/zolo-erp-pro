@@ -14,7 +14,7 @@ class DiscountController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('discount_plan')) {
             $lims_discount_all = Discount::with('discountPlans')->orderBy('id', 'desc')->get();
             return view('backend.discount.index', compact('lims_discount_all'));

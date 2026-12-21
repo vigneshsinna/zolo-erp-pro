@@ -13,7 +13,7 @@ class DepartmentController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('department')) {
             $lims_department_all = Department::where('is_active', true)->get();
             return view('backend.department.index', compact('lims_department_all'));

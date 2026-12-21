@@ -22,7 +22,7 @@ class EmployeeController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('employees-index')){
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -49,7 +49,7 @@ class EmployeeController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('employees-add')){
             $lims_role_list = Role::where('is_active', true)->get();
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();

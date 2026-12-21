@@ -13,7 +13,7 @@ class UnitController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('unit')) {
             $lims_unit_list = Unit::where('is_active', true)->get();
             return view('backend.unit.create', compact('lims_unit_list'));

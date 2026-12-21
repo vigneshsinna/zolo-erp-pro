@@ -531,7 +531,7 @@ class SettingController extends Controller
 
     public function gateway()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if (!$role->hasPermissionTo('payment_gateway_setting')) {
             return redirect('/dashboard')
                 ->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
@@ -544,7 +544,7 @@ class SettingController extends Controller
 
     public function gatewayUpdate(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if (!$role->hasPermissionTo('payment_gateway_setting')) {
             return redirect('/dashboard')
                 ->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));

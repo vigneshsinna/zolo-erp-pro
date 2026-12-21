@@ -1,5 +1,33 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Dual-Instance SaaS (`erp.animazon.in`) + Product Query & Deploy Speedup — 2026-12-21 (`main`)
+
+- **Option 2 Multi-Instance Isolation (Same `/var/www/zolo-erp`, Separate `.env.saas`, `storage_saas/`, and `zoloerp_saas` DB):**
+  - `bootstrap/app.php`: Added opt-in `APP_ENV_FILE` (strict `.env(\.[A-Za-z0-9_-]+)?` regex) and `APP_STORAGE_PATH` (`is_dir`) overrides so Nginx/CLI can isolate `erp.animazon.in` from `erp.samuraibuiness.in`.
+  - `deploy/nginx/erp.animazon.in.conf`: Added SSL vhost pointing to `/var/www/zolo-erp/public` with `APP_ENV_FILE .env.saas` and `APP_STORAGE_PATH /var/www/zolo-erp/storage_saas`.
+  - `deploy/deploy.sh`: Added `route:cache` and `event:cache` (still skipping `config:cache`) and dual-DB migration/view-cache support when `.env.saas` + `storage_saas/` exist.
+  - `deploy/README.md`: Added one-time VPS setup runbook for `erp.animazon.in` (`zoloerp_saas` DB, `storage_saas/`, `.env.saas`, Certbot, cron).
+- **69k-Product Performance Optimization (`app/Http/Controllers/ProductController.php`):**
+  - Eager-loaded `tax` relation (removed per-row `Tax::find()` N+1), hoisted `$this->effectiveRoleId()` outside loop, deferred stock aggregation to one grouped page query when not sorting/filtering by stock (removing correlated subquery from `COUNT(*)`), and replaced unbounded `pluck('id')` search arrays with SQL `whereExists` subqueries.
+- **Verification:** `php -l` clean, `bash -n deploy/deploy.sh` exit 0, `route:cache`/`event:cache` clean, PHPUnit **OK (10 tests, 69 assertions)** across `ProductUpdateFlowTest`, `DashboardPerformanceAndParityTest`, and `DesignTokensTest`.
+
+---
+
+## Effective Role Override Fix & Subscriber-First Developer Portal Redesign — 2026-12-21 (`main`)
+
+- **Fixed Branch/Company `role_id_override` Ignored by Controllers & `Gate::before`:**
+  - Added `protected function effectiveRoleId(): int` to `app/Http/Controllers/Controller.php` (removed duplicate private copy from `UserController.php`), updated `app/Providers/AuthServiceProvider.php` (`Gate::before`), `resources/views/components/product-command-bar.blade.php`, and 48 controllers (replacing raw `Role::find(Auth::user()->role_id)` / `Role::firstOrCreate(['id' => Auth::user()->role_id])` with `$this->effectiveRoleId()`).
+  - Updated `ProductController.php` to guard `$role && $role->hasPermissionTo(...)` and use `$this->effectiveRoleId()` for cost/stock-worth/staff-access checks.
+  - Added regression test `test_branch_role_override_grants_gate_and_product_controller_access_without_global_role_change` in `tests/Feature/StrictMultiAxisGatingTest.php`.
+  - Verified: 53 PHP files linted (0 failures), 0 raw `Role::find/firstOrCreate(Auth::user()->role_id)` matches remaining, Blade views cached/cleared, PHPUnit **OK (33 tests, 422 assertions)** across `StrictMultiAxisGatingTest`, `DeveloperLicensingPortalTest`, `ProductUpdateFlowTest`, and `DesignTokensTest`.
+- **Subscriber-First Developer Portal UI + Subscriber Owner & Branch Admin Assignment:**
+  - `app/Services/Platform/DeveloperTenantService.php`, `TenantRegistrationService.php`, `DeveloperController.php`, `routes/web.php`: Added subscriber owner metadata (`owner_user_id`, `owner_name`, `owner_email`, `owner_role_id`, `owner_role_label`), branch admin lists, `assignSubscriberOwner()` (`POST developer/tenants/{company}/owner`), `assignBranchAdmin()` (`POST developer/tenants/{company}/branches/{branch}/admin`), and `global_role_id` support in `updateUserMatrix()`.
+  - `resources/views/backend/developer/layout/sidebar.blade.php`, `index.blade.php`, `public/css/pages/developer.css`: Removed duplicate top tab bar; introduced single left rail with Selected Subscriber deep-links, onboarding/groups drawers, 4-card summary strip, focused 5-tab Subscriber 360° console (keeping all panels in DOM for accessibility/tests), Subscriber Owner card, Branch Admin cards, and token-compliant CSS (zero inline styles).
+  - `app/Http/Controllers/UserController.php`, `resources/views/backend/user/{index,create,edit}.blade.php`: Enabled Subscriber Owners / Super Admins (and Developers) to assign Branch Admins per branch via `branch_roles[branch_id]` while restricting branch-scoped admins to their own authorized branches; eliminated N+1 role lookup in `user/index.blade.php`.
+  - Verified: 0 PHP lint failures, `view:cache`/`view:clear` and `route:cache`/`route:clear` clean, PHPUnit **OK (29 tests, 392 assertions)** across `DesignTokensTest`, `StrictMultiAxisGatingTest`, and `DeveloperLicensingPortalTest` (including new `test_developer_and_subscriber_owner_can_assign_subscriber_owner_and_branch_admins`).
+
+---
+
 ## Strict Multi-Axis Subscriber, Vertical, Company & Branch Gating + Upstream Sync — 2026-11-30 (`main`)
 
 - **Integrated Work:**

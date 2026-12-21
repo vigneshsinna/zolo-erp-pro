@@ -28,7 +28,7 @@ class SupplierController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('suppliers-index')){
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -96,7 +96,7 @@ class SupplierController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('suppliers-add')){
             $lims_customer_group_all = CustomerGroup::where('is_active',true)->get();
             return view('backend.supplier.create', compact('lims_customer_group_all') + $this->formMasters());
@@ -247,7 +247,7 @@ class SupplierController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('suppliers-edit')){
             $lims_supplier_data = Supplier::findOrFail($id);
             return view('backend.supplier.edit', compact('lims_supplier_data') + $this->formMasters());

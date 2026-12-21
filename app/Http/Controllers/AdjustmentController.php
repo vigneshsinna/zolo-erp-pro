@@ -27,7 +27,7 @@ class AdjustmentController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if( $role->hasPermissionTo('adjustment') ) {
             /*if(Auth::user()->role_id > 2 && config('staff_access') == 'own')
                 $lims_adjustment_all = Adjustment::orderBy('id', 'desc')->where('user_id', Auth::id())->get();

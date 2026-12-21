@@ -58,3 +58,47 @@ after it was taken.
 | `VPS_USER` | ERP deploy account |
 | `VPS_SSH_KEY` | ERP deploy account key |
 | `VPS_KNOWN_HOSTS` | Pinned VPS SSH host key |
+
+## Multi-instance SaaS vhost (`erp.animazon.in`) on the same VPS
+
+`erp.animazon.in` shares the `/var/www/zolo-erp` checkout with `erp.samuraibuiness.in` while staying isolated via `.env.saas`, `storage_saas/`, and its own MySQL database (`zoloerp_saas`). Do not run `config:cache`.
+
+One-time VPS setup:
+
+```bash
+# 1. Create isolated storage tree owned by zoloerp:www-data
+sudo mkdir -p /var/www/zolo-erp/storage_saas/{app/public,app/private,framework/{cache/data,sessions,testing,views},logs}
+sudo chown -R zoloerp:www-data /var/www/zolo-erp/storage_saas
+sudo chmod -R 775 /var/www/zolo-erp/storage_saas
+
+# 2. Create separate MySQL database and user
+sudo mysql -e "CREATE DATABASE zoloerp_saas CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+sudo mysql -e "CREATE USER 'zolo_saas'@'localhost' IDENTIFIED BY 'STRONG_PASSWORD';"
+sudo mysql -e "GRANT ALL PRIVILEGES ON zoloerp_saas.* TO 'zolo_saas'@'localhost'; FLUSH PRIVILEGES;"
+
+# 3. Copy .env -> .env.saas and set distinct values:
+#    APP_URL=https://erp.animazon.in
+#    DB_DATABASE=zoloerp_saas
+#    DB_USERNAME=zolo_saas
+#    DB_PASSWORD=STRONG_PASSWORD
+#    CACHE_PREFIX=zoloerp_saas_cache
+#    SESSION_COOKIE=zoloerp_saas_session
+cp /var/www/zolo-erp/.env /var/www/zolo-erp/.env.saas
+chmod 600 /var/www/zolo-erp/.env.saas
+APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan key:generate --force
+
+# 4. Run migrations and create initial developer login on zoloerp_saas
+APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan migrate --force
+APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan db:seed --class=Database\\Seeders\\SaasPlanSeeder --force
+APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan erp:developer developer@animazon.in --name=developer
+
+# 5. Enable Nginx vhost and issue SSL certificate
+sudo cp /var/www/zolo-erp/deploy/nginx/erp.animazon.in.conf /etc/nginx/sites-available/erp.animazon.in.conf
+sudo ln -sf /etc/nginx/sites-available/erp.animazon.in.conf /etc/nginx/sites-enabled/erp.animazon.in.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d erp.animazon.in
+
+# 6. Add separate scheduler cron
+echo '* * * * * zoloerp APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan schedule:run >/dev/null 2>&1' | sudo tee /etc/cron.d/zolo-erp-saas
+```
+

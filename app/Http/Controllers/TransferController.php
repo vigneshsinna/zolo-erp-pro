@@ -35,7 +35,7 @@ class TransferController extends Controller
 
     public function index(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('transfers-index')) {
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -300,7 +300,7 @@ class TransferController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('transfers-add')){
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();
             return view('backend.transfer.create', compact('lims_warehouse_list'));
@@ -876,7 +876,7 @@ class TransferController extends Controller
     }
     public function transferByCsv()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('transfers-add')){
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();
             return view('backend.transfer.import', compact('lims_warehouse_list'));
@@ -991,7 +991,7 @@ class TransferController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('transfers-edit')){
             $lims_warehouse_list = Warehouse::where('is_active',true)->get();
             $lims_transfer_data = Transfer::findOrFail($id);

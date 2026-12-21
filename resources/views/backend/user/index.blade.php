@@ -51,8 +51,31 @@
                     <td>{{ $user->email}}</td>
                     <td>{{ $user->company_name}}</td>
                     <td>{{ $user->phone}}</td>
-                    <?php $role = DB::table('roles')->find($user->role_id);?>
-                    <td>{{ $role->name }}</td>
+                    @php
+                        $role = isset($rolesById) ? $rolesById->get($user->role_id) : DB::table('roles')->find($user->role_id);
+                        $userBranchGrants = isset($userBranchesMap) ? $userBranchesMap->get($user->id, collect()) : collect();
+                    @endphp
+                    <td>
+                        <span>{{ $role->name ?? ('Role #'.$user->role_id) }}</span>
+                        @if(!empty($companyOwnerUserId) && (int) $user->id === (int) $companyOwnerUserId)
+                            <span class="badge badge-primary ml-1">Subscriber Owner</span>
+                        @endif
+                        @if($userBranchGrants->isNotEmpty() && isset($companyBranchesById) && $companyBranchesById->isNotEmpty())
+                            <div class="mt-1">
+                                @foreach($userBranchGrants as $grant)
+                                    @php
+                                        $brObj = $companyBranchesById->get($grant->branch_id);
+                                        $ovRoleId = property_exists($grant, 'role_id_override') ? $grant->role_id_override : null;
+                                        $ovRoleObj = ($ovRoleId !== null && isset($rolesById)) ? $rolesById->get($ovRoleId) : null;
+                                        $ovLabel = $ovRoleObj ? ((int) $ovRoleId === 1 ? 'Branch Admin' : $ovRoleObj->name) : null;
+                                    @endphp
+                                    @if($brObj)
+                                        <span class="badge {{ in_array((int) $ovRoleId, [1, 2], true) ? 'badge-info' : 'badge-light' }} mr-1">{{ $brObj->code }}@if($ovLabel) · {{ $ovLabel }}@endif</span>
+                                    @endif
+                                @endforeach
+                            </div>
+                        @endif
+                    </td>
                     <td class="text-center">
                         <div class="custom-control custom-switch">
                             <input type="checkbox"

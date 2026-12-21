@@ -19,7 +19,7 @@ class InvoiceSettingController extends Controller
      */
     public function index()
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if (!$role->hasPermissionTo('invoice_setting'))
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
 
@@ -32,7 +32,7 @@ class InvoiceSettingController extends Controller
      */
     public function create()
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if (!$role->hasPermissionTo('invoice_create_edit_delete'))
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
 
@@ -48,7 +48,7 @@ class InvoiceSettingController extends Controller
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
         }
 
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if (!$role->hasPermissionTo('invoice_create_edit_delete'))
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
 
@@ -76,7 +76,7 @@ class InvoiceSettingController extends Controller
      */
     public function edit($id)
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if (!$role->hasPermissionTo('invoice_create_edit_delete'))
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
 
@@ -126,7 +126,7 @@ class InvoiceSettingController extends Controller
             return response()->json(['not_permitted' => __('db.This feature is disable for demo!')]);
         }
 
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if (!$role->hasPermissionTo('invoice_create_edit_delete'))
             return response()->json(['not_permitted' => __('db.Sorry! You are not allowed to access this module')]);
 

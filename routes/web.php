@@ -315,6 +315,8 @@ Route::middleware(['auth', 'active', 'common'])->prefix('developer')->name('deve
     Route::post('tenants/{company}/profile', 'applyIndustry')->whereNumber('company')->name('tenants.profile');
     Route::post('tenants/{company}/branches', 'storeBranch')->whereNumber('company')->name('tenants.branches.store');
     Route::post('tenants/{company}/branches/{branch}/gates', 'updateBranchGate')->whereNumber(['company', 'branch'])->name('tenants.branches.gates');
+    Route::post('tenants/{company}/branches/{branch}/admin', 'assignBranchAdmin')->whereNumber(['company', 'branch'])->name('tenants.branches.admin');
+    Route::post('tenants/{company}/owner', 'assignOwner')->whereNumber('company')->name('tenants.owner');
     Route::post('tenants/{company}/users/{user}/matrix', 'updateUserMatrix')->whereNumber(['company', 'user'])->name('tenants.users.matrix');
     Route::post('activations/{user}/approve', 'approvePendingUser')->whereNumber('user')->name('activations.approve');
     Route::post('plans', 'storePlan')->name('plans.store');

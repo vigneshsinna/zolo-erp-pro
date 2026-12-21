@@ -4,7 +4,11 @@
 @php
     $user = Auth::user();
     $capabilities = app(\App\Services\Platform\CapabilityService::class)->forNavigation();
-    $admin = $user && in_array((int) $user->role_id, [1, 2], true);
+    $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+    $effectiveRoleId = ($user && $context instanceof \App\Services\Platform\CompanyContext)
+        ? app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId)
+        : (int) ($user->role_id ?? 0);
+    $admin = $user && in_array($effectiveRoleId, [1, 2], true);
     $allow = function (string $permission) use ($user, $admin) {
         if ($admin) return true;
         try { return $user && $user->can($permission); } catch (\Throwable $e) { return false; }

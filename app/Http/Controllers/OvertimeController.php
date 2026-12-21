@@ -12,7 +12,7 @@ class OvertimeController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
             if ($role->hasPermissionTo('overtime')) {
                 $overtimes = Overtime::with('employee')->get();
                 $employees = Employee::all();

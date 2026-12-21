@@ -54,7 +54,7 @@ class PurchaseController extends Controller
 
     public function index(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchases-index')) {
             if($request->input('warehouse_id'))
                 $warehouse_id = $request->input('warehouse_id');
@@ -526,7 +526,7 @@ class PurchaseController extends Controller
 
     public function purchaseByCsv()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchases-add')){
             $lims_supplier_list = Supplier::where('is_active', true)->get();
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();
@@ -1272,7 +1272,7 @@ class PurchaseController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchases-edit')){
             return redirect()->route('purchases.index', ['edit' => $id]);
         }
@@ -1575,7 +1575,7 @@ class PurchaseController extends Controller
 
     public function duplicate($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchases-add')){
             return redirect()->route('purchases.index', ['duplicate' => $id]);
         }
@@ -1839,7 +1839,7 @@ class PurchaseController extends Controller
         try {
             DB::beginTransaction();
             foreach ($purchase_id as $id) {
-                $role = Role::find(Auth::user()->role_id);
+                $role = Role::find($this->effectiveRoleId());
                 if($role->hasPermissionTo('purchases-delete')){
                     $lims_purchase_data = Purchase::whereKey($id)->lockForUpdate()->firstOrFail();
                     $lims_product_purchase_data = ProductPurchase::where('purchase_id', $id)->get();
@@ -1915,7 +1915,7 @@ class PurchaseController extends Controller
 
     private function destroyPurchase($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchases-delete')){
             $lims_purchase_data = Purchase::whereKey($id)->lockForUpdate()->firstOrFail();
             $lims_product_purchase_data = ProductPurchase::where('purchase_id', $id)->get();
@@ -1985,7 +1985,7 @@ class PurchaseController extends Controller
 
     public function forceDelete($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if (!$role->hasPermissionTo('purchases-delete')) {
             return request()->expectsJson()
                 ? response()->json(['success' => false, 'message' => __('db.not_permitted')], 403)

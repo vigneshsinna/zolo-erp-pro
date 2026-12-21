@@ -21,7 +21,7 @@ class IncomeController extends Controller
 
     public function index(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('incomes-index')){
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -206,7 +206,7 @@ class IncomeController extends Controller
 
     public function edit($id)
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
         if ($role->hasPermissionTo('incomes-edit')) {
             $lims_income_data = Income::findOrFail($id);
             $lims_income_data->date = date('d-m-Y', strtotime($lims_income_data->created_at->toDateString()));

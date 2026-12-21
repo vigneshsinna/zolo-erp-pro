@@ -14,7 +14,7 @@ class ShiftController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if ($role->hasPermissionTo('shift')) {
             $lims_hrm_setting_data = HrmSetting::latest()->first();
             $lims_shift_all = Shift::where('is_active', true)->get();
