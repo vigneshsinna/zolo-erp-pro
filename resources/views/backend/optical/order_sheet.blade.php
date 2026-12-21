@@ -200,14 +200,17 @@
 @endsection
 
 @push('scripts')
+@php
+    $oosConfig = [
+        'productsUrl' => route('commercial.optical.order_sheet.products'),
+        'storeUrl' => route('commercial.optical.order_sheet.store'),
+        'labLabel' => $labLabel,
+        'customers' => $customers->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'city' => $c->city])->values()->all(),
+        'brands' => $brands->map(fn ($b) => ['id' => $b->id, 'title' => $b->title])->values()->all(),
+    ];
+@endphp
 <script>
-window.OPTICAL_ORDER_SHEET = @json([
-    'productsUrl' => route('commercial.optical.order_sheet.products'),
-    'storeUrl' => route('commercial.optical.order_sheet.store'),
-    'labLabel' => $labLabel,
-    'customers' => $customers->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'city' => $c->city])->values()->all(),
-    'brands' => $brands->map(fn ($b) => ['id' => $b->id, 'title' => $b->title])->values()->all(),
-]);
+window.OPTICAL_ORDER_SHEET = @json($oosConfig);
 </script>
 <script src="{{ asset('js/optical-order-sheet.js') }}?v={{ filemtime(public_path('js/optical-order-sheet.js')) }}"></script>
 @endpush
