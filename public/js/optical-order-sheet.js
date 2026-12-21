@@ -1,4 +1,4 @@
-/* Fast Optical Order Sheet — keyboard-first intake grid with instant offline auto-save */
+/* Fast Optical Order Sheet — keyboard-first intake grid with bootstrap-select live search & instant offline auto-save */
 (function () {
     'use strict';
 
@@ -11,9 +11,14 @@
 
     var productCache = loadProductCacheFromStorage();
     var productMetaById = {};
+    var productSearchTimers = {};
     var rowCounter = 0;
     var submitting = false;
     var restoring = false;
+
+    function hasBootstrapSelect() {
+        return !!(window.jQuery && window.jQuery.fn && window.jQuery.fn.selectpicker);
+    }
 
     function loadProductCacheFromStorage() {
         try {
@@ -103,7 +108,7 @@
         var html = '<option value="">Select customer...</option>';
         (cfg.customers || []).forEach(function (c) {
             var label = c.name + (c.city ? ' (' + c.city + ')' : '');
-            html += '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(label) + '</option>';
+            html += '<option value="' + escapeHtml(c.id) + '" data-tokens="' + escapeHtml(label) + '">' + escapeHtml(label) + '</option>';
         });
         return html;
     }
@@ -111,7 +116,7 @@
     function buildBrandOptions() {
         var html = '<option value="">All Brands</option>';
         (cfg.brands || []).forEach(function (b) {
-            html += '<option value="' + escapeHtml(b.id) + '">' + escapeHtml(b.title) + '</option>';
+            html += '<option value="' + escapeHtml(b.id) + '" data-tokens="' + escapeHtml(b.title) + '">' + escapeHtml(b.title) + '</option>';
         });
         return html;
     }
@@ -130,17 +135,41 @@
         });
     }
 
-    function fetchProducts(brandId, q) {
-        var key = String(brandId || 0) + '|' + String(q || '').toLowerCase();
-        var cached = productCache[key];
-        var url = cfg.productsUrl + '?brand_id=' + encodeURIComponent(brandId || '') + '&q=' + encodeURIComponent(q || '') + '&limit=60';
+    function searchOfflineProducts(brandId, term) {
+        var bId = String(brandId || '');
+        var q = String(term || '').trim().toLowerCase();
+        var pool = [];
+        Object.keys(productCache).forEach(function (k) {
+            if (!bId || k.indexOf(bId + '|') === 0) {
+                pool = pool.concat(productCache[k] || []);
+            }
+        });
+        var seen = {};
+        return pool.filter(function (p) {
+            if (!p || seen[p.id]) return false;
+            seen[p.id] = true;
+            if (!q) return true;
+            return String(p.name || '').toLowerCase().indexOf(q) !== -1
+                || String(p.code || '').toLowerCase().indexOf(q) !== -1;
+        }).slice(0, 60);
+    }
 
-        // Serve cached immediately if offline or already fetched
-        if (cached && (!navigator.onLine || cached.length > 0)) {
+    function fetchProducts(brandId, q) {
+        var key = String(brandId || 0) + '|' + String(q || '').trim().toLowerCase();
+        var cached = productCache[key];
+
+        if (!navigator.onLine) {
+            var offlineItems = cached || searchOfflineProducts(brandId, q);
+            indexProductItems(offlineItems);
+            return Promise.resolve(offlineItems);
+        }
+
+        if (cached && cached.length > 0) {
             indexProductItems(cached);
             return Promise.resolve(cached);
         }
 
+        var url = cfg.productsUrl + '?brand_id=' + encodeURIComponent(brandId || '') + '&q=' + encodeURIComponent(q || '') + '&limit=60';
         return fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
             .then(function (res) { return res.json(); })
             .then(function (data) {
@@ -151,161 +180,108 @@
                 return items;
             })
             .catch(function () {
-                var fallback = cached || [];
+                var fallback = cached || searchOfflineProducts(brandId, q);
                 indexProductItems(fallback);
                 return fallback;
             });
     }
 
-    function initSelect2(el, placeholder) {
-        if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
-            window.jQuery(el).select2({
-                width: '100%',
-                placeholder: placeholder || 'Select...',
-                allowClear: true
+    function refreshPicker(el) {
+        if (!hasBootstrapSelect() || !el) return;
+        var $el = window.jQuery(el);
+        if ($el.data('selectpicker')) {
+            $el.selectpicker('refresh');
+        }
+    }
+
+    function initSearchablePicker(el, placeholder) {
+        if (!hasBootstrapSelect() || !el) return;
+        var $el = window.jQuery(el);
+        if ($el.data('selectpicker')) {
+            $el.selectpicker('destroy');
+        }
+        $el.selectpicker({
+            liveSearch: true,
+            liveSearchNormalize: true,
+            liveSearchPlaceholder: 'Type to search...',
+            noneResultsText: 'No match for {0}',
+            container: 'body',
+            size: 8,
+            title: placeholder || 'Select...',
+            width: '100%'
+        });
+    }
+
+    function renderProductOptions(selectEl, items, preserveMeta) {
+        var currentVal = preserveMeta && preserveMeta.id ? String(preserveMeta.id) : selectEl.value;
+        var seen = {};
+        var html = '<option value="">Select lens...</option>';
+
+        // Keep currently selected option even if not in fresh search results
+        if (currentVal) {
+            var meta = preserveMeta || productMetaById[currentVal];
+            var foundInItems = (items || []).some(function (p) { return String(p.id) === currentVal; });
+            if (!foundInItems && meta) {
+                seen[currentVal] = true;
+                html += '<option value="' + escapeHtml(currentVal) + '" data-price="' + escapeHtml(meta.price || 0) + '" data-brand-id="' + escapeHtml(meta.brand_id || '') + '" data-tokens="' + escapeHtml(meta.text || '') + '" selected>' + escapeHtml(meta.text || ('Product #' + currentVal)) + '</option>';
+            }
+        }
+
+        (items || []).forEach(function (p) {
+            var pid = String(p.id);
+            if (seen[pid]) return;
+            seen[pid] = true;
+            var text = p.name + (p.code ? ' [' + p.code + ']' : '') + (p.price ? ' — ₹' + Number(p.price).toFixed(2) : '');
+            var sel = (pid === currentVal) ? ' selected' : '';
+            html += '<option value="' + escapeHtml(pid) + '" data-price="' + escapeHtml(p.price) + '" data-brand-id="' + escapeHtml(p.brand_id || '') + '" data-tax="' + escapeHtml(p.tax_rate || 0) + '" data-tokens="' + escapeHtml(p.name + ' ' + (p.code || '')) + '"' + sel + '>' + escapeHtml(text) + '</option>';
+        });
+
+        selectEl.innerHTML = html;
+        if (currentVal) {
+            selectEl.value = currentVal;
+        }
+        refreshPicker(selectEl);
+    }
+
+    function bindProductLiveAjaxSearch(selectEl, bid) {
+        if (!hasBootstrapSelect()) return;
+        var $sel = window.jQuery(selectEl);
+
+        $sel.off('shown.bs.select.oossearch').on('shown.bs.select.oossearch', function () {
+            var sp = $sel.data('selectpicker');
+            if (!sp || !sp.$searchbox) return;
+            var $box = sp.$searchbox;
+            $box.off('input.oossearch').on('input.oossearch', function () {
+                var term = String($box.val() || '').trim();
+                clearTimeout(productSearchTimers[bid]);
+                productSearchTimers[bid] = setTimeout(function () {
+                    var brandSel = tbody.querySelector('select.oos-brand[data-block="' + bid + '"]');
+                    var brandId = brandSel ? (brandSel.value || '') : '';
+                    var keepVal = selectEl.value;
+                    var keepMeta = keepVal ? productMetaById[keepVal] : null;
+                    fetchProducts(brandId, term).then(function (items) {
+                        var currentText = String($box.val() || '').trim();
+                        if (currentText !== term) return;
+                        renderProductOptions(selectEl, items, keepMeta);
+                        if (sp.$searchbox) {
+                            sp.$searchbox.val(currentText).trigger('propertychange');
+                        }
+                    });
+                }, 180);
             });
-        }
+        });
     }
 
-    function ensureProductOption(selectEl, productId, label, price, brandId) {
-        if (!productId) return;
-        var pid = String(productId);
-        var existing = selectEl.querySelector('option[value="' + pid.replace(/"/g, '') + '"]');
-        if (!existing) {
-            var opt = document.createElement('option');
-            opt.value = pid;
-            opt.textContent = label || ('Product #' + pid);
-            if (price !== undefined && price !== null && price !== '') {
-                opt.setAttribute('data-price', String(price));
-            }
-            if (brandId) {
-                opt.setAttribute('data-brand-id', String(brandId));
-            }
-            selectEl.appendChild(opt);
-        }
-        selectEl.value = pid;
-        if (window.jQuery && window.jQuery(selectEl).data('select2')) {
-            window.jQuery(selectEl).trigger('change.select2');
-        }
-    }
-
-    function initProductSelect(selectEl, brandId, presetProduct) {
+    function initProductSelect(selectEl, brandId, presetProduct, bid) {
         if (!selectEl) return;
+        if (presetProduct && presetProduct.id) {
+            productMetaById[String(presetProduct.id)] = presetProduct;
+        }
+        initSearchablePicker(selectEl, 'Search lens...');
+        bindProductLiveAjaxSearch(selectEl, bid);
+
         fetchProducts(brandId, '').then(function (items) {
-            var currentVal = (presetProduct && presetProduct.id) ? String(presetProduct.id) : selectEl.value;
-            var html = '<option value="">Select lens...</option>';
-            items.forEach(function (p) {
-                var text = p.name + (p.code ? ' [' + p.code + ']' : '') + (p.price ? ' — ₹' + Number(p.price).toFixed(2) : '');
-                html += '<option value="' + escapeHtml(p.id) + '" data-price="' + escapeHtml(p.price) + '" data-brand-id="' + escapeHtml(p.brand_id || '') + '" data-tax="' + escapeHtml(p.tax_rate || 0) + '">' + escapeHtml(text) + '</option>';
-            });
-            selectEl.innerHTML = html;
-
-            if (presetProduct && presetProduct.id) {
-                ensureProductOption(selectEl, presetProduct.id, presetProduct.text, presetProduct.price, presetProduct.brand_id);
-                productMetaById[String(presetProduct.id)] = presetProduct;
-            } else if (currentVal) {
-                var meta = productMetaById[String(currentVal)];
-                ensureProductOption(selectEl, currentVal, meta ? meta.text : undefined, meta ? meta.price : undefined, meta ? meta.brand_id : undefined);
-            }
-
-            if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
-                var $sel = window.jQuery(selectEl);
-                if ($sel.data('select2')) {
-                    $sel.select2('destroy');
-                }
-                $sel.select2({
-                    width: '100%',
-                    placeholder: 'Search lens...',
-                    allowClear: true,
-                    ajax: {
-                        url: cfg.productsUrl,
-                        dataType: 'json',
-                        delay: 160,
-                        transport: function (params, success, failure) {
-                            // Offline-safe search fallback using cached product list
-                            if (!navigator.onLine) {
-                                var bId = params.data.brand_id || '';
-                                var term = String(params.data.q || '').toLowerCase();
-                                var pool = [];
-                                Object.keys(productCache).forEach(function (k) {
-                                    if (!bId || k.indexOf(String(bId) + '|') === 0) {
-                                        pool = pool.concat(productCache[k] || []);
-                                    }
-                                });
-                                var seen = {};
-                                var filtered = pool.filter(function (p) {
-                                    if (!p || seen[p.id]) return false;
-                                    seen[p.id] = true;
-                                    if (!term) return true;
-                                    return String(p.name || '').toLowerCase().indexOf(term) !== -1
-                                        || String(p.code || '').toLowerCase().indexOf(term) !== -1;
-                                });
-                                success({ items: filtered.slice(0, 50) });
-                                return null;
-                            }
-                            var request = window.jQuery.ajax(params);
-                            request.then(success);
-                            request.fail(failure);
-                            return request;
-                        },
-                        data: function (params) {
-                            var row = selectEl.closest('tr');
-                            var bSel = row ? row.querySelector('.oos-brand') : null;
-                            return {
-                                q: params.term || '',
-                                brand_id: bSel ? (bSel.value || '') : '',
-                                limit: 50
-                            };
-                        },
-                        processResults: function (data) {
-                            var list = (data && Array.isArray(data.items)) ? data.items : [];
-                            indexProductItems(list);
-                            return {
-                                results: list.map(function (p) {
-                                    return {
-                                        id: p.id,
-                                        text: p.name + (p.code ? ' [' + p.code + ']' : '') + (p.price ? ' — ₹' + Number(p.price).toFixed(2) : ''),
-                                        price: p.price,
-                                        brand_id: p.brand_id,
-                                        tax_rate: p.tax_rate
-                                    };
-                                })
-                            };
-                        }
-                    }
-                });
-
-                $sel.off('select2:select.oos').on('select2:select.oos', function (e) {
-                    var d = e.params && e.params.data ? e.params.data : {};
-                    if (d.id) {
-                        productMetaById[String(d.id)] = {
-                            id: d.id,
-                            text: d.text,
-                            price: d.price,
-                            brand_id: d.brand_id,
-                            tax_rate: d.tax_rate
-                        };
-                    }
-                    var bid = selectEl.getAttribute('data-block');
-                    var rateInput = tbody.querySelector('input.oos-rate[data-block="' + bid + '"]');
-                    if (rateInput && d.price !== undefined && d.price !== null) {
-                        rateInput.value = Number(d.price).toFixed(2);
-                    }
-                    if (d.brand_id) {
-                        var brandSel = tbody.querySelector('select.oos-brand[data-block="' + bid + '"]');
-                        if (brandSel && !brandSel.value) {
-                            brandSel.value = String(d.brand_id);
-                            window.jQuery(brandSel).trigger('change.select2');
-                        }
-                    }
-                    recalcBlock(bid);
-                    saveDraftInstant();
-                });
-
-                $sel.off('select2:clear.oos').on('select2:clear.oos', function () {
-                    saveDraftInstant();
-                });
-            }
+            renderProductOptions(selectEl, items, presetProduct);
         });
     }
 
@@ -324,13 +300,13 @@
                 '<input type="text" class="oos-cell-input oos-cell-rx oos-ord-input" data-block="' + bid + '" value="' + escapeHtml(ordLabel) + '" aria-label="Order No">' +
             '</td>' +
             '<td rowspan="2" class="oos-col-customer">' +
-                '<select class="oos-cell-input oos-customer" data-block="' + bid + '" aria-label="Customer">' + buildCustomerOptions() + '</select>' +
+                '<select class="oos-customer" data-block="' + bid + '" aria-label="Customer">' + buildCustomerOptions() + '</select>' +
             '</td>' +
             '<td rowspan="2" class="oos-col-brand">' +
-                '<select class="oos-cell-input oos-brand" data-block="' + bid + '" aria-label="Brand">' + buildBrandOptions() + '</select>' +
+                '<select class="oos-brand" data-block="' + bid + '" aria-label="Brand">' + buildBrandOptions() + '</select>' +
             '</td>' +
             '<td rowspan="2" class="oos-col-product">' +
-                '<select class="oos-cell-input oos-product" data-block="' + bid + '" aria-label="Lens Type / Product"><option value="">Select lens...</option></select>' +
+                '<select class="oos-product" data-block="' + bid + '" aria-label="Lens Type / Product"><option value="">Select lens...</option></select>' +
             '</td>' +
             '<td class="oos-col-eye"><span class="oos-eye-badge oos-eye-re">RE</span></td>' +
             '<td class="oos-col-rx"><input type="text" class="oos-cell-input oos-cell-rx oos-power" data-block="' + bid + '" data-eye="re" data-field="sph" placeholder="0.00" aria-label="RE SPH"></td>' +
@@ -407,8 +383,8 @@
             });
         }
 
-        initSelect2(custSel, 'Customer...');
-        initSelect2(brandSel, 'All brands');
+        initSearchablePicker(custSel, 'Search customer...');
+        initSearchablePicker(brandSel, 'All Brands');
 
         var presetProduct = (initialData && initialData.product_id) ? {
             id: initialData.product_id,
@@ -417,26 +393,35 @@
             brand_id: initialData.brand_id || null
         } : null;
 
-        initProductSelect(prodSel, initialData && initialData.brand_id ? initialData.brand_id : '', presetProduct);
+        initProductSelect(prodSel, initialData && initialData.brand_id ? initialData.brand_id : '', presetProduct, bid);
 
         if (window.jQuery) {
-            window.jQuery(custSel).on('change.oos select2:clear.oos', function () {
+            window.jQuery(custSel).off('changed.bs.select.oos change.oos').on('changed.bs.select.oos change.oos', function () {
                 recalcSummary();
                 saveDraftInstant();
             });
-            window.jQuery(brandSel).on('change.oos select2:clear.oos', function () {
+            window.jQuery(brandSel).off('changed.bs.select.oos change.oos').on('changed.bs.select.oos change.oos', function () {
                 if (restoring) return;
                 prodSel.value = '';
-                initProductSelect(prodSel, brandSel.value || '', null);
+                fetchProducts(brandSel.value || '', '').then(function (items) {
+                    renderProductOptions(prodSel, items, null);
+                });
                 saveDraftInstant();
             });
-            window.jQuery(prodSel).on('change.oos', function () {
+            window.jQuery(prodSel).off('changed.bs.select.oos change.oos').on('changed.bs.select.oos change.oos', function () {
                 var opt = prodSel.options[prodSel.selectedIndex];
-                if (opt && opt.dataset && opt.dataset.price) {
-                    var rateInput = trRe.querySelector('.oos-rate');
-                    if (rateInput && (!rateInput.value || Number(rateInput.value) === 0)) {
+                var pid = prodSel.value;
+                var rateInput = trRe.querySelector('.oos-rate');
+                if (opt && opt.dataset && opt.dataset.price !== undefined && opt.dataset.price !== '') {
+                    if (rateInput) {
                         rateInput.value = Number(opt.dataset.price).toFixed(2);
                     }
+                } else if (pid && productMetaById[pid] && rateInput) {
+                    rateInput.value = Number(productMetaById[pid].price || 0).toFixed(2);
+                }
+                if (opt && opt.dataset && opt.dataset.brandId && !brandSel.value) {
+                    brandSel.value = String(opt.dataset.brandId);
+                    refreshPicker(brandSel);
                 }
                 recalcBlock(bid);
                 saveDraftInstant();
@@ -449,12 +434,12 @@
         }
         if (focusCustomer) {
             setTimeout(function () {
-                if (window.jQuery && window.jQuery(custSel).data('select2')) {
-                    window.jQuery(custSel).select2('open');
+                if (hasBootstrapSelect() && window.jQuery(custSel).data('selectpicker')) {
+                    window.jQuery(custSel).selectpicker('toggle');
                 } else {
                     custSel.focus();
                 }
-            }, 30);
+            }, 40);
         }
     }
 
@@ -637,7 +622,31 @@
         }
     }
 
+    function destroyBlockPickers(bid) {
+        if (!hasBootstrapSelect()) return;
+        tbody.querySelectorAll('select[data-block="' + bid + '"]').forEach(function (sel) {
+            var $sel = window.jQuery(sel);
+            if ($sel.data('selectpicker')) {
+                $sel.selectpicker('destroy');
+            }
+        });
+    }
+
+    function destroyAllPickers() {
+        if (!hasBootstrapSelect()) return;
+        tbody.querySelectorAll('select').forEach(function (sel) {
+            var $sel = window.jQuery(sel);
+            if ($sel.data('selectpicker')) {
+                $sel.selectpicker('destroy');
+            }
+        });
+    }
+
     function restoreDraftOrBoot() {
+        // Make header dropdowns searchable too
+        initSearchablePicker(document.getElementById('oos-warehouse'), 'Select warehouse...');
+        initSearchablePicker(document.getElementById('oos-group-by'), 'Creation mode');
+
         var restored = false;
         try {
             var raw = localStorage.getItem(DRAFT_KEY);
@@ -651,10 +660,11 @@
                     var labEl = document.getElementById('oos-auto-lab');
 
                     if (dateEl && state.business_date) dateEl.value = state.business_date;
-                    if (whEl && state.warehouse_id) whEl.value = String(state.warehouse_id);
-                    if (groupEl && state.group_by) groupEl.value = state.group_by;
+                    if (whEl && state.warehouse_id) { whEl.value = String(state.warehouse_id); refreshPicker(whEl); }
+                    if (groupEl && state.group_by) { groupEl.value = state.group_by; refreshPicker(groupEl); }
                     if (labEl && typeof state.auto_lab_no === 'boolean') labEl.checked = state.auto_lab_no;
 
+                    destroyAllPickers();
                     tbody.innerHTML = '';
                     rowCounter = 0;
                     state.rows.forEach(function (r) {
@@ -671,6 +681,7 @@
 
         if (!restored) {
             restoring = true;
+            destroyAllPickers();
             tbody.innerHTML = '';
             rowCounter = 0;
             for (var i = 0; i < 6; i++) {
@@ -820,6 +831,7 @@
                     keyEl.value = 'oos-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
                 }
                 restoring = true;
+                destroyAllPickers();
                 tbody.innerHTML = '';
                 rowCounter = 0;
                 for (var i = 0; i < 6; i++) {
@@ -923,7 +935,6 @@
         saveDraftInstant();
     });
 
-    // Save header changes instantly
     ['oos-date', 'oos-warehouse', 'oos-group-by', 'oos-auto-lab'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) {
@@ -954,6 +965,7 @@
                 saveDraftInstant();
                 return;
             }
+            destroyBlockPickers(bid);
             tbody.querySelectorAll('tr[data-block="' + bid + '"]').forEach(function (tr) { tr.remove(); });
             recalcSummary();
             saveDraftInstant();
@@ -1018,6 +1030,7 @@
             clearErrors();
             clearDraftStorage();
             restoring = true;
+            destroyAllPickers();
             tbody.innerHTML = '';
             rowCounter = 0;
             for (var i = 0; i < 6; i++) {
@@ -1028,6 +1041,10 @@
         });
     }
 
-    // Boot: restore any saved offline draft instantly, else load 6 ready order blocks
-    restoreDraftOrBoot();
+    // Boot after jQuery/bootstrap-select are ready
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', restoreDraftOrBoot);
+    } else {
+        restoreDraftOrBoot();
+    }
 })();
