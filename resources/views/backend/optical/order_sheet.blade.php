@@ -96,13 +96,13 @@
                         <th class="oos-col-customer">Customer / Shop *</th>
                         <th class="oos-col-brand">Brand</th>
                         <th class="oos-col-type">Type</th>
-                        <th class="oos-col-product">Lens / Product *</th>
+                        <th class="oos-col-product">Lens / Product</th>
                         <th class="oos-col-eye">Eye</th>
                         <th class="oos-col-rx text-center">SPH</th>
                         <th class="oos-col-rx text-center">CYL</th>
                         <th class="oos-col-axis text-center">AXIS &deg;</th>
                         <th class="oos-col-rx text-center">ADD</th>
-                        <th class="oos-col-qty text-center">Qty (P)</th>
+                        <th class="oos-col-qty text-center">Pair?</th>
                         <th class="oos-col-spec">SRC / Dia</th>
                         <th class="oos-col-rate text-right">Rate</th>
                         <th class="oos-col-disc text-right">Disc &#8377;</th>

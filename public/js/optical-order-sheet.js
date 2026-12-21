@@ -336,8 +336,11 @@
             '<td class="oos-col-axis"><input type="text" class="oos-cell-input oos-cell-rx oos-axis" data-block="' + bid + '" data-eye="re" data-field="axis" placeholder="0-180" aria-label="RE AXIS"></td>' +
             '<td class="oos-col-rx"><input type="text" class="oos-cell-input oos-cell-rx oos-power" data-block="' + bid + '" data-eye="re" data-field="addition" placeholder="ADD" aria-label="RE ADD"></td>' +
             '<td rowspan="2" class="oos-col-qty">' +
-                '<input type="number" step="0.5" min="0.5" class="oos-cell-input oos-cell-num oos-qty" data-block="' + bid + '" placeholder="auto" aria-label="Pair Qty">' +
-                '<div class="oos-row-meta"><span class="oos-qty-hint" data-block="' + bid + '">0P</span></div>' +
+                '<label class="oos-pair-toggle" title="Checked = Pair (1P full rate), Unchecked = Single (0.5P half rate)">' +
+                    '<input type="checkbox" class="oos-is-pair" data-block="' + bid + '" data-manual="0">' +
+                    '<span class="oos-pair-label" data-block="' + bid + '">Single</span>' +
+                '</label>' +
+                '<div class="oos-row-meta justify-content-center"><span class="oos-qty-hint" data-block="' + bid + '">0P</span></div>' +
             '</td>' +
             '<td rowspan="2" class="oos-col-spec">' +
                 '<input type="text" class="oos-cell-input oos-src-unc" data-block="' + bid + '" placeholder="65 thin" aria-label="SRC/UNC">' +
@@ -388,7 +391,11 @@
                 var el = trRe.querySelector(sel);
                 if (el && val !== undefined && val !== null) el.value = String(val);
             };
-            setVal('.oos-qty', initialData.qty);
+            var pairEl = trRe.querySelector('.oos-is-pair');
+            if (pairEl && typeof initialData.is_pair === 'boolean') {
+                pairEl.checked = initialData.is_pair;
+                pairEl.setAttribute('data-manual', initialData.pair_manual ? '1' : '0');
+            }
             setVal('.oos-src-unc', initialData.src_unc);
             setVal('.oos-dia', initialData.dia);
             setVal('.oos-rate', initialData.unit_rate);
@@ -511,18 +518,27 @@
     }
 
     function blockQty(bid) {
-        var qtyInput = tbody.querySelector('input.oos-qty[data-block="' + bid + '"]');
-        var manual = qtyInput && qtyInput.value.trim() !== '' ? parseFloat(qtyInput.value) : NaN;
-        if (!isNaN(manual) && manual > 0) return manual;
         var re = blockHasEye(bid, 're');
         var le = blockHasEye(bid, 'le');
-        if (re && le) return 1.0;
-        if (re || le) return 0.5;
-        return 0;
+        var pairEl = tbody.querySelector('input.oos-is-pair[data-block="' + bid + '"]');
+
+        if (pairEl && pairEl.getAttribute('data-manual') !== '1') {
+            pairEl.checked = (re && le);
+        }
+
+        if (!re && !le && (!pairEl || pairEl.getAttribute('data-manual') !== '1')) {
+            return 0;
+        }
+        return (pairEl && pairEl.checked) ? 1.0 : 0.5;
     }
 
     function recalcBlock(bid) {
         var q = blockQty(bid);
+        var pairEl = tbody.querySelector('input.oos-is-pair[data-block="' + bid + '"]');
+        var pairLabel = tbody.querySelector('.oos-pair-label[data-block="' + bid + '"]');
+        if (pairLabel) {
+            pairLabel.textContent = (pairEl && pairEl.checked) ? 'Pair' : 'Single';
+        }
         var qtyHint = tbody.querySelector('.oos-qty-hint[data-block="' + bid + '"]');
         if (qtyHint) {
             qtyHint.textContent = q > 0 ? (q + 'P') : '0P';
@@ -606,6 +622,7 @@
                 return el ? el.value : '';
             };
 
+            var pairEl = tbody.querySelector('input.oos-is-pair[data-block="' + bid + '"]');
             return {
                 sheet_ord_no: gv('input.oos-ord-input'),
                 customer_id: custEl ? custEl.value : '',
@@ -613,7 +630,8 @@
                 product_type_id: typeEl ? typeEl.value : '',
                 product_id: prodVal,
                 product_text: prodText,
-                qty: gv('input.oos-qty'),
+                is_pair: pairEl ? !!pairEl.checked : false,
+                pair_manual: pairEl ? pairEl.getAttribute('data-manual') === '1' : false,
                 unit_rate: gv('input.oos-rate'),
                 discount: gv('input.oos-discount'),
                 src_unc: gv('input.oos-src-unc'),
@@ -637,7 +655,7 @@
     function hasMeaningfulDraftData(state) {
         if (!state || !Array.isArray(state.rows)) return false;
         return state.rows.some(function (r) {
-            if (r.customer_id || r.brand_id || r.product_type_id || r.product_id || r.qty || r.unit_rate || r.discount || r.src_unc || r.dia || r.customer_order_no || r.remark) {
+            if (r.customer_id || r.brand_id || r.product_type_id || r.product_id || r.pair_manual || r.unit_rate || r.discount || r.src_unc || r.dia || r.customer_order_no || r.remark) {
                 return true;
             }
             var eyes = r.eyes || {};
@@ -770,7 +788,7 @@
             var brandEl = tbody.querySelector('select.oos-brand[data-block="' + bid + '"]');
             var typeEl = tbody.querySelector('select.oos-type[data-block="' + bid + '"]');
             var prodEl = tbody.querySelector('select.oos-product[data-block="' + bid + '"]');
-            var qtyEl = tbody.querySelector('input.oos-qty[data-block="' + bid + '"]');
+            var pairEl = tbody.querySelector('input.oos-is-pair[data-block="' + bid + '"]');
             var rateEl = tbody.querySelector('input.oos-rate[data-block="' + bid + '"]');
             var discEl = tbody.querySelector('input.oos-discount[data-block="' + bid + '"]');
             var srcEl = tbody.querySelector('input.oos-src-unc[data-block="' + bid + '"]');
@@ -798,7 +816,8 @@
                 brand_id: brandEl && brandEl.value ? parseInt(brandEl.value, 10) : null,
                 product_type_id: typeEl && typeEl.value ? parseInt(typeEl.value, 10) : null,
                 product_id: prodEl && prodEl.value ? parseInt(prodEl.value, 10) : '',
-                qty: qtyEl && qtyEl.value !== '' ? parseFloat(qtyEl.value) : null,
+                is_pair: pairEl ? !!pairEl.checked : null,
+                qty: null,
                 unit_rate: rateEl && rateEl.value !== '' ? parseFloat(rateEl.value) : null,
                 discount: discEl && discEl.value !== '' ? parseFloat(discEl.value) : 0,
                 src_unc: srcEl ? srcEl.value.trim() : '',
@@ -981,7 +1000,12 @@
         saveDraftInstant();
     });
 
-    tbody.addEventListener('change', function () {
+    tbody.addEventListener('change', function (e) {
+        var t = e.target;
+        if (t.classList.contains('oos-is-pair')) {
+            t.setAttribute('data-manual', '1');
+            recalcBlock(t.getAttribute('data-block'));
+        }
         saveDraftInstant();
     });
 
