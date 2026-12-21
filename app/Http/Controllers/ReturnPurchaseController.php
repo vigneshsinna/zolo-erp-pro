@@ -612,7 +612,7 @@ class ReturnPurchaseController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchase-return-edit')){
             $lims_supplier_list = Supplier::where('is_active',true)->get();
             $lims_warehouse_list = Warehouse::where('is_active',true)->get();

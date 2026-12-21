@@ -20,7 +20,7 @@ class BillerController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('billers-index')) {
             $permissions = Role::findByName($role->name)->permissions;
             foreach ($permissions as $permission)
@@ -36,7 +36,7 @@ class BillerController extends Controller
 
     public function create()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('billers-add'))
             return view('backend.biller.create');
         else
@@ -89,7 +89,7 @@ class BillerController extends Controller
 
     public function edit($id)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('billers-edit')) {
             $lims_biller_data = Biller::where('id',$id)->first();
             return view('backend.biller.edit',compact('lims_biller_data'));

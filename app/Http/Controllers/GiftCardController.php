@@ -19,7 +19,7 @@ class GiftCardController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('unit')) {
             $lims_customer_list = Customer::where('is_active', true)->get();
             $lims_user_list = User::where('is_active', true)->get();

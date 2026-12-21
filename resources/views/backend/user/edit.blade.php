@@ -101,17 +101,45 @@
                                           @endforeach
                                         </select>
                                     </div>
-                                    @if(!empty($company_branches) && count($company_branches))
+                                    @if(!empty($can_manage_branches) && !empty($company_branches) && count($company_branches))
                                     <div class="form-group" id="branch-access">
-                                        <label>Branch access *</label>
+                                        <label>Branch Access &amp; Branch Admin Role *</label>
                                         <input type="hidden" name="branch_access" value="1">
-                                        @foreach($company_branches as $branch)
-                                        <div class="custom-control custom-checkbox">
-                                            <input type="checkbox" class="custom-control-input" id="branch-{{ $branch->id }}" name="branch_ids[]" value="{{ $branch->id }}" @checked(in_array($branch->id, $user_branch_ids))>
-                                            <label class="custom-control-label" for="branch-{{ $branch->id }}">{{ $branch->name }} ({{ $branch->code }})</label>
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered mb-1">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Branch</th>
+                                                        <th>Role in Branch</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                @foreach($company_branches as $branch)
+                                                    @php
+                                                        $checked = in_array($branch->id, $user_branch_ids);
+                                                        $overrideRole = $user_branch_roles[$branch->id] ?? null;
+                                                    @endphp
+                                                    <tr>
+                                                        <td>
+                                                            <div class="custom-control custom-checkbox">
+                                                                <input type="checkbox" class="custom-control-input branch-access-cb" id="branch-{{ $branch->id }}" name="branch_ids[]" value="{{ $branch->id }}" data-branch-role-target="branch-role-{{ $branch->id }}" @checked($checked)>
+                                                                <label class="custom-control-label" for="branch-{{ $branch->id }}">{{ $branch->name }} <small class="text-muted">({{ $branch->code }})</small></label>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <select name="branch_roles[{{ $branch->id }}]" id="branch-role-{{ $branch->id }}" class="form-control form-control-sm" @disabled(!$checked)>
+                                                                <option value="" @selected($overrideRole === null)>Inherit User Role</option>
+                                                                @foreach($lims_role_list as $r)
+                                                                    <option value="{{ $r->id }}" @selected($overrideRole !== null && (int) $overrideRole === (int) $r->id)>{{ (int) $r->id === 1 ? 'Branch Admin (Admin)' : $r->name }}</option>
+                                                                @endforeach
+                                                            </select>
+                                                        </td>
+                                                    </tr>
+                                                @endforeach
+                                                </tbody>
+                                            </table>
                                         </div>
-                                        @endforeach
-                                        <small class="text-muted">The user can open, post and report only in the ticked branches of this company.</small>
+                                        <small class="text-muted">The user can open, post and report only in ticked branches. Choose <strong>Branch Admin (Admin)</strong> to make them admin of that specific branch.</small>
                                     </div>
                                     @endif
                                 </div>
@@ -163,6 +191,13 @@
       $.get('../genpass', function(data){
         $("input[name='password']").val(data);
       });
+    });
+
+    $('.branch-access-cb').on('change', function () {
+        var target = $('#' + $(this).data('branch-role-target'));
+        if (target.length) {
+            target.prop('disabled', !this.checked);
+        }
     });
 
 </script>

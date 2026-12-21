@@ -183,6 +183,9 @@
                 @if($nav->allows('sales-index'))
                     <li id="sale-list-menu"><a href="{{route('sales.index')}}" data-keywords="invoice sale">Sales Bills</a></li>
                     @if(config('commercial.enabled'))<li><a href="{{ route('sales.index', ['orders' => 1]) }}" data-keywords="so">Sales Orders</a></li>@endif
+                    @if(config('commercial.enabled') && $navigationContext && \App\Services\Industry\IndustryProfileService::isOptical($navigationContext))
+                        <li id="optical-order-sheet-menu"><a href="{{ route('commercial.optical.order_sheet.index') }}" data-keywords="optical rx order sheet lens phone intake">Fast Order Sheet</a></li>
+                    @endif
                 @endif
                 @if($nav->allows('sale-payment-add'))
                     <li id="sale-payment-menu"><a href="{{ route('dues.index', ['tab' => 'sales']) }}" data-keywords="payment receipt customer due">Payments &amp; Receipts</a></li>

@@ -169,13 +169,19 @@ class ProductController extends Controller
             $field_names[] = str_replace(" ", "_", strtolower($fieldName));
         }
 
-        // Base query with relation
-        $baseQuery = Product::with('category', 'brand', 'unit')->select('products.*')
-            ->selectSub(clone $visibleStock, 'visible_stock_qty')->where('products.is_active', true);
-        if ($request->input('stock_filter') === 'with') {
+        // Base query with eager-loaded relations; attach correlated stock subquery only when filtering or sorting by stock.
+        $stockFilter = $request->input('stock_filter', 'all');
+        $needsStockInQuery = ($order === 'visible_stock_qty') || in_array($stockFilter, ['with', 'without'], true);
+        $baseQuery = Product::with('category', 'brand', 'unit', 'tax')
+            ->select('products.*')
+            ->where('products.is_active', true);
+        if ($needsStockInQuery) {
+            $baseQuery->selectSub(clone $visibleStock, 'visible_stock_qty');
+        }
+        if ($stockFilter === 'with') {
             $baseQuery->where(clone $visibleStock, '>', 0);
         }
-        if ($request->input('stock_filter') === 'without') {
+        if ($stockFilter === 'without') {
             $baseQuery->where(clone $visibleStock, '<=', 0);
         }
 
@@ -215,39 +221,31 @@ class ProductController extends Controller
         $search = $request->input('search.value');
 
         if (!empty($search)) {
+            $brandIds = Brand::where('title', 'LIKE', "%{$search}%")->pluck('id');
+            $categoryIds = Category::where('name', 'LIKE', "%{$search}%")->pluck('id');
 
-            $productIds = Product::query()
-                ->where('name', 'LIKE', "%{$search}%")
-                ->orWhere('code', 'LIKE', "%{$search}%")
-                ->pluck('id');
+            $query->where(function ($q) use ($brandIds, $categoryIds, $field_names, $search) {
+                $q->where('products.name', 'LIKE', "%{$search}%")
+                    ->orWhere('products.code', 'LIKE', "%{$search}%")
+                    ->orWhereExists(function ($sub) use ($search) {
+                        $sub->selectRaw('1')
+                            ->from('product_variants')
+                            ->whereColumn('product_variants.product_id', 'products.id')
+                            ->where('product_variants.item_code', 'LIKE', "%{$search}%");
+                    })
+                    ->orWhereExists(function ($sub) use ($search) {
+                        $sub->selectRaw('1')
+                            ->from('product_purchases')
+                            ->whereColumn('product_purchases.product_id', 'products.id')
+                            ->where('product_purchases.imei_number', 'LIKE', "%{$search}%");
+                    });
 
-            $variantIds = ProductVariant::where('item_code', 'LIKE', "%{$search}%")
-                ->pluck('product_id');
-
-            $imeiIds = ProductPurchase::where('imei_number', 'LIKE', "%{$search}%")
-                ->pluck('product_id');
-
-            $brandIds = Brand::where('title', 'LIKE', "%{$search}%")
-                ->pluck('id');
-
-            $categoryIds = Category::where('name', 'LIKE', "%{$search}%")
-                ->pluck('id');
-
-            $query->where(function ($q) use ($productIds, $variantIds, $imeiIds, $brandIds, $categoryIds, $field_names, $search) {
-                if ($productIds->isNotEmpty())
-                    $q->whereIn('products.id', $productIds);
-
-                if ($variantIds->isNotEmpty())
-                    $q->orWhereIn('products.id', $variantIds);
-
-                if ($imeiIds->isNotEmpty())
-                    $q->orWhereIn('products.id', $imeiIds);
-
-                if ($brandIds->isNotEmpty())
+                if ($brandIds->isNotEmpty()) {
                     $q->orWhereIn('products.brand_id', $brandIds);
-
-                if ($categoryIds->isNotEmpty())
+                }
+                if ($categoryIds->isNotEmpty()) {
                     $q->orWhereIn('products.category_id', $categoryIds);
+                }
 
                 // custom fields
                 foreach ($field_names as $field_name) {
@@ -256,11 +254,7 @@ class ProductController extends Controller
                 }
             });
 
-
-
-            // FIX: distinct() without column
-            $totalFiltered = $search ? (clone $query)->distinct()->count('products.id') : $totalData;
-
+            $totalFiltered = (clone $query)->count('products.id');
         }
 
         // Pagination + ordering
@@ -270,6 +264,27 @@ class ProductController extends Controller
         $query->orderBy($order, $dir);
 
         $products = $query->get();
+
+        // When stock wasn't needed for filtering/sorting, aggregate stock only for the current page in one query.
+        if (!$needsStockInQuery && $products->isNotEmpty()) {
+            $pageProductIds = $products->pluck('id')->all();
+            $stockByProduct = Product_Warehouse::query()
+                ->when($context, fn ($q) => $q->forCompany($context))
+                ->when($warehouse_id > 0, fn ($q) => $q->where('product_warehouse.warehouse_id', $warehouse_id))
+                ->when($context && $warehouse_id === 0, fn ($q) => $allowedWarehouseIds === []
+                    ? $q->whereRaw('1 = 0')
+                    : $q->whereIn('product_warehouse.warehouse_id', $allowedWarehouseIds))
+                ->whereIn('product_warehouse.product_id', $pageProductIds)
+                ->groupBy('product_warehouse.product_id')
+                ->selectRaw('product_warehouse.product_id, COALESCE(SUM(product_warehouse.qty), 0) as total_qty')
+                ->pluck('total_qty', 'product_id');
+
+            foreach ($products as $product) {
+                $product->visible_stock_qty = $stockByProduct[$product->id] ?? 0;
+            }
+        }
+
+        $effectiveRoleId = $this->effectiveRoleId();
 
         // Data formatting
         $data = [];
@@ -310,7 +325,7 @@ class ProductController extends Controller
 
             if (config('currency_position') == 'prefix') {
                 $stock_worth_price = config('currency').' '.($nestedData['qty'] * $product->price);
-                if(Auth::user()->role_id <= 2)
+                if($effectiveRoleId <= 2)
                     $stock_worth_cost = config('currency').' '.($nestedData['qty'] * $product->cost);
                 else
                     $stock_worth_cost = '****';
@@ -318,7 +333,7 @@ class ProductController extends Controller
                 $nestedData['stock_worth'] = $stock_worth_price.' / '.$stock_worth_cost;
             } else {
                 $stock_worth_price = ($nestedData['qty'] * $product->price).' '.config('currency');
-                if(Auth::user()->role_id <= 2)
+                if($effectiveRoleId <= 2)
                     $stock_worth_cost = ($nestedData['qty'] * $product->cost).' '.config('currency');
                 else
                     $stock_worth_cost = '****';
@@ -388,7 +403,7 @@ class ProductController extends Controller
 
 
             // Extra product details
-            $tax = $product->tax_id ? (Tax::find($product->tax_id)->name ?? "N/A") : "N/A";
+            $tax = $product->tax?->name ?? "N/A";
             $tax_method = $product->tax_method == 1 ? __('db.Exclusive') : __('db.Inclusive');
 
             $nestedData['product'] = array(
@@ -430,8 +445,8 @@ class ProductController extends Controller
 
     public function create()
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
-        if ($role->hasPermissionTo('products-add')){
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
+        if ($role && $role->hasPermissionTo('products-add')){
             $lims_product_list_without_variant = $this->productWithoutVariant();
             $lims_product_list_with_variant = $this->productWithVariant();
             $lims_brand_list = Brand::where('is_active', true)->get();
@@ -831,8 +846,8 @@ class ProductController extends Controller
 
     public function history(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
-        if($role->hasPermissionTo('product_history')) {
+        $role = Role::find($this->effectiveRoleId());
+        if($role && $role->hasPermissionTo('product_history')) {
             if($request->input('warehouse_id'))
                 $warehouse_id = $request->input('warehouse_id');
             else
@@ -895,7 +910,7 @@ class ProductController extends Controller
             ->whereDate('sales.created_at', '<=' ,$request->input('ending_date'));
         if($warehouse_id)
             $q = $q->where('warehouse_id', $warehouse_id);
-        if(Auth::user()->role_id > 2 && config('staff_access') == 'own')
+        if($this->effectiveRoleId() > 2 && config('staff_access') == 'own')
             $q = $q->where('sales.user_id', Auth::id());
 
         $totalData = $q->count();
@@ -923,7 +938,7 @@ class ProductController extends Controller
         {
             $search = $request->input('search.value');
             $q = $q->whereDate('sales.created_at', '=' , date('Y-m-d', strtotime(str_replace('/', '-', $search))));
-            if(Auth::user()->role_id > 2 && config('staff_access') == 'own') {
+            if($this->effectiveRoleId() > 2 && config('staff_access') == 'own') {
                 $sales =  $q->orwhere([
                                 ['sales.reference_no', 'LIKE', "%{$search}%"],
                                 ['sales.user_id', Auth::id()]
@@ -995,7 +1010,7 @@ class ProductController extends Controller
             ->whereDate('purchases.created_at', '<=' ,$request->input('ending_date'));
         if($warehouse_id)
             $q = $q->where('warehouse_id', $warehouse_id);
-        if(Auth::user()->role_id > 2 && config('staff_access') == 'own')
+        if($this->effectiveRoleId() > 2 && config('staff_access') == 'own')
             $q = $q->where('purchases.user_id', Auth::id());
 
         $totalData = $q->count();
@@ -1023,7 +1038,7 @@ class ProductController extends Controller
         {
             $search = $request->input('search.value');
             $q = $q->whereDate('purchases.created_at', '=' , date('Y-m-d', strtotime(str_replace('/', '-', $search))));
-            if(Auth::user()->role_id > 2 && config('staff_access') == 'own') {
+            if($this->effectiveRoleId() > 2 && config('staff_access') == 'own') {
                 $purchases =  $q->select($purchaseSelect)
                             ->orwhere([
                                 ['purchases.reference_no', 'LIKE', "%{$search}%"],
@@ -1119,7 +1134,7 @@ class ProductController extends Controller
             ->whereDate('returns.created_at', '<=' ,$request->input('ending_date'));
         if($warehouse_id)
             $q = $q->where('warehouse_id', $warehouse_id);
-        if(Auth::user()->role_id > 2 && config('staff_access') == 'own')
+        if($this->effectiveRoleId() > 2 && config('staff_access') == 'own')
             $q = $q->where('returns.user_id', Auth::id());
 
         $totalData = $q->count();
@@ -1144,7 +1159,7 @@ class ProductController extends Controller
         {
             $search = $request->input('search.value');
             $q = $q->whereDate('returns.created_at', '=' , date('Y-m-d', strtotime(str_replace('/', '-', $search))));
-            if(Auth::user()->role_id > 2 && config('staff_access') == 'own') {
+            if($this->effectiveRoleId() > 2 && config('staff_access') == 'own') {
                 $returnss =  $q->select('returns.id', 'returns.reference_no', 'returns.created_at', 'customers.name as customer_name', 'customers.phone_number as customer_number', 'warehouses.name as warehouse_name', 'product_returns.qty', 'product_returns.sale_unit_id', 'product_returns.total')
                             ->orwhere([
                                 ['returns.reference_no', 'LIKE', "%{$search}%"],
@@ -1211,7 +1226,7 @@ class ProductController extends Controller
             ->whereDate('return_purchases.created_at', '<=' ,$request->input('ending_date'));
         if($warehouse_id)
             $q = $q->where('warehouse_id', $warehouse_id);
-        if(Auth::user()->role_id > 2 && config('staff_access') == 'own')
+        if($this->effectiveRoleId() > 2 && config('staff_access') == 'own')
             $q = $q->where('return_purchases.user_id', Auth::id());
 
         $totalData = $q->count();
@@ -1238,7 +1253,7 @@ class ProductController extends Controller
             $search = $request->input('search.value');
             $q = $q->whereDate('return_purchases.created_at', '=' , date('Y-m-d', strtotime(str_replace('/', '-', $search))));
 
-            if(Auth::user()->role_id > 2 && config('staff_access') == 'own') {
+            if($this->effectiveRoleId() > 2 && config('staff_access') == 'own') {
                 $return_purchases =  $q->orwhere([
                                         ['return_purchases.reference_no', 'LIKE', "%{$search}%"],
                                         ['return_purchases.user_id', Auth::id()]
@@ -1290,7 +1305,7 @@ class ProductController extends Controller
 
     public function variantData($id)
     {
-        if(Auth::user()->role_id > 2) {
+        if($this->effectiveRoleId() > 2) {
             return ProductVariant::join('variants', 'product_variants.variant_id', '=', 'variants.id')
                 ->join('product_warehouse', function($join) {
                     $join->on('product_variants.product_id', '=', 'product_warehouse.product_id');
@@ -1315,8 +1330,8 @@ class ProductController extends Controller
 
     public function edit($id)
     {
-        $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
-        if ($role->hasPermissionTo('products-edit')) {
+        $role = Role::firstOrCreate(['id' => $this->effectiveRoleId()]);
+        if ($role && $role->hasPermissionTo('products-edit')) {
             $lims_product_list_without_variant = $this->productWithoutVariant();
             $lims_product_list_with_variant = $this->productWithVariant();
             $lims_brand_list = Brand::where('is_active', true)->get();

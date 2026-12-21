@@ -29,7 +29,7 @@ class PayrollController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if(!$role->hasPermissionTo('payroll')){
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
         }

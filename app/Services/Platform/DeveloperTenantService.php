@@ -36,15 +36,63 @@ class DeveloperTenantService
             ? DB::table('company_menu_switches')->groupBy('company_id')->selectRaw('company_id, COUNT(*) as total')->pluck('total', 'company_id')
             : collect();
 
+        $hasOwnerCol = Schema::hasColumn('companies', 'owner_user_id');
+        $ownerUserIds = $hasOwnerCol
+            ? $companies->pluck('owner_user_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all()
+            : [];
+        $ownerUsers = $ownerUserIds !== []
+            ? DB::table('users')->whereIn('id', $ownerUserIds)->where('is_deleted', false)
+                ->get(['id', 'name', 'email', 'role_id'])->keyBy('id')
+            : collect();
+
+        $fallbackOwners = collect();
+        if (Schema::hasTable('company_user') && Schema::hasTable('users')) {
+            $hasSeatCol = Schema::hasColumn('company_user', 'seat_type');
+            $hasDevCol = Schema::hasColumn('users', 'is_developer');
+            $hasCuActiveCol = Schema::hasColumn('company_user', 'is_active');
+            $fallbackQuery = DB::table('company_user as cu')
+                ->join('users as u', 'u.id', '=', 'cu.user_id')
+                ->where('u.is_deleted', false)
+                ->when($hasDevCol, fn ($q) => $q->where('u.is_developer', false))
+                ->when($hasCuActiveCol, fn ($q) => $q->where('cu.is_active', true))
+                ->where(function ($q) use ($hasSeatCol) {
+                    $q->whereIn('u.role_id', [1, 2]);
+                    if ($hasSeatCol) {
+                        $q->orWhere('cu.seat_type', 'tenant_admin');
+                    }
+                })
+                ->orderByRaw('CASE WHEN u.role_id = 1 THEN 0 WHEN u.role_id = 2 THEN 1 ELSE 2 END')
+                ->orderBy('u.id')
+                ->select(['cu.company_id', 'u.id', 'u.name', 'u.email', 'u.role_id']);
+            foreach ($fallbackQuery->get() as $row) {
+                if (!$fallbackOwners->has($row->company_id)) {
+                    $fallbackOwners->put($row->company_id, $row);
+                }
+            }
+        }
+
         $totalModules = count(CapabilityCatalog::DEFINITIONS);
 
-        return $companies->map(function (Company $company) use ($names, $profiles, $switchesCount, $totalModules) {
+        return $companies->map(function (Company $company) use ($names, $profiles, $switchesCount, $totalModules, $hasOwnerCol, $ownerUsers, $fallbackOwners) {
             $baseName = $company->trade_name ?: $company->legal_name;
             $label = $baseName.(($names[$baseName] ?? 0) > 1 ? ' #'.$company->id : '');
             $license = $this->licenses->snapshot($company->id);
             $usage = $this->licenses->quotaUsage($company->id);
             $profile = $profiles->get($company->id);
             $licensedModules = count(array_filter($license['modules'], fn ($m) => !empty($m['licensed'])));
+
+            $ownerRow = ($hasOwnerCol && $company->owner_user_id)
+                ? $ownerUsers->get((int) $company->owner_user_id)
+                : null;
+            if (!$ownerRow) {
+                $ownerRow = $fallbackOwners->get($company->id);
+            }
+            $ownerRoleId = $ownerRow ? (int) $ownerRow->role_id : null;
+            $ownerRoleLabel = match ($ownerRoleId) {
+                1 => 'Super Admin',
+                2 => 'Owner',
+                default => $ownerRow ? 'Admin' : 'Unassigned',
+            };
 
             return [
                 'id' => $company->id,
@@ -56,6 +104,11 @@ class DeveloperTenantService
                 'group_id' => $company->company_group_id ? (int) $company->company_group_id : null,
                 'group_name' => $company->group?->name,
                 'group_code' => $company->group?->code,
+                'owner_user_id' => $ownerRow ? (int) $ownerRow->id : null,
+                'owner_name' => $ownerRow?->name,
+                'owner_email' => $ownerRow?->email,
+                'owner_role_id' => $ownerRoleId,
+                'owner_role_label' => $ownerRoleLabel,
                 'industry' => $profile->profile_key ?? 'general_trading',
                 'industry_label' => CapabilityCatalog::PROFILES[$profile->profile_key ?? 'general_trading'][0] ?? 'General Trading',
                 'subtype' => $profile->subtype ?? null,
@@ -303,7 +356,7 @@ class DeveloperTenantService
         return $company->fresh('group');
     }
 
-    /** @return array{branches: Collection, warehouses: Collection, members: Collection} */
+    /** @return array{owner_user_id: ?int, branches: Collection, warehouses: Collection, members: Collection} */
     public function companyBranchesAndUsers(int $companyId): array
     {
         $hasAccessMode = Schema::hasColumn('company_branches', 'access_mode');
@@ -312,6 +365,10 @@ class DeveloperTenantService
         $hasCuActive = Schema::hasColumn('company_user', 'is_active');
         $hasCubActive = Schema::hasColumn('company_user_branches', 'is_active');
         $hasCubRole = Schema::hasColumn('company_user_branches', 'role_id_override');
+        $ownerUserId = Schema::hasColumn('companies', 'owner_user_id')
+            ? (DB::table('companies')->where('id', $companyId)->value('owner_user_id'))
+            : null;
+        $ownerUserId = $ownerUserId !== null ? (int) $ownerUserId : null;
 
         $branches = DB::table('company_branches')
             ->where('company_id', $companyId)
@@ -338,24 +395,6 @@ class DeveloperTenantService
             ->groupBy('access.branch_id')
             ->selectRaw('access.branch_id, COUNT(DISTINCT access.user_id) as total')
             ->pluck('total', 'branch_id');
-
-        $enrichedBranches = $branches->map(function ($b) use ($warehouses, $branchCaps, $branchUserCounts, $hasAccessMode, $hasBranchVert) {
-            return [
-                'id' => (int) $b->id,
-                'code' => $b->code,
-                'name' => $b->name,
-                'is_active' => (bool) $b->is_active,
-                'access_mode' => $hasAccessMode ? ($b->access_mode ?: 'active') : 'active',
-                'vertical_profile_key' => $hasBranchVert ? ($b->vertical_profile_key ?: null) : null,
-                'vertical_subtype' => $hasBranchVert ? ($b->vertical_subtype ?: null) : null,
-                'max_users' => property_exists($b, 'max_users') ? $b->max_users : null,
-                'max_warehouses' => property_exists($b, 'max_warehouses') ? $b->max_warehouses : null,
-                'suspension_reason' => property_exists($b, 'suspension_reason') ? $b->suspension_reason : null,
-                'warehouses' => $warehouses->where('branch_id', $b->id)->values(),
-                'users_count' => (int) ($branchUserCounts[$b->id] ?? 0),
-                'capability_overrides' => $branchCaps->get($b->id, []),
-            ];
-        });
 
         $members = DB::table('company_user as cu')
             ->join('users as u', 'u.id', '=', 'cu.user_id')
@@ -387,7 +426,7 @@ class DeveloperTenantService
                 });
             });
 
-        $enrichedMembers = $members->map(function ($m) use ($cubRows, $hasCuActive) {
+        $enrichedMembers = $members->map(function ($m) use ($cubRows, $hasCuActive, $ownerUserId) {
             return [
                 'id' => (int) $m->id,
                 'name' => $m->name,
@@ -399,15 +438,199 @@ class DeveloperTenantService
                 'seat_type' => $hasCuActive ? ($m->seat_type ?: 'standard_operator') : 'standard_operator',
                 'ai_access_mode' => $hasCuActive ? ($m->ai_access_mode ?: 'inherit') : 'inherit',
                 'allowed_verticals' => $hasCuActive && $m->allowed_verticals_json ? json_decode((string) $m->allowed_verticals_json, true) : null,
+                'is_owner' => $ownerUserId !== null && (int) $m->id === $ownerUserId,
                 'branches' => $cubRows->get((int) $m->id, collect()),
             ];
         });
 
+        $enrichedBranches = $branches->map(function ($b) use ($warehouses, $branchCaps, $branchUserCounts, $enrichedMembers, $hasAccessMode, $hasBranchVert) {
+            $branchId = (int) $b->id;
+            $branchAdmins = $enrichedMembers->filter(function ($mem) use ($branchId) {
+                if (!$mem['user_active'] || !$mem['member_active']) {
+                    return false;
+                }
+                $cub = $mem['branches'][$branchId] ?? null;
+                if (!$cub || !$cub['is_active']) {
+                    return false;
+                }
+                $effRole = $cub['role_id_override'] ?? $mem['global_role_id'];
+                return in_array((int) $effRole, [1, 2], true) || $mem['seat_type'] === 'branch_manager';
+            })->map(function ($mem) use ($branchId) {
+                $cub = $mem['branches'][$branchId];
+                return [
+                    'id' => $mem['id'],
+                    'name' => $mem['name'],
+                    'email' => $mem['email'],
+                    'role_id' => (int) ($cub['role_id_override'] ?? $mem['global_role_id']),
+                    'is_owner' => $mem['is_owner'],
+                ];
+            })->values()->all();
+
+            return [
+                'id' => $branchId,
+                'code' => $b->code,
+                'name' => $b->name,
+                'is_active' => (bool) $b->is_active,
+                'access_mode' => $hasAccessMode ? ($b->access_mode ?: 'active') : 'active',
+                'vertical_profile_key' => $hasBranchVert ? ($b->vertical_profile_key ?: null) : null,
+                'vertical_subtype' => $hasBranchVert ? ($b->vertical_subtype ?: null) : null,
+                'max_users' => property_exists($b, 'max_users') ? $b->max_users : null,
+                'max_warehouses' => property_exists($b, 'max_warehouses') ? $b->max_warehouses : null,
+                'suspension_reason' => property_exists($b, 'suspension_reason') ? $b->suspension_reason : null,
+                'warehouses' => $warehouses->where('branch_id', $b->id)->values(),
+                'users_count' => (int) ($branchUserCounts[$b->id] ?? 0),
+                'capability_overrides' => $branchCaps->get($b->id, []),
+                'branch_admins' => $branchAdmins,
+            ];
+        });
+
         return [
+            'owner_user_id' => $ownerUserId,
             'branches' => $enrichedBranches,
             'warehouses' => $warehouses,
             'members' => $enrichedMembers,
         ];
+    }
+
+    /**
+     * Designate a Subscriber Owner / Super Admin for a tenant company (either promote an existing
+     * member or create a new login bound exclusively to this subscriber).
+     */
+    public function assignSubscriberOwner(int $companyId, array $data, int $actor): User
+    {
+        $company = Company::findOrFail($companyId);
+        $ownerRoleId = in_array((int) ($data['owner_role_id'] ?? 1), [1, 2], true) ? (int) ($data['owner_role_id'] ?? 1) : 1;
+
+        if (!empty($data['user_id'])) {
+            $user = User::where('is_deleted', false)->findOrFail((int) $data['user_id']);
+            abort_if((bool) ($user->is_developer ?? false), 403, 'Developer logins cannot be assigned as subscriber owners.');
+            abort_unless(DB::table('company_user')->where('company_id', $companyId)->where('user_id', $user->id)->exists(), 422, 'Selected user does not belong to this subscriber.');
+
+            DB::transaction(function () use ($company, $user, $ownerRoleId, $actor) {
+                $user->forceFill(['role_id' => $ownerRoleId, 'is_active' => true])->save();
+                if (Schema::hasColumn('companies', 'owner_user_id')) {
+                    $company->forceFill(['owner_user_id' => $user->id])->save();
+                }
+
+                $cuUpdate = ['updated_at' => now(), 'role_id_override' => null];
+                if (Schema::hasColumn('company_user', 'is_active')) {
+                    $cuUpdate['is_active'] = true;
+                }
+                if (Schema::hasColumn('company_user', 'seat_type')) {
+                    $cuUpdate['seat_type'] = 'tenant_admin';
+                }
+                DB::table('company_user')->where('company_id', $company->id)->where('user_id', $user->id)->update($cuUpdate);
+
+                foreach (DB::table('company_branches')->where('company_id', $company->id)->where('is_active', true)->pluck('id') as $branchId) {
+                    $cubRow = ['updated_at' => now(), 'created_at' => now()];
+                    if (Schema::hasColumn('company_user_branches', 'is_active')) {
+                        $cubRow['is_active'] = true;
+                    }
+                    if (Schema::hasColumn('company_user_branches', 'role_id_override')) {
+                        $cubRow['role_id_override'] = null;
+                    }
+                    DB::table('company_user_branches')->updateOrInsert(
+                        ['company_id' => $company->id, 'user_id' => $user->id, 'branch_id' => $branchId],
+                        $cubRow
+                    );
+                }
+
+                $roleLabel = $ownerRoleId === 1 ? 'Super Admin' : 'Owner';
+                $this->recordLicenseAudit($company->id, null, null, $user->id, $actor, 'subscriber_owner_assigned',
+                    "Assigned {$user->name} ({$user->email}) as Subscriber {$roleLabel}", null, ['user_id' => $user->id, 'role_id' => $ownerRoleId]);
+            });
+        } else {
+            $validated = validator($data, [
+                'name' => ['required', 'string', 'max:255', Rule::unique('users', 'name')->where('is_deleted', false)],
+                'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->where('is_deleted', false)],
+                'password' => 'required|string|min:8|max:100',
+            ])->validate();
+
+            $user = DB::transaction(function () use ($company, $validated, $ownerRoleId, $actor) {
+                $this->licenses->assertCanAddUser($company->id);
+                $user = User::create([
+                    'name' => $validated['name'],
+                    'email' => $validated['email'],
+                    'password' => bcrypt($validated['password']),
+                    'role_id' => $ownerRoleId,
+                    'is_active' => true,
+                    'is_deleted' => false,
+                    'phone' => '',
+                ]);
+                $this->grantUserToCompany($user->id, $company->id, true, 'tenant_admin');
+                if (Schema::hasColumn('companies', 'owner_user_id')) {
+                    $company->forceFill(['owner_user_id' => $user->id])->save();
+                }
+
+                $roleLabel = $ownerRoleId === 1 ? 'Super Admin' : 'Owner';
+                $this->recordLicenseAudit($company->id, null, null, $user->id, $actor, 'subscriber_owner_assigned',
+                    "Created Subscriber {$roleLabel} {$user->name} ({$user->email})", null, ['user_id' => $user->id, 'role_id' => $ownerRoleId]);
+
+                return $user;
+            });
+        }
+
+        app(BranchAccess::class)->forget();
+        CompanyDirectoryService::clearCache();
+        $this->licenses->forgetCompany($companyId);
+
+        return $user;
+    }
+
+    /**
+     * Grant an existing company member Branch Admin (or Branch Owner) authority for one specific branch
+     * without elevating their role on other branches.
+     */
+    public function assignBranchAdmin(int $companyId, int $branchId, int $userId, int $roleId, int $actor): void
+    {
+        $branch = \App\Models\CompanyBranch::where('company_id', $companyId)->findOrFail($branchId);
+        $user = User::where('is_deleted', false)->where('is_active', true)->findOrFail($userId);
+        abort_if((bool) ($user->is_developer ?? false), 403, 'Developer logins cannot be assigned as branch admins.');
+        abort_unless(DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->exists(), 422, 'Selected user does not belong to this subscriber.');
+        if (!in_array($roleId, [1, 2], true)) {
+            throw ValidationException::withMessages(['role_id' => 'Branch admin role must be Admin (1) or Owner (2).']);
+        }
+
+        DB::transaction(function () use ($companyId, $branch, $user, $roleId, $actor) {
+            if (Schema::hasTable('company_licenses')) {
+                DB::table('company_licenses')->where('company_id', $companyId)->lockForUpdate()->first();
+            }
+            $alreadyOnBranch = DB::table('company_user_branches')
+                ->where(['company_id' => $companyId, 'branch_id' => $branch->id, 'user_id' => $user->id])
+                ->exists();
+            if (!$alreadyOnBranch) {
+                $this->licenses->assertCanAddUserToBranch($companyId, $branch->id);
+            }
+
+            $cubRow = ['updated_at' => now(), 'created_at' => now()];
+            if (Schema::hasColumn('company_user_branches', 'is_active')) {
+                $cubRow['is_active'] = true;
+            }
+            if (Schema::hasColumn('company_user_branches', 'role_id_override')) {
+                $cubRow['role_id_override'] = $roleId;
+            }
+            DB::table('company_user_branches')->updateOrInsert(
+                ['company_id' => $companyId, 'user_id' => $user->id, 'branch_id' => $branch->id],
+                $cubRow
+            );
+
+            if (Schema::hasColumn('company_user', 'seat_type')) {
+                $currentSeat = DB::table('company_user')->where('company_id', $companyId)->where('user_id', $user->id)->value('seat_type');
+                if ($currentSeat === null || $currentSeat === 'standard_operator') {
+                    DB::table('company_user')->where('company_id', $companyId)->where('user_id', $user->id)
+                        ->update(['seat_type' => 'branch_manager', 'updated_at' => now()]);
+                }
+            }
+
+            $roleLabel = $roleId === 1 ? 'Branch Admin' : 'Branch Owner';
+            $this->recordLicenseAudit($companyId, null, $branch->id, $user->id, $actor, 'branch_admin_assigned',
+                "Assigned {$user->name} as {$roleLabel} for branch {$branch->name} ({$branch->code})",
+                null, ['branch_id' => $branch->id, 'user_id' => $user->id, 'role_id_override' => $roleId]);
+        });
+
+        app(BranchAccess::class)->forget();
+        CompanyDirectoryService::clearCache();
+        $this->licenses->forgetCompany($companyId);
     }
 
     public function updateBranchGate(int $companyId, int $branchId, array $data, int $actor): void
@@ -494,6 +717,7 @@ class DeveloperTenantService
 
         $validated = validator($data, [
             'member_active' => 'sometimes|boolean',
+            'global_role_id' => 'nullable|integer|exists:roles,id',
             'seat_type' => ['sometimes', Rule::in(array_keys(EffectiveEntitlementService::SEAT_TYPES))],
             'ai_access_mode' => ['sometimes', Rule::in(EffectiveEntitlementService::AI_MODES)],
             'allowed_verticals' => 'nullable|array',
@@ -501,10 +725,14 @@ class DeveloperTenantService
             'branches' => 'sometimes|array',
         ])->validate();
 
-        DB::transaction(function () use ($companyId, $userId, $validated, $actor) {
+        DB::transaction(function () use ($companyId, $userId, $user, $validated, $actor) {
             $company = Company::find($companyId);
             if ($company && Schema::hasTable('company_licenses')) {
                 DB::table('company_licenses')->where('company_id', $companyId)->lockForUpdate()->first();
+            }
+
+            if (!empty($validated['global_role_id']) && DB::table('roles')->where('id', (int) $validated['global_role_id'])->where('is_active', true)->exists()) {
+                $user->forceFill(['role_id' => (int) $validated['global_role_id']])->save();
             }
 
             if (Schema::hasColumn('company_user', 'is_active')) {

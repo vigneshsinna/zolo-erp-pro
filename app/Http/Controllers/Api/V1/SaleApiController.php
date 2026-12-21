@@ -205,7 +205,7 @@ class SaleApiController extends BaseApiController
 
         // Enforce sales-add permission before proceeding
         if (Auth::check()) {
-            $role = \Spatie\Permission\Models\Role::find(Auth::user()->role_id);
+            $role = \Spatie\Permission\Models\Role::find($this->effectiveRoleId());
             if ($role && !$role->hasPermissionTo('sales-add')) {
                 return $this->sendError(__('db.not_permitted'), [], 403);
             }

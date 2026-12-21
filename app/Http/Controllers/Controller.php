@@ -20,16 +20,24 @@ class Controller extends BaseController
 {
     use AuthorizesRequests, ValidatesRequests, FileHandleTrait;
 
+    protected function effectiveRoleId(): int
+    {
+        $user = \Illuminate\Support\Facades\Auth::user();
+        if (!$user) {
+            return 0;
+        }
+        $context = request()->attributes->get(CompanyContext::class);
+        if ($context instanceof CompanyContext) {
+            return app(\App\Services\Platform\EffectiveEntitlementService::class)
+                ->effectiveRoleId((int) $user->id, $context->companyId, $context->branchId);
+        }
+
+        return (int) $user->role_id;
+    }
+
     protected function registerRole(Request $request): ?Role
     {
-        $user = $request->user();
-        $context = $request->attributes->get(CompanyContext::class);
-        $override = $context
-            ? DB::table('company_user')->where('company_id', $context->companyId)
-                ->where('user_id', $user->id)->value('role_id_override')
-            : null;
-
-        return Role::find($override ?? $user->role_id);
+        return Role::find($this->effectiveRoleId());
     }
 
     protected function canOpenRegister(Request $request, ?Role $role, string $permission): bool

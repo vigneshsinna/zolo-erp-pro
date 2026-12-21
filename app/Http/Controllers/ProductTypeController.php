@@ -20,7 +20,7 @@ class ProductTypeController extends Controller
             return;
         }
         if (Auth::check()) {
-            $role = Role::find(Auth::user()->role_id);
+            $role = Role::find($this->effectiveRoleId());
             if ($role && !$role->hasPermissionTo($permission)) {
                 abort(403, __('db.not_permitted'));
             }

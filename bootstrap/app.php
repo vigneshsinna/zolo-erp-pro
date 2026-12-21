@@ -15,6 +15,16 @@ $app = new Illuminate\Foundation\Application(
     $_ENV['APP_BASE_PATH'] ?? dirname(__DIR__)
 );
 
+$envFile = $_SERVER['APP_ENV_FILE'] ?? $_ENV['APP_ENV_FILE'] ?? getenv('APP_ENV_FILE') ?: null;
+if (is_string($envFile) && $envFile !== '' && preg_match('/^\.env(\.[A-Za-z0-9_-]+)?$/', $envFile) === 1) {
+    $app->loadEnvironmentFrom($envFile);
+}
+
+$storagePath = $_SERVER['APP_STORAGE_PATH'] ?? $_ENV['APP_STORAGE_PATH'] ?? getenv('APP_STORAGE_PATH') ?: null;
+if (is_string($storagePath) && $storagePath !== '' && is_dir($storagePath)) {
+    $app->useStoragePath($storagePath);
+}
+
 /*
 |--------------------------------------------------------------------------
 | Bind Important Interfaces

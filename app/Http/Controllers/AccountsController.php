@@ -27,7 +27,7 @@ class AccountsController extends Controller
     {
         $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
         $linkedBooks = config('commercial.enabled') && $context;
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if ($linkedBooks) {
             app(\App\Services\Commercial\CommercialPermission::class)->assert('account-index', $context, Auth::id());
         } elseif (!$role->hasPermissionTo('account-index')) {

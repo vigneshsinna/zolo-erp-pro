@@ -35,7 +35,7 @@ class MoneyTransferController extends Controller
             $canPostTransfers = $canViewVouchers && in_array('accounting.voucher.post', $permissions, true);
             return view('backend.money_transfer.workspace', compact('lims_money_transfer_all', 'lims_account_list', 'entries', 'startDate', 'endDate', 'transferCount', 'transferTotal', 'canViewVouchers', 'canPostTransfers', 'reversedIds'));
         }
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('money-transfer')){
             $lims_money_transfer_all = MoneyTransfer::get();
             $lims_account_list = Account::where('is_active', true)->get();

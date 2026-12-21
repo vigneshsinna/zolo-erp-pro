@@ -339,10 +339,18 @@ class TenantRegistrationService
 
         $company = $this->directory->createCompany((int) $user->id, $companyInput);
 
+        if (Schema::hasColumn('companies', 'owner_user_id')) {
+            $company->forceFill(['owner_user_id' => $user->id])->save();
+        }
+
+        $cuUpdate = ['is_default' => true, 'updated_at' => now()];
+        if (Schema::hasColumn('company_user', 'seat_type')) {
+            $cuUpdate['seat_type'] = 'tenant_admin';
+        }
         DB::table('company_user')
             ->where('company_id', $company->id)
             ->where('user_id', $user->id)
-            ->update(['is_default' => true, 'updated_at' => now()]);
+            ->update($cuUpdate);
 
         $license = $this->licenses->assignPlan($company->id, $plan->code, [
             'status' => $licenseStatus,

@@ -140,6 +140,44 @@
                                           @endforeach
                                         </select>
                                     </div>
+                                    @if(!empty($can_manage_branches) && !empty($company_branches) && count($company_branches))
+                                    <div class="form-group" id="branch-access">
+                                        <label>Branch Access &amp; Branch Admin Role *</label>
+                                        <input type="hidden" name="branch_access" value="1">
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered mb-1">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Branch</th>
+                                                        <th>Role in Branch</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                @foreach($company_branches as $branch)
+                                                    @php $checked = (int) ($active_branch_id ?? 0) === (int) $branch->id || count($company_branches) === 1; @endphp
+                                                    <tr>
+                                                        <td>
+                                                            <div class="custom-control custom-checkbox">
+                                                                <input type="checkbox" class="custom-control-input branch-access-cb" id="branch-{{ $branch->id }}" name="branch_ids[]" value="{{ $branch->id }}" data-branch-role-target="branch-role-{{ $branch->id }}" @checked($checked)>
+                                                                <label class="custom-control-label" for="branch-{{ $branch->id }}">{{ $branch->name }} <small class="text-muted">({{ $branch->code }})</small></label>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <select name="branch_roles[{{ $branch->id }}]" id="branch-role-{{ $branch->id }}" class="form-control form-control-sm" @disabled(!$checked)>
+                                                                <option value="">Inherit User Role</option>
+                                                                @foreach($lims_role_list as $r)
+                                                                    <option value="{{ $r->id }}">{{ (int) $r->id === 1 ? 'Branch Admin (Admin)' : $r->name }}</option>
+                                                                @endforeach
+                                                            </select>
+                                                        </td>
+                                                    </tr>
+                                                @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <small class="text-muted">Assign <strong>Branch Admin (Admin)</strong> on any branch to make this user admin for that branch only.</small>
+                                    </div>
+                                    @endif
                                 </div>
                             </div>
                         {!! Form::close() !!}
@@ -166,6 +204,13 @@
 
     $('.selectpicker').selectpicker({
       style: 'btn-link',
+    });
+
+    $('.branch-access-cb').on('change', function () {
+        var target = $('#' + $(this).data('branch-role-target'));
+        if (target.length) {
+            target.prop('disabled', !this.checked);
+        }
     });
 
     @if(config('database.connections.zoloerp_landlord'))

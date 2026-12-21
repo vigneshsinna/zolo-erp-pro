@@ -13,7 +13,7 @@ class DesignationController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('department')) {
             $lims_designation_all = Designation::where('is_active', true)->get();
             return view('backend.hrm.designation.index', compact('lims_designation_all'));

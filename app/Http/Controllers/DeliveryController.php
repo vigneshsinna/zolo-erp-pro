@@ -28,7 +28,7 @@ class DeliveryController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('delivery')) {
             if(Auth::user()->role_id > 2 && config('staff_access') == 'own')
                 $lims_delivery_all = Delivery::orderBy('id', 'desc')->where('user_id', Auth::id())->get();
@@ -43,7 +43,7 @@ class DeliveryController extends Controller
 
     public function deliveryListData(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
 
         $columns = array(
             1 => 'reference_no'

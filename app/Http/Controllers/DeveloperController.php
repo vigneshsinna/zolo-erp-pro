@@ -58,6 +58,9 @@ class DeveloperController extends Controller
         $tab = in_array($request->query('tab'), ['dashboard', 'tenants', 'plans', 'admins', 'audits', 'modules'], true)
             ? $request->query('tab')
             : ($request->filled('company') || $request->has('tab') ? 'tenants' : 'dashboard');
+        $section = in_array($request->query('section'), ['overview', 'modules', 'branches', 'users', 'switches'], true)
+            ? $request->query('section')
+            : 'overview';
 
         $tenants = $this->tenants->listTenants($search, $statusFilter, $groupFilter);
         $allTenants = ($search || $statusFilter !== 'all' || $groupFilter !== 'all') ? $this->tenants->listTenants() : $tenants;
@@ -234,6 +237,7 @@ class DeveloperController extends Controller
 
         return view('backend.developer.index', [
             'tab' => $tab,
+            'section' => $section,
             'search' => $search,
             'statusFilter' => $statusFilter,
             'groupFilter' => $groupFilter,
@@ -389,7 +393,7 @@ class DeveloperController extends Controller
         );
         $count = count(array_filter($snap['modules'], fn ($m) => !empty($m['licensed'])));
 
-        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants', 'section' => 'modules'])
             ->with('message', "Module licenses saved ({$count}/".count(CapabilityCatalog::DEFINITIONS).' modules active).');
     }
 
@@ -451,7 +455,7 @@ class DeveloperController extends Controller
             'name' => $data['name'],
         ]);
 
-        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants', 'section' => 'branches'])
             ->with('message', 'Branch '.$branch->name.' ('.$branch->code.') ready.');
     }
 
@@ -460,8 +464,30 @@ class DeveloperController extends Controller
         $this->authorizeDeveloper();
         $this->tenants->updateBranchGate($company, $branch, $request->all(), (int) Auth::id());
 
-        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants', 'section' => 'branches'])
             ->with('message', 'Branch gating rules updated.');
+    }
+
+    public function assignOwner(Request $request, int $company)
+    {
+        $this->authorizeDeveloper();
+        $owner = $this->tenants->assignSubscriberOwner($company, $request->all(), (int) Auth::id());
+
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants', 'section' => 'overview'])
+            ->with('message', 'Subscriber owner set to '.$owner->name.' ('.$owner->email.').');
+    }
+
+    public function assignBranchAdmin(Request $request, int $company, int $branch)
+    {
+        $this->authorizeDeveloper();
+        $data = $request->validate([
+            'user_id' => 'required|integer|min:1',
+            'role_id' => 'nullable|integer|in:1,2',
+        ]);
+        $this->tenants->assignBranchAdmin($company, $branch, (int) $data['user_id'], (int) ($data['role_id'] ?? 1), (int) Auth::id());
+
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants', 'section' => 'branches'])
+            ->with('message', 'Branch admin assigned successfully.');
     }
 
     public function updateUserMatrix(Request $request, int $company, int $user)
@@ -473,7 +499,7 @@ class DeveloperController extends Controller
         }
         $this->tenants->updateUserMatrix($company, $user, $payload, (int) Auth::id());
 
-        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
+        return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants', 'section' => 'users'])
             ->with('message', 'User branch, role & AI access matrix updated.');
     }
 
@@ -671,7 +697,7 @@ class DeveloperController extends Controller
         $roleId = !empty($data['role_id']) ? (int) $data['role_id'] : null;
         $switches->save($companyId, $off, $catalog, (int) Auth::id(), $branchId, $roleId);
 
-        return redirect()->route('developer.index', ['company' => $companyId, 'tab' => 'tenants'])
+        return redirect()->route('developer.index', ['company' => $companyId, 'tab' => 'tenants', 'section' => 'switches'])
             ->with('message', 'Screen switches saved for this company. Everyone except developers sees the change on their next page.');
     }
 

@@ -12,7 +12,7 @@ class BarcodeController extends Controller
 {
     private function hasPermission()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         return $role->hasPermissionTo('barcode_setting');
     }
     

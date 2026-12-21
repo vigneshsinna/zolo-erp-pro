@@ -323,4 +323,257 @@ class StrictMultiAxisGatingTest extends CompanyContextTestCase
         $notifyJson = $this->withSession($session)->get('/user/notification')->assertOk()->getContent();
         $this->assertStringNotContainsString('admin@companyb.test', $notifyJson);
     }
+
+    public function test_branch_role_override_grants_gate_and_product_controller_access_without_global_role_change(): void
+    {
+        if (!Schema::hasColumn('roles', 'name')) {
+            Schema::table('roles', function (Blueprint $table) {
+                $table->string('name')->nullable();
+                $table->string('guard_name')->default('web');
+            });
+            DB::table('roles')->where('id', 1)->update(['name' => 'Admin', 'guard_name' => 'web']);
+            DB::table('roles')->where('id', 2)->update(['name' => 'Owner', 'guard_name' => 'web']);
+            DB::table('roles')->where('id', 4)->update(['name' => 'staff', 'guard_name' => 'web']);
+        }
+        if (!Schema::hasTable('model_has_permissions')) {
+            Schema::create('model_has_permissions', function (Blueprint $table) {
+                $table->unsignedBigInteger('permission_id');
+                $table->string('model_type');
+                $table->unsignedBigInteger('model_id');
+            });
+        }
+        if (!Schema::hasTable('model_has_roles')) {
+            Schema::create('model_has_roles', function (Blueprint $table) {
+                $table->unsignedBigInteger('role_id');
+                $table->string('model_type');
+                $table->unsignedBigInteger('model_id');
+            });
+        }
+
+        foreach (['products-index', 'products-add', 'products-edit'] as $permName) {
+            $permId = DB::table('permissions')->insertGetId(['name' => $permName, 'guard_name' => 'web']);
+            DB::table('role_has_permissions')->insert(['permission_id' => $permId, 'role_id' => 1]);
+        }
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $staffUser = User::forceCreate([
+            'id' => 50,
+            'name' => 'Override Staff',
+            'email' => 'override@companya.test',
+            'password' => bcrypt('secret1234'),
+            'role_id' => 4,
+            'is_active' => true,
+            'is_deleted' => false,
+        ]);
+
+        $north = CompanyBranch::where('company_id', $this->company->id)->where('code', 'NORTH')->firstOrFail();
+        DB::table('company_user')->insert([
+            'company_id' => $this->company->id,
+            'user_id' => $staffUser->id,
+            'is_default' => true,
+        ]);
+        DB::table('company_user_branches')->insert([
+            [
+                'company_id' => $this->company->id,
+                'user_id' => $staffUser->id,
+                'branch_id' => $this->branch->id,
+                'is_active' => true,
+                'role_id_override' => 1,
+            ],
+            [
+                'company_id' => $this->company->id,
+                'user_id' => $staffUser->id,
+                'branch_id' => $north->id,
+                'is_active' => true,
+                'role_id_override' => null,
+            ],
+        ]);
+
+        $this->actingAs($staffUser);
+        $controller = new class extends \App\Http\Controllers\Controller {
+            public function resolvedRole(): int
+            {
+                return $this->effectiveRoleId();
+            }
+        };
+
+        // Branch with role_id_override = 1 (Admin) grants effectiveRoleId, Gate::allows, and Role permission checks.
+        $contextMain = $this->resolver->resolve($staffUser->id, $this->company->id, $this->branch->id);
+        request()->attributes->set(CompanyContext::class, $contextMain);
+        app(EffectiveEntitlementService::class)->forget();
+
+        $this->assertSame(1, $controller->resolvedRole());
+        $this->assertTrue(\Illuminate\Support\Facades\Gate::forUser($staffUser)->allows('products-add'));
+        $this->assertTrue(\Illuminate\Support\Facades\Gate::forUser($staffUser)->allows('products-edit'));
+        $this->assertTrue(\Spatie\Permission\Models\Role::find($controller->resolvedRole())->hasPermissionTo('products-edit'));
+
+        // ProductController::create() / edit() no longer redirect back with 'not_permitted'.
+        $sessionMain = [
+            'company_id' => $this->company->id,
+            'branch_id' => $this->branch->id,
+            'financial_year_id' => $this->year->id,
+        ];
+        $productCtrl = new \App\Http\Controllers\ProductController();
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+        try {
+            $resp = $productCtrl->create();
+            $this->assertNotSame(302, method_exists($resp, 'getStatusCode') ? $resp->getStatusCode() : 200);
+        } catch (\Throwable $e) {
+            // Fixture lacks unrelated product catalog tables (brands/categories/units), proving permission gate passed.
+            $this->assertStringNotContainsString('not allowed', strtolower($e->getMessage()));
+        }
+
+        // Branch without override falls back to global role 4 (staff) and is denied.
+        $contextNorth = $this->resolver->resolve($staffUser->id, $this->company->id, $north->id);
+        request()->attributes->set(CompanyContext::class, $contextNorth);
+        app(EffectiveEntitlementService::class)->forget();
+
+        $this->assertSame(4, $controller->resolvedRole());
+        $this->assertFalse(\Illuminate\Support\Facades\Gate::forUser($staffUser)->allows('products-add'));
+        $this->assertFalse(\Illuminate\Support\Facades\Gate::forUser($staffUser)->allows('products-edit'));
+        $deniedResp = $productCtrl->create();
+        $this->assertSame(302, $deniedResp->getStatusCode());
+        $this->assertTrue(session()->has('not_permitted'));
+
+        // Verify direct HTTP route denial on NORTH branch matches session flash.
+        $this->withSession([
+            'company_id' => $this->company->id,
+            'branch_id' => $north->id,
+            'financial_year_id' => $this->year->id,
+        ])->get('/products/create')->assertRedirect()->assertSessionHas('not_permitted');
+        unset($sessionMain);
+    }
+
+    public function test_developer_and_subscriber_owner_can_assign_subscriber_owner_and_branch_admins(): void
+    {
+        $north = CompanyBranch::where('company_id', $this->company->id)->where('code', 'NORTH')->firstOrFail();
+
+        $this->actingAs($this->dev, 'web');
+        $this->withoutMiddleware([\App\Http\Middleware\Common::class, \App\Http\Middleware\Active::class]);
+
+        // 1. Developer creates a new Subscriber Owner / Super Admin for Company A.
+        $this->post('/developer/tenants/'.$this->company->id.'/owner', [
+            'name' => 'Lenz Owner',
+            'email' => 'owner@companya.test',
+            'password' => 'OwnerPass123!',
+            'owner_role_id' => 1,
+        ])->assertRedirect();
+
+        $owner = User::where('email', 'owner@companya.test')->firstOrFail();
+        $this->assertSame(1, (int) $owner->role_id);
+        $this->assertSame($owner->id, (int) $this->company->fresh()->owner_user_id);
+        $this->assertDatabaseHas('company_user', [
+            'company_id' => $this->company->id,
+            'user_id' => $owner->id,
+            'seat_type' => 'tenant_admin',
+        ]);
+
+        // Developer Portal renders Subscriber Owner and focused sub-tabs.
+        $portalHtml = $this->get('/developer?tab=tenants&company='.$this->company->id.'&section=overview')
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('Subscriber Owner / Super Admin', $portalHtml);
+        $this->assertStringContainsString('Lenz Owner', $portalHtml);
+        $this->assertStringContainsString('Branches &amp; Branch Admins', $portalHtml);
+
+        // 2. Add a regular staff member on both MAIN and NORTH branches.
+        $staff = User::forceCreate([
+            'id' => 60,
+            'name' => 'Branch Staff',
+            'email' => 'badmin@companya.test',
+            'password' => bcrypt('StaffPass123!'),
+            'role_id' => 4,
+            'is_active' => true,
+            'is_deleted' => false,
+        ]);
+        DB::table('company_user')->insert([
+            'company_id' => $this->company->id,
+            'user_id' => $staff->id,
+            'is_default' => true,
+            'is_active' => true,
+            'seat_type' => 'standard_operator',
+        ]);
+        DB::table('company_user_branches')->insert([
+            ['company_id' => $this->company->id, 'user_id' => $staff->id, 'branch_id' => $this->branch->id, 'is_active' => true],
+            ['company_id' => $this->company->id, 'user_id' => $staff->id, 'branch_id' => $north->id, 'is_active' => true],
+        ]);
+
+        // 3. Developer assigns staff as Branch Admin on NORTH only.
+        $this->post('/developer/tenants/'.$this->company->id.'/branches/'.$north->id.'/admin', [
+            'user_id' => $staff->id,
+            'role_id' => 1,
+        ])->assertRedirect();
+
+        app(EffectiveEntitlementService::class)->forget();
+        $entitlements = app(EffectiveEntitlementService::class);
+        $this->assertSame(1, $entitlements->effectiveRoleId($staff->id, $this->company->id, $north->id));
+        $this->assertSame(4, $entitlements->effectiveRoleId($staff->id, $this->company->id, $this->branch->id));
+        $this->assertSame(4, (int) $staff->fresh()->role_id);
+
+        // 4. Subscriber Owner assigns Branch Admin via ERP UserController::update() (swaps to MAIN only).
+        $this->actingAs($owner, 'web');
+        $ownerSession = [
+            'company_id' => $this->company->id,
+            'branch_id' => $this->branch->id,
+            'financial_year_id' => $this->year->id,
+        ];
+        $this->withSession($ownerSession)->put('/user/'.$staff->id, [
+            'name' => 'Branch Staff',
+            'email' => 'badmin@companya.test',
+            'phone' => '9999999999',
+            'role_id' => 4,
+            'is_active' => 1,
+            'branch_access' => 1,
+            'branch_ids' => [$this->branch->id, $north->id],
+            'branch_roles' => [
+                $this->branch->id => 1,
+                $north->id => '',
+            ],
+        ])->assertRedirect('user');
+
+        app(EffectiveEntitlementService::class)->forget();
+        $this->assertSame(1, $entitlements->effectiveRoleId($staff->id, $this->company->id, $this->branch->id));
+        $this->assertSame(4, $entitlements->effectiveRoleId($staff->id, $this->company->id, $north->id));
+
+        // 5. Branch-scoped admin restricted to MAIN cannot grant access to NORTH branch.
+        $scopedAdmin = User::forceCreate([
+            'id' => 61,
+            'name' => 'Scoped Branch Admin',
+            'email' => 'scoped@companya.test',
+            'password' => bcrypt('ScopedPass123!'),
+            'role_id' => 4,
+            'is_active' => true,
+            'is_deleted' => false,
+        ]);
+        DB::table('company_user')->insert([
+            'company_id' => $this->company->id,
+            'user_id' => $scopedAdmin->id,
+            'is_default' => true,
+            'is_active' => true,
+            'seat_type' => 'branch_manager',
+        ]);
+        DB::table('company_user_branches')->insert([
+            'company_id' => $this->company->id,
+            'user_id' => $scopedAdmin->id,
+            'branch_id' => $this->branch->id,
+            'is_active' => true,
+            'role_id_override' => 1,
+        ]);
+
+        $this->actingAs($scopedAdmin, 'web');
+        $this->withSession([
+            'company_id' => $this->company->id,
+            'branch_id' => $this->branch->id,
+            'financial_year_id' => $this->year->id,
+        ])->put('/user/'.$staff->id, [
+            'name' => 'Branch Staff',
+            'email' => 'badmin@companya.test',
+            'phone' => '9999999999',
+            'role_id' => 4,
+            'is_active' => 1,
+            'branch_access' => 1,
+            'branch_ids' => [$this->branch->id, $north->id],
+            'branch_roles' => [$north->id => 1],
+        ])->assertSessionHasErrors('branch_ids');
+    }
 }

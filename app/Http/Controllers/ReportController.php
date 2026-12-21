@@ -46,7 +46,7 @@ class ReportController extends Controller
 {
     public function productQuantityAlert()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('product-qty-alert')){
             $lims_product_data = Product::select('name','code', 'image', 'qty', 'alert_quantity')->where('is_active', true)->whereColumn('alert_quantity', '>', 'qty')->get();
             return view('backend.report.qty_alert_report', compact('lims_product_data'));
@@ -57,7 +57,7 @@ class ReportController extends Controller
 
     public function dailySaleObjective(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('dso-report')) {
             if($request->input('starting_date')) {
                 $starting_date = $request->input('starting_date');
@@ -161,7 +161,7 @@ class ReportController extends Controller
      */
     public function stockReport(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if (!$role->hasPermissionTo('warehouse-stock-report') && !$role->hasPermissionTo('product-report') && Auth::user()->role_id > 2) {
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
         }
@@ -524,7 +524,7 @@ class ReportController extends Controller
 
     public function warehouseStock(Request $request)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('warehouse-stock-report')) {
             if(isset($request->warehouse_id))
                 $warehouse_id = $request->warehouse_id;
@@ -583,7 +583,7 @@ class ReportController extends Controller
 
     public function dailySale($year, $month)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('daily-sale')){
             $start = 1;
             $number_of_day = date('t', mktime(0, 0, 0, $month, 1, $year));
@@ -667,7 +667,7 @@ class ReportController extends Controller
 
     public function dailyPurchase($year, $month)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('daily-purchase')){
             $start = 1;
             $number_of_day = date('t', mktime(0, 0, 0, $month, 1, $year));
@@ -750,7 +750,7 @@ class ReportController extends Controller
 
     public function monthlySale($year)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('monthly-sale')){
             $start = strtotime($year .'-01-01');
             $end = strtotime($year .'-12-31');
@@ -833,7 +833,7 @@ class ReportController extends Controller
 
     public function monthlyPurchase($year)
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('monthly-purchase')){
             $start = strtotime($year .'-01-01');
             $end = strtotime($year .'-12-31');
@@ -908,7 +908,7 @@ class ReportController extends Controller
 
     public function bestSeller()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('best-seller')){
             $start = strtotime(date("Y-m", strtotime("-2 months")).'-01');
             $end = strtotime(date("Y").'-'.date("m").'-31');

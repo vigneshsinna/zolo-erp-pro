@@ -18,7 +18,7 @@ class HolidayController extends Controller
 
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('holiday')) {
             $approve_permission = true;
             $lims_holiday_list = Holiday::orderBy('id', 'desc')->get();
@@ -47,7 +47,7 @@ class HolidayController extends Controller
             'region' => $request->input('region') ?? null
         ];
 
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('holiday')) {
             $data['is_approved'] = true;
         }

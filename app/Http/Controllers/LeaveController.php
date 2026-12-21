@@ -13,7 +13,7 @@ class LeaveController extends Controller
 {
     public function index()
     {
-        $role = Role::find(Auth::user()->role_id);
+        $role = Role::find($this->effectiveRoleId());
         if ($role->hasPermissionTo('leave')) {
             $leaves = Leave::with(['employee', 'leaveType'])->latest()->get();
             $leaveTypes = LeaveType::all();

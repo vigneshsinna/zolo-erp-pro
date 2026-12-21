@@ -115,6 +115,19 @@ if [[ "$operation" == deploy ]]; then
     "$php" artisan migrate:status --pending=1 --path=Modules/Manufacturing/Database/Migrations
 fi
 "$php" artisan view:cache
+"$php" artisan route:cache
+"$php" artisan event:cache
+
+# Dual-instance SaaS vhost (same checkout, separate .env.saas + storage_saas + DB).
+if [[ -f .env.saas && -d /var/www/zolo-erp/storage_saas ]]; then
+    if [[ "$operation" == deploy ]]; then
+        APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas "$php" artisan migrate --force
+        APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas "$php" artisan migrate:status --pending=1
+        APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas "$php" artisan migrate:status --pending=1 --path=Modules/Manufacturing/Database/Migrations
+    fi
+    APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas "$php" artisan view:cache
+fi
+
 sudo -n /usr/bin/systemctl reload "$fpm"
 
 # Prove Nginx and the selected FPM pool can serve the candidate before reopening traffic.
