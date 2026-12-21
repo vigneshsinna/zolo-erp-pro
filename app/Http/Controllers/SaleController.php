@@ -3754,21 +3754,31 @@ class SaleController extends Controller
             $labService->ensureOrderForPrint($order, $context);
             $labSettings = $labService->getSettings($context);
 
+            $orderAttrs = is_array($order->attributes_json ?? null) ? $order->attributes_json : [];
+            if (empty($order->customer_order_no) && !empty($orderAttrs['customer_order_no'])) {
+                $order->setAttribute('customer_order_no', (string) $orderAttrs['customer_order_no']);
+            }
+            if (empty($order->sale_note) && !empty($order->note)) {
+                $order->setAttribute('sale_note', (string) $order->note);
+            }
+
             $lims_sale_data = $order;
             $lims_product_sale_data = $order->items->map(function ($oi) {
+                $opt = is_array($oi->optical_spec_json ?? null) ? $oi->optical_spec_json : [];
                 $attr = is_array($oi->attributes_json ?? null) ? $oi->attributes_json : [];
+                $rx = array_merge($attr, $opt);
                 return (object) [
                     'id' => $oi->id,
                     'product_id' => $oi->product_id,
                     'product' => $oi->product,
                     'qty' => $oi->qty,
-                    'sph' => $attr['sph'] ?? null,
-                    'cyl' => $attr['cyl'] ?? null,
-                    'axis' => $attr['axis'] ?? null,
-                    'addition' => $attr['addition'] ?? null,
-                    'dia' => $attr['dia'] ?? null,
-                    'base' => $attr['base'] ?? null,
-                    'lr' => $attr['lr'] ?? null,
+                    'sph' => $rx['sph'] ?? null,
+                    'cyl' => $rx['cyl'] ?? null,
+                    'axis' => $rx['axis'] ?? null,
+                    'addition' => $rx['addition'] ?? null,
+                    'dia' => $rx['dia'] ?? null,
+                    'base' => $rx['base'] ?? null,
+                    'lr' => $rx['lr'] ?? null,
                     'imei_number' => null,
                 ];
             });
@@ -3911,27 +3921,8 @@ class SaleController extends Controller
         abort_unless($settingsSvc->isBulkPrintEnabled($context), 403, 'Bulk Printing add-on is not enabled for this company.');
         abort_unless($settingsSvc->isLabNoEnabled($context), 403, 'Lab Receipt Numbering add-on is not enabled for this company.');
 
-        $rawIds = $request->input('sale_ids', $request->input('bill_ids', ''));
-        $idList = is_array($rawIds) ? $rawIds : explode(',', (string) $rawIds);
-        $ids = collect($idList)->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0)->unique()->take(200)->values()->all();
-
-        if (empty($ids)) {
-            return redirect()->back()->with('not_permitted', 'Select one or more sales bills to print lab receipts.');
-        }
-
-        $orderMap = array_flip($ids);
-        $sales = Sale::withoutGlobalScopes()
-            ->where('company_id', $context->companyId)
-            ->whereNull('deleted_at')
-            ->whereIn('id', $ids)
-            ->with(['customer', 'warehouse', 'biller'])
-            ->get()
-            ->sortBy(fn ($s) => $orderMap[$s->id] ?? PHP_INT_MAX)
-            ->values();
-
-        if ($sales->isEmpty()) {
-            return redirect()->back()->with('not_permitted', 'No matching company sales found for bulk lab receipts.');
-        }
+        $rawOrderIds = $request->input('order_ids', '');
+        $isOrderBatch = $request->boolean('order') || $rawOrderIds !== '';
 
         $labService = app(\App\Services\Fulfillment\LabNumberService::class);
         $warrantySvc = app(\App\Services\Warranty\WarrantyService::class);
@@ -3942,25 +3933,100 @@ class SaleController extends Controller
         $labSettings = $labService->getSettings($context);
 
         $receiptEntries = [];
-        foreach ($sales as $sale) {
-            $labService->ensureForPrint($sale, $context);
-            $items = Product_Sale::with('product.category', 'product.productType')
-                ->where('sale_id', $sale->id)
-                ->get();
-            $warrantiesByLine = \Illuminate\Support\Facades\Schema::hasTable('warranties')
-                ? \App\Models\Warranty::withoutGlobalScopes()
-                    ->where('company_id', $context->companyId)
-                    ->where('sale_id', $sale->id)
-                    ->get()
-                    ->keyBy('product_sale_id')
-                : collect();
+        if ($isOrderBatch && \Illuminate\Support\Facades\Schema::hasTable('sales_orders')) {
+            $idList = is_array($rawOrderIds) ? $rawOrderIds : explode(',', (string) $rawOrderIds);
+            $ids = collect($idList)->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0)->unique()->take(200)->values()->all();
+            if (empty($ids)) {
+                return redirect()->back()->with('not_permitted', 'Select one or more sales orders to print lab receipts.');
+            }
+            $orderMap = array_flip($ids);
+            $orders = \App\Models\SalesOrder::visibleIn($context)
+                ->whereIn('id', $ids)
+                ->with(['items.product.category', 'items.product.productType', 'customer', 'warehouse'])
+                ->get()
+                ->sortBy(fn ($o) => $orderMap[$o->id] ?? PHP_INT_MAX)
+                ->values();
+            if ($orders->isEmpty()) {
+                return redirect()->back()->with('not_permitted', 'No matching sales orders found for bulk lab receipts.');
+            }
+            foreach ($orders as $order) {
+                $labService->ensureOrderForPrint($order, $context);
+                $orderAttrs = is_array($order->attributes_json ?? null) ? $order->attributes_json : [];
+                if (empty($order->customer_order_no) && !empty($orderAttrs['customer_order_no'])) {
+                    $order->setAttribute('customer_order_no', (string) $orderAttrs['customer_order_no']);
+                }
+                if (empty($order->sale_note) && !empty($order->note)) {
+                    $order->setAttribute('sale_note', (string) $order->note);
+                }
+                $items = $order->items->map(function ($oi) {
+                    $opt = is_array($oi->optical_spec_json ?? null) ? $oi->optical_spec_json : [];
+                    $attr = is_array($oi->attributes_json ?? null) ? $oi->attributes_json : [];
+                    $rx = array_merge($attr, $opt);
+                    return (object) [
+                        'id' => $oi->id,
+                        'product_id' => $oi->product_id,
+                        'product' => $oi->product,
+                        'qty' => $oi->qty,
+                        'sph' => $rx['sph'] ?? null,
+                        'cyl' => $rx['cyl'] ?? null,
+                        'axis' => $rx['axis'] ?? null,
+                        'addition' => $rx['addition'] ?? null,
+                        'dia' => $rx['dia'] ?? null,
+                        'base' => $rx['base'] ?? null,
+                        'lr' => $rx['lr'] ?? null,
+                        'imei_number' => null,
+                    ];
+                });
+                $receiptEntries[] = [
+                    'sale' => $order,
+                    'items' => $items,
+                    'customer' => $order->customer,
+                    'warrantiesByLine' => collect(),
+                ];
+            }
+        } else {
+            $rawIds = $request->input('sale_ids', $request->input('bill_ids', ''));
+            $idList = is_array($rawIds) ? $rawIds : explode(',', (string) $rawIds);
+            $ids = collect($idList)->map(fn ($v) => (int) trim((string) $v))->filter(fn ($v) => $v > 0)->unique()->take(200)->values()->all();
 
-            $receiptEntries[] = [
-                'sale' => $sale,
-                'items' => $items,
-                'customer' => $sale->customer,
-                'warrantiesByLine' => $warrantiesByLine,
-            ];
+            if (empty($ids)) {
+                return redirect()->back()->with('not_permitted', 'Select one or more sales bills to print lab receipts.');
+            }
+
+            $orderMap = array_flip($ids);
+            $sales = Sale::withoutGlobalScopes()
+                ->where('company_id', $context->companyId)
+                ->whereNull('deleted_at')
+                ->whereIn('id', $ids)
+                ->with(['customer', 'warehouse', 'biller'])
+                ->get()
+                ->sortBy(fn ($s) => $orderMap[$s->id] ?? PHP_INT_MAX)
+                ->values();
+
+            if ($sales->isEmpty()) {
+                return redirect()->back()->with('not_permitted', 'No matching company sales found for bulk lab receipts.');
+            }
+
+            foreach ($sales as $sale) {
+                $labService->ensureForPrint($sale, $context);
+                $items = Product_Sale::with('product.category', 'product.productType')
+                    ->where('sale_id', $sale->id)
+                    ->get();
+                $warrantiesByLine = \Illuminate\Support\Facades\Schema::hasTable('warranties')
+                    ? \App\Models\Warranty::withoutGlobalScopes()
+                        ->where('company_id', $context->companyId)
+                        ->where('sale_id', $sale->id)
+                        ->get()
+                        ->keyBy('product_sale_id')
+                    : collect();
+
+                $receiptEntries[] = [
+                    'sale' => $sale,
+                    'items' => $items,
+                    'customer' => $sale->customer,
+                    'warrantiesByLine' => $warrantiesByLine,
+                ];
+            }
         }
 
         $autoPrint = $request->boolean('autoprint');

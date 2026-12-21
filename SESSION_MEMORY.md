@@ -1,5 +1,19 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Fast Optical Order Sheet (Strictly Optical Profile Isolated) — 2026-12-21 (`main`)
+
+- **Built keyboard-first live phone intake order sheet (`commercial/optical/order-sheet`):**
+  - `app/Http/Controllers/OpticalOrderSheetController.php`: Strictly gated by `IndustryProfileService::isOptical($context)` (`403` for non-optical companies), `sales-index`/`sales-add`, and `company_id`/`branch_id` scoping. Creates real `SalesOrder` + `CommercialOrderItem` rows via `OrderLifecycleService::createSale()` with atomic `SO` numbering, optional `lab_no`, `optical_spec_json` normalization (`OpticalSpecNormalizer`), half-pair/full-pair qty (`0.5P` single eye, `1.0P` both eyes), editable rate/discount, and `order` vs `customer` grouping.
+  - `routes/orders.php`: Added 3 routes (`commercial.optical.order_sheet.{index,products,store}`).
+  - `resources/views/backend/optical/order_sheet.blade.php`, `public/js/optical-order-sheet.js`, `public/css/pages/optical-order-sheet.css`: Token-compliant spreadsheet UI with `Ord #`, searchable `Customer` (Select2), `Brand`, `Lens Type / Product`, paired `RE`/`LE` rows, `SPH`, `CYL`, **`AXIS (°)`**, `ADD`, `Qty (P)`, `SRC/UNC & Dia`, `Pair Rate`, `Disc ₹`, `Party Ord # / Remark`, keyboard navigation (`Enter`, `Alt+N`, `Ctrl+D`, `Ctrl+Enter`), power shorthand (`-200 -> -2.00`, `pl -> 0.00`), and **Create Order(s)** / **Create & Print Lab**.
+  - `resources/views/backend/layout/sidebar.blade.php`: Added `Fast Order Sheet` under `Selling` strictly inside `IndustryProfileService::isOptical($navigationContext)`.
+  - `app/Http/Controllers/SaleController.php`: Fixed `genLabReceipt(?order=1)` to merge `optical_spec_json` + `attributes_json` and map `customer_order_no`/`sale_note`; added `order_ids` batch support in `bulkLabReceipts()`.
+  - `tests/Feature/OpticalOrderSheetTest.php`: Covers non-optical `403`, normalized Rx/AXIS/half-pair `SalesOrder` creation, missing `AXIS` rejection when `CYL` non-zero, company-scoped product search, and `group_by=customer`.
+- **Verification:** `php -l`, `node --check`, `view:cache`, `route:cache` passed; PHPUnit **OK (11 tests, 95 assertions)** across `OpticalOrderSheetTest`, `DesignTokensTest`, and `LabReceiptAndShippingLabelsTest`. Note: pre-existing failure in `OpticalProfileIsolationAndProductBoxesTest::test_industry_profile_service_resolves_company_isolation_without_singleton_cache_pollution` (unrelated cache-key format change).
+- **VPS/Git Note:** `deploy/README.md` step 5 fixed (`679420e4`) and pushed to `origin/feat/developer-portal-branch-admin-saas`; `https://erp.animazon.in` SSL live (`loanvps`); `zolo_erp.users` id `8` (`lenzbreeze`) set to `role_id = 1` (`Admin`) and cache cleared.
+
+---
+
 ## Dual-Instance SaaS (`erp.animazon.in`) + Product Query & Deploy Speedup — 2026-12-21 (`main`)
 
 - **Option 2 Multi-Instance Isolation (Same `/var/www/zolo-erp`, Separate `.env.saas`, `storage_saas/`, and `zoloerp_saas` DB):**
