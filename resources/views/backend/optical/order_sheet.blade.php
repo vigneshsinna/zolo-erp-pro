@@ -13,10 +13,11 @@
             </div>
             <div>
                 <h1>Fast Optical Order Sheet</h1>
-                <p>Live phone order intake with Brand, Eye (RE/LE), SPH, CYL, AXIS (°), ADD &amp; one-click Sales Order creation</p>
+                <p>Live phone order intake &middot; Brand, Eye (RE/LE), SPH, CYL, AXIS (&deg;), ADD &middot; Instant offline auto-save</p>
             </div>
         </div>
         <div class="oos-command-actions">
+            <span id="oos-autosave-status" class="oos-autosave-pill" aria-live="polite">Auto-save ON</span>
             <a href="{{ route('sales.index', ['orders' => 1]) }}" class="btn btn-sm btn-outline-light">
                 <i class="dripicons-document mr-1"></i> Sales Orders
             </a>
@@ -39,7 +40,7 @@
     <div id="oos-result-banner" class="oos-result-banner d-none"></div>
     <div id="oos-alert-box" class="oos-result-banner d-none"></div>
 
-    <div class="desk-filter-card d-print-none">
+    <div class="desk-filter-card oos-filter-card d-print-none">
         <div class="oos-filter-grid">
             <div class="oos-filter-field">
                 <label for="oos-date">Order Date</label>
@@ -73,35 +74,39 @@
         </div>
     </div>
 
-    <div class="desk-card-wrapper">
+    <div class="desk-card-wrapper oos-sheet-card">
         <div class="oos-hints-bar d-print-none">
-            <span><kbd>Enter</kbd> next field / new order row</span>
-            <span><kbd>Alt+N</kbd> add order</span>
-            <span><kbd>Ctrl+D</kbd> copy RE power &rarr; LE</span>
-            <span><kbd>Ctrl+Enter</kbd> create orders</span>
-            <span>Shorthand: <code>-200</code> &rarr; <code>-2.00</code>, <code>200</code> &rarr; <code>+2.00</code>, <code>pl</code> &rarr; <code>0.00</code></span>
-            <span>Single eye = <strong>0.5P</strong> (half rate) &middot; Both eyes = <strong>1.0P</strong></span>
+            <div class="oos-hints-group">
+                <span><kbd>Enter</kbd> next / new row</span>
+                <span><kbd>Alt+N</kbd> add order</span>
+                <span><kbd>Ctrl+D</kbd> copy RE&rarr;LE</span>
+                <span><kbd>Ctrl+Enter</kbd> create orders</span>
+                <span>Shorthand: <code>-200</code>&rarr;<code>-2.00</code>, <code>200</code>&rarr;<code>+2.00</code>, <code>pl</code>&rarr;<code>0.00</code></span>
+            </div>
+            <div class="oos-hints-group">
+                <span>Single eye = <strong>0.5P</strong> &middot; Both eyes = <strong>1.0P</strong></span>
+            </div>
         </div>
 
         <div class="oos-table-wrap">
             <table class="table table-sm oos-table" id="oos-table">
                 <thead>
                     <tr>
-                        <th class="text-center">Ord #</th>
-                        <th>Customer / Shop *</th>
-                        <th>Brand</th>
-                        <th>Lens Type / Product *</th>
-                        <th class="text-center">Eye</th>
-                        <th class="text-center">SPH</th>
-                        <th class="text-center">CYL</th>
-                        <th class="text-center">AXIS (&deg;)</th>
-                        <th class="text-center">ADD</th>
-                        <th class="text-center">Qty (P)</th>
-                        <th>SRC/UNC &amp; Dia</th>
-                        <th class="text-right">Pair Rate</th>
-                        <th class="text-right">Disc &#8377;</th>
-                        <th>Party Ord # / Remark</th>
-                        <th class="text-center">Actions</th>
+                        <th class="oos-col-ord">Ord</th>
+                        <th class="oos-col-customer">Customer / Shop *</th>
+                        <th class="oos-col-brand">Brand</th>
+                        <th class="oos-col-product">Lens / Product *</th>
+                        <th class="oos-col-eye">Eye</th>
+                        <th class="oos-col-rx text-center">SPH</th>
+                        <th class="oos-col-rx text-center">CYL</th>
+                        <th class="oos-col-axis text-center">AXIS &deg;</th>
+                        <th class="oos-col-rx text-center">ADD</th>
+                        <th class="oos-col-qty text-center">Qty (P)</th>
+                        <th class="oos-col-spec">SRC / Dia</th>
+                        <th class="oos-col-rate text-right">Rate</th>
+                        <th class="oos-col-disc text-right">Disc &#8377;</th>
+                        <th class="oos-col-remark">Ord # / Note</th>
+                        <th class="oos-col-act">Act</th>
                     </tr>
                 </thead>
                 <tbody id="oos-tbody"></tbody>
@@ -126,82 +131,22 @@
             </div>
         </div>
     </div>
-
-    <div class="desk-card-wrapper oos-recent-card">
-        <div class="p-3 border-bottom d-flex align-items-center justify-content-between">
-            <strong><i class="dripicons-clock mr-1"></i> Recent Sales Orders</strong>
-            <span class="badge badge-secondary">{{ $recentOrders->count() }} shown</span>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-sm mb-0">
-                <thead>
-                    <tr>
-                        <th>SO Reference</th>
-                        <th>Date</th>
-                        <th>Customer</th>
-                        <th>Party Ord #</th>
-                        @if($labReceiptEnabled)
-                            <th>{{ $labLabel }}</th>
-                        @endif
-                        <th class="text-center">Lines</th>
-                        <th>Status</th>
-                        <th class="text-right">Print</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($recentOrders as $order)
-                        @php
-                            $attrs = is_array($order->attributes_json ?? null) ? $order->attributes_json : [];
-                            $partyRef = $attrs['customer_order_no'] ?? '';
-                        @endphp
-                        <tr>
-                            <td><strong>{{ $order->reference_no }}</strong></td>
-                            <td>{{ $order->business_date?->format('d-m-Y') }}</td>
-                            <td>
-                                {{ $order->customer?->name ?? '—' }}
-                                @if(!empty($order->customer?->city))
-                                    <span class="text-muted">({{ $order->customer->city }})</span>
-                                @endif
-                            </td>
-                            <td>{{ $partyRef !== '' ? $partyRef : ($order->note ?: '—') }}</td>
-                            @if($labReceiptEnabled)
-                                <td>
-                                    @if(!empty($order->lab_no))
-                                        <span class="badge badge-warning">{{ $order->lab_no }}</span>
-                                    @else
-                                        <span class="text-muted">—</span>
-                                    @endif
-                                </td>
-                            @endif
-                            <td class="text-center">{{ $order->items->count() }}</td>
-                            <td><span class="badge badge-primary">{{ ucfirst((string) $order->status) }}</span></td>
-                            <td class="text-right">
-                                @if($labReceiptEnabled)
-                                    <a href="{{ route('sale.lab_receipt', ['id' => $order->id, 'order' => 1]) }}" target="_blank" class="btn btn-sm btn-outline-secondary oos-mini-btn">
-                                        <i class="dripicons-print"></i> Lab Sticker
-                                    </a>
-                                @else
-                                    <span class="text-muted">—</span>
-                                @endif
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="{{ $labReceiptEnabled ? 8 : 7 }}" class="text-center text-muted py-3">
-                                No sales orders yet. Use the sheet above to create your first optical order.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
 </div>
 @endsection
 
 @push('scripts')
 @php
+    $activeContext = request()->attributes->get(\App\Services\Platform\CompanyContext::class)
+        ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
     $oosConfig = [
+        'companyId' => $activeContext?->companyId ?? 0,
+        'draftKey' => sprintf(
+            'zolo_optical_order_sheet_draft_v1_c%d_b%d_u%d',
+            $activeContext?->companyId ?? 0,
+            $activeContext?->branchId ?? 0,
+            auth()->id() ?? 0
+        ),
+        'prodCacheKey' => sprintf('zolo_optical_order_sheet_products_v1_c%d', $activeContext?->companyId ?? 0),
         'productsUrl' => route('commercial.optical.order_sheet.products'),
         'storeUrl' => route('commercial.optical.order_sheet.store'),
         'labLabel' => $labLabel,
