@@ -92,11 +92,16 @@ APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /v
 APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan db:seed --class=Database\\Seeders\\SaasPlanSeeder --force
 APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan erp:developer developer@animazon.in --name=developer
 
-# 5. Enable Nginx vhost and issue SSL certificate
+# 5. Issue SSL certificate first (before enabling SSL vhost that references /etc/letsencrypt/live/erp.animazon.in/)
+sudo certbot certonly --webroot -w /var/www/zolo-erp/public -d erp.animazon.in
+# Or if port 80 does not serve /var/www/zolo-erp/public/.well-known/acme-challenge/ yet:
+#   sudo certbot certonly --standalone --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx" -d erp.animazon.in
+# Or enable a temporary HTTP-only server block for erp.animazon.in and run: sudo certbot --nginx -d erp.animazon.in
+
+# Enable Nginx vhost now that fullchain.pem / privkey.pem exist
 sudo cp /var/www/zolo-erp/deploy/nginx/erp.animazon.in.conf /etc/nginx/sites-available/erp.animazon.in.conf
 sudo ln -sf /etc/nginx/sites-available/erp.animazon.in.conf /etc/nginx/sites-enabled/erp.animazon.in.conf
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d erp.animazon.in
 
 # 6. Add separate scheduler cron
 echo '* * * * * zoloerp APP_ENV_FILE=.env.saas APP_STORAGE_PATH=/var/www/zolo-erp/storage_saas php8.5 /var/www/zolo-erp/artisan schedule:run >/dev/null 2>&1' | sudo tee /etc/cron.d/zolo-erp-saas
