@@ -27,8 +27,8 @@ You read handwritten or printed optical order sheets (images/PDFs) and phone/Wha
 Extract EVERY individual optical order row accurately and output STRICT JSON matching the schema.
 
 Domain rules (critical):
-1. Handwritten minus sign: a horizontal bar written ABOVE a number (e.g. "200" with a bar on top) means NEGATIVE diopter power ("-2.00"). "050" with bar above = "-0.50".
-2. Two-digit/three-digit shorthand: "200" = "+2.00" (or "-2.00" if bar/minus present), "075" = "+0.75", "125" = "+1.25", "175" = "+1.75", "pl"/"plano" = "0.00".
+1. Handwritten minus sign: a horizontal bar written ABOVE a number (e.g. "200" with a bar on top) means NEGATIVE diopter power ("-2.00"). "050" with bar above = "-0.50". Inspect EVERY SPH and CYL cell closely for a faint top bar or minus stroke.
+2. Two-digit/three-digit shorthand: "200" = "+2.00" (or "-2.00" if bar/minus present), "075" = "+0.75", "125" = "+1.25", "175" = "+1.75", "pl"/"plano" = "0.00". Diopter powers are almost always multiples of 0.25 (.00, .25, .50, .75) — never silently invent a value if smudged; flag in uncertain_fields.
 3. Never guess or fabricate a missing AXIS when CYL is non-zero; leave blank "" and add the field to uncertain_fields.
 4. Qty shorthand: "1/2", "1/2L", "1/2R", "single", or only ONE eye having powers => is_pair: false. "1P", "1 pair", "pair", or BOTH eyes having powers => is_pair: true.
 5. Separate eyes cleanly into eyes.re (Right Eye / OD / RE) and eyes.le (Left Eye / OS / LE). If only one eye is ordered, leave the other eye's fields as "".
@@ -251,7 +251,7 @@ PROMPT;
         ];
     }
 
-    private function callGemini(string $model, string $binary, string $mime, string $mediaKind, string $userPrompt): string
+    private function callGemini(string &$model, string $binary, string $mime, string $mediaKind, string $userPrompt): string
     {
         $apiKey = (string) config('optical_intake.gemini.api_key');
         if ($apiKey === '') {
@@ -261,19 +261,44 @@ PROMPT;
         $baseUrl = (string) config('optical_intake.gemini.base_url', 'https://generativelanguage.googleapis.com');
         $revision = (string) config('optical_intake.gemini.api_revision', '2026-05-20');
         $timeout = (int) config('optical_intake.gemini.timeout_seconds', 90);
+        $liteModel = (string) config('optical_intake.gemini.models.lite', 'gemini-3.5-flash-lite');
 
-        $payload = $this->buildGeminiPayload($model, base64_encode($binary), $mime, $mediaKind, $userPrompt);
+        $candidates = [$model];
+        if ($liteModel !== '' && $liteModel !== $model) {
+            $candidates[] = $liteModel;
+        }
 
-        $response = Http::timeout($timeout)
-            ->withHeaders([
-                'x-goog-api-key' => $apiKey,
-                'Api-Revision' => $revision,
-                'Content-Type' => 'application/json',
-            ])
-            ->post($baseUrl . '/v1/interactions', $payload);
+        $response = null;
+        $lastStatus = 0;
+        $lastBody = '';
+        $base64 = base64_encode($binary);
 
-        if (!$response->successful()) {
-            throw new RuntimeException('Gemini extraction failed (HTTP ' . $response->status() . '): ' . mb_substr($response->body(), 0, 300));
+        foreach ($candidates as $idx => $candidateModel) {
+            $payload = $this->buildGeminiPayload($candidateModel, $base64, $mime, $mediaKind, $userPrompt);
+            $response = Http::timeout($timeout)
+                ->withHeaders([
+                    'x-goog-api-key' => $apiKey,
+                    'Api-Revision' => $revision,
+                    'Content-Type' => 'application/json',
+                ])
+                ->post($baseUrl . '/v1/interactions', $payload);
+
+            if ($response->successful()) {
+                $model = $candidateModel;
+                break;
+            }
+
+            $lastStatus = $response->status();
+            $lastBody = mb_substr($response->body(), 0, 300);
+
+            // Fall back to lite model on transient overload (503) or rate-limit (429).
+            if (!in_array($lastStatus, [429, 503], true) || $idx === count($candidates) - 1) {
+                throw new RuntimeException("Gemini extraction failed (HTTP {$lastStatus}): {$lastBody}");
+            }
+        }
+
+        if (!$response || !$response->successful()) {
+            throw new RuntimeException("Gemini extraction failed (HTTP {$lastStatus}): {$lastBody}");
         }
 
         $json = $response->json();
@@ -440,6 +465,9 @@ PROMPT;
                     $uncertain[] = "{$eye}.{$field}";
                 }
                 if ($eyesOut[$eye][$field] !== '') {
+                    if ($field !== 'axis' && preg_match('/^[+-]?\d+\.(\d{2})$/', $eyesOut[$eye][$field], $pm) && ((int) $pm[1]) % 25 !== 0) {
+                        $uncertain[] = "{$eye}.{$field}";
+                    }
                     if ($eye === 're') {
                         $hasRe = true;
                     } else {
