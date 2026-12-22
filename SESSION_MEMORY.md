@@ -1,5 +1,19 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## Optical AI Order Intake & WhatsApp Webhook Automation — 2026-12-22 (`feat/optical-ai-intake-whatsapp`)
+
+- **Pluggable AI Optical Order Intake (Strictly Optical Profile Isolated, Human-in-the-Loop Draft Queue):**
+  - `config/optical_intake.php`: Configurable providers (`gemini`: `gemini-4-hydrogen` default, `gemini-3.5-flash-lite`, `gemini-4-neon`; `nvidia`: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`), WhatsApp Meta HMAC / n8n webhook secrets, and private storage disk (`ai_private`).
+  - `database/migrations/2026_12_22_000001_create_optical_intake_queue_table.php` + `app/Models/OpticalIntakeItem.php`: Additive UUID-keyed `optical_intake_items` table with compound `['company_id', 'branch_id', 'status', 'created_at']` index and unique `['company_id', 'external_message_id']`.
+  - `app/Services/Optical/OpticalOrderIntakeExtractor.php`: Tool-free multimodal extractor supporting handwritten RX sheets (JPG/PNG/PDF) and Malayalam/Tamil/English voice notes (OGG/MP3/WAV/MPEG), Gemini Interactions API (`v1/interactions`, `Api-Revision: 2026-05-20`), NVIDIA OpenAI-compatible Chat Completions (with safe `DefaultAudioTranscoder` WAV staging), conservative company-scoped fuzzy matching (`Customer`/`Brand`/`ProductType`/phone), and `OpticalSpecNormalizer` validation that flags uncertain/missing-AXIS cells in amber.
+  - `app/Http/Controllers/Api/V1/OpticalWhatsappWebhookController.php` + `routes/api.php`: `GET/POST /api/v1/optical/whatsapp/webhook` supporting Meta Cloud API (`hub.verify_token` + `X-Hub-Signature-256`) and n8n relay (`X-Zolo-Webhook-Secret`), strictly gated to Optical companies, idempotent on `external_message_id`, with optional free 24h Meta acknowledgment reply.
+  - `app/Http/Controllers/OpticalOrderSheetController.php` + `routes/orders.php` + `resources/views/backend/optical/order_sheet.blade.php` + `public/js/optical-order-sheet.js` + `public/css/pages/optical-order-sheet.css`: Added **AI Import / WhatsApp** modal, model-tier picker, private media preview strip (image/PDF/`<audio>` + transcript), amber uncertain-cell highlighting, pending queue list (`Load into Sheet` / dismiss), and automatic `mark-converted` on `SalesOrder` creation.
+  - `tests/Feature/OpticalOrderIntakeAutomationTest.php`: Covers Gemini Interactions extraction, NVIDIA parsing, WhatsApp webhook verification/HMAC rejection/non-optical `403`/n8n ingest/idempotency, and non-optical intake endpoint block.
+- **Verification:** All 9 PHP files linted clean, `node --check`, Blade compile lint, `route:cache`/`view:cache`, PHPUnit **OK (13 tests, 67 assertions)** across `DesignTokensTest`, `OpticalOrderIntakeAutomationTest`, and `OpticalOrderSheetTest`.
+- **Previous PRs:** PR #56 (`d2213e46`), PR #57 (`2e553382`), and PR #58 (`479c4548` — 2-way sharded MySQL CI + Composer cache + Brand->Type->Lens cascade) all passed CI and merged to `main`.
+
+---
+
 ## Fast Optical Order Sheet (Strictly Optical Profile Isolated) — 2026-12-21 (`main`)
 
 - **Built keyboard-first live phone intake order sheet (`commercial/optical/order-sheet`):**

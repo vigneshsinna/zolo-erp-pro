@@ -17,6 +17,7 @@
     var rowCounter = 0;
     var submitting = false;
     var restoring = false;
+    var activeIntakeId = null;
 
     function hasBootstrapSelect() {
         return !!(window.jQuery && window.jQuery.fn && window.jQuery.fn.selectpicker);
@@ -451,6 +452,25 @@
                     }
                 });
             });
+
+            // Flag AI-uncertain fields in amber so operator verifies them in seconds
+            if (Array.isArray(initialData.uncertain_fields) && initialData.uncertain_fields.length > 0) {
+                initialData.uncertain_fields.forEach(function (uf) {
+                    if (uf === 'customer_id' || uf === 'brand_id' || uf === 'product_type_id') {
+                        var map = { customer_id: custSel, brand_id: brandSel, product_type_id: typeSel };
+                        if (map[uf]) {
+                            map[uf].classList.add('oos-cell-uncertain');
+                        }
+                    } else if (uf === 'dia') {
+                        var dEl = trRe.querySelector('.oos-dia');
+                        if (dEl) dEl.classList.add('oos-cell-uncertain');
+                    } else if (/^(re|le)\.(sph|cyl|axis|addition)$/.test(uf)) {
+                        var parts = uf.split('.');
+                        var rxEl = tbody.querySelector('input[data-block="' + bid + '"][data-eye="' + parts[0] + '"][data-field="' + parts[1] + '"]');
+                        if (rxEl) rxEl.classList.add('oos-cell-uncertain');
+                    }
+                });
+            }
         }
 
         initSearchablePicker(custSel, 'Search customer...');
@@ -945,6 +965,22 @@
                 renderCreatedBanner(created, resp.body.bulk_lab_url);
 
                 clearDraftStorage();
+                if (activeIntakeId && cfg.intakeConvertedUrl) {
+                    var convUrl = cfg.intakeConvertedUrl.replace('__ID__', encodeURIComponent(activeIntakeId));
+                    var convIds = created.map(function (o) { return o.id; });
+                    fetch(convUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrf ? csrf.getAttribute('content') : ''
+                        },
+                        body: JSON.stringify({ sales_order_ids: convIds })
+                    }).then(function () { loadIntakeQueue(true); }).catch(function () {});
+                    activeIntakeId = null;
+                    hideSourceStrip();
+                }
                 var keyEl = document.getElementById('oos-idempotency-key');
                 if (keyEl) {
                     keyEl.value = 'oos-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
@@ -1163,6 +1199,234 @@
             restoring = false;
             updateSavePill('Cleared · Auto-save ON', false);
         });
+    }
+
+    // Clear amber uncertain highlight once operator edits a cell
+    tbody.addEventListener('input', function (e) {
+        if (e.target && e.target.classList) {
+            e.target.classList.remove('oos-cell-uncertain');
+        }
+    });
+
+    /* AI Optical Intake & WhatsApp Queue Drawer */
+    function showSourceStrip(item) {
+        var strip = document.getElementById('oos-source-strip');
+        var mediaBox = document.getElementById('oos-source-media');
+        var labelEl = document.getElementById('oos-source-label');
+        var metaEl = document.getElementById('oos-source-meta');
+        var trEl = document.getElementById('oos-source-transcript');
+        if (!strip || !mediaBox || !item) return;
+
+        mediaBox.innerHTML = '';
+        if (item.media_kind === 'audio') {
+            mediaBox.innerHTML = '<audio controls src="' + escapeHtml(item.media_url) + '"></audio>';
+        } else if (item.media_kind === 'pdf') {
+            mediaBox.innerHTML = '<a href="' + escapeHtml(item.media_url) + '" target="_blank" class="btn btn-sm btn-outline-primary"><i class="dripicons-document mr-1"></i>Open PDF</a>';
+        } else {
+            mediaBox.innerHTML = '<a href="' + escapeHtml(item.media_url) + '" target="_blank" title="Open full size"><img src="' + escapeHtml(item.media_url) + '" alt="Order Sheet"></a>';
+        }
+
+        if (labelEl) {
+            labelEl.textContent = (item.source === 'whatsapp' ? 'WhatsApp Intake' : 'Uploaded Sheet')
+                + (item.matched_customer_name ? ' · ' + item.matched_customer_name : '');
+        }
+        if (metaEl) {
+            var confPct = item.confidence !== null && item.confidence !== undefined ? Math.round(item.confidence * 100) + '% conf' : '';
+            metaEl.textContent = [item.provider, item.row_count + ' row(s)', confPct].filter(Boolean).join(' · ');
+        }
+        if (trEl) {
+            if (item.transcript) {
+                trEl.textContent = item.transcript;
+                trEl.classList.remove('d-none');
+            } else {
+                trEl.textContent = '';
+                trEl.classList.add('d-none');
+            }
+        }
+        strip.classList.remove('d-none');
+    }
+
+    function hideSourceStrip() {
+        var strip = document.getElementById('oos-source-strip');
+        if (strip) strip.classList.add('d-none');
+    }
+
+    function loadIntakeRowsIntoSheet(item) {
+        if (!item || !Array.isArray(item.rows) || item.rows.length === 0) {
+            showError(['This intake item has no extracted order rows.']);
+            return;
+        }
+        activeIntakeId = item.id;
+        restoring = true;
+        destroyAllPickers();
+        tbody.innerHTML = '';
+        rowCounter = 0;
+        item.rows.forEach(function (r) {
+            addOrderBlock(false, r);
+        });
+        restoring = false;
+        saveDraftInstant();
+        showSourceStrip(item);
+        if (window.jQuery && window.jQuery('#oos-intake-modal').length) {
+            window.jQuery('#oos-intake-modal').modal('hide');
+        }
+    }
+
+    var cachedQueueItems = [];
+    function loadIntakeQueue(silent) {
+        var listBox = document.getElementById('oos-queue-list');
+        var badge = document.getElementById('oos-queue-badge');
+        if (!cfg.intakeQueueUrl) return;
+        if (listBox && !silent) {
+            listBox.innerHTML = '<div class="text-muted text-center py-3">Loading queue...</div>';
+        }
+        fetch(cfg.intakeQueueUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                var items = (data && Array.isArray(data.items)) ? data.items : [];
+                cachedQueueItems = items;
+                var pending = items.filter(function (i) { return i.status === 'extracted'; }).length;
+                if (badge) {
+                    badge.textContent = String(pending);
+                    if (pending > 0) badge.classList.remove('d-none');
+                    else badge.classList.add('d-none');
+                }
+                if (!listBox) return;
+                if (items.length === 0) {
+                    listBox.innerHTML = '<div class="text-muted text-center py-3">No pending WhatsApp or uploaded sheets.</div>';
+                    return;
+                }
+                var html = '';
+                items.forEach(function (it, idx) {
+                    var srcBadge = it.source === 'whatsapp'
+                        ? '<span class="badge badge-success">WhatsApp</span>'
+                        : '<span class="badge badge-primary">Upload</span>';
+                    var stBadge = it.status === 'failed'
+                        ? '<span class="badge badge-danger">Failed</span>'
+                        : '<span class="badge badge-light">' + escapeHtml(it.row_count + ' row(s)') + '</span>';
+                    var sub = [it.sender_phone, it.matched_customer_name, it.original_filename, it.created_at].filter(Boolean).join(' · ');
+                    html += '<div class="oos-queue-item">' +
+                        '<div class="oos-queue-meta">' +
+                            '<div>' + srcBadge + ' ' + stBadge + ' <strong>' + escapeHtml(it.media_kind.toUpperCase()) + '</strong>' + (it.confidence !== null ? ' <span class="text-muted">(' + Math.round(it.confidence * 100) + '%)</span>' : '') + '</div>' +
+                            '<div class="text-muted">' + escapeHtml(sub || it.id) + '</div>' +
+                            (it.error_message ? '<div class="text-danger">' + escapeHtml(it.error_message) + '</div>' : '') +
+                        '</div>' +
+                        '<div class="oos-queue-actions">' +
+                            '<a href="' + escapeHtml(it.media_url) + '" target="_blank" class="btn btn-sm btn-outline-secondary oos-mini-btn">Preview</a>' +
+                            (it.status === 'extracted' ? '<button type="button" class="btn btn-sm btn-primary oos-mini-btn oos-load-queue" data-idx="' + idx + '">Load into Sheet</button>' : '') +
+                            '<button type="button" class="btn btn-sm btn-outline-danger oos-mini-btn oos-dismiss-queue" data-id="' + escapeHtml(it.id) + '">&times;</button>' +
+                        '</div>' +
+                    '</div>';
+                });
+                listBox.innerHTML = html;
+            })
+            .catch(function () {
+                if (listBox && !silent) {
+                    listBox.innerHTML = '<div class="text-danger text-center py-3">Could not load intake queue.</div>';
+                }
+            });
+    }
+
+    var extractBtn = document.getElementById('oos-btn-extract');
+    if (extractBtn) {
+        extractBtn.addEventListener('click', function () {
+            var fileEl = document.getElementById('oos-intake-file');
+            var provEl = document.getElementById('oos-intake-provider');
+            var stEl = document.getElementById('oos-intake-status');
+            if (!fileEl || !fileEl.files || !fileEl.files[0]) {
+                if (stEl) {
+                    stEl.textContent = 'Select a photo, PDF, or voice note first.';
+                    stEl.className = 'oos-intake-status mt-2 text-danger';
+                }
+                return;
+            }
+            var fd = new FormData();
+            fd.append('file', fileEl.files[0]);
+            fd.append('provider', provEl ? provEl.value : 'auto');
+
+            extractBtn.disabled = true;
+            if (stEl) {
+                stEl.textContent = 'Extracting optical order rows with AI... please wait.';
+                stEl.className = 'oos-intake-status mt-2 text-primary';
+            }
+
+            var csrf = document.querySelector('meta[name="csrf-token"]');
+            fetch(cfg.intakeExtractUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrf ? csrf.getAttribute('content') : ''
+                },
+                body: fd
+            })
+            .then(function (res) { return res.json().then(function (b) { return { ok: res.ok, body: b }; }); })
+            .then(function (resp) {
+                if (resp.ok && resp.body && resp.body.success && resp.body.item) {
+                    if (stEl) {
+                        stEl.textContent = 'Extracted ' + resp.body.item.row_count + ' row(s)! Loading into sheet...';
+                        stEl.className = 'oos-intake-status mt-2 text-success';
+                    }
+                    fileEl.value = '';
+                    loadIntakeRowsIntoSheet(resp.body.item);
+                    loadIntakeQueue(true);
+                } else {
+                    var msg = (resp.body && resp.body.message) ? resp.body.message : 'Extraction failed.';
+                    if (resp.body && resp.body.errors) {
+                        var firstKey = Object.keys(resp.body.errors)[0];
+                        if (firstKey && Array.isArray(resp.body.errors[firstKey])) {
+                            msg = resp.body.errors[firstKey][0];
+                        }
+                    }
+                    if (stEl) {
+                        stEl.textContent = msg;
+                        stEl.className = 'oos-intake-status mt-2 text-danger';
+                    }
+                    loadIntakeQueue(true);
+                }
+            })
+            .catch(function () {
+                if (stEl) {
+                    stEl.textContent = 'Network error while extracting file.';
+                    stEl.className = 'oos-intake-status mt-2 text-danger';
+                }
+            })
+            .finally(function () { extractBtn.disabled = false; });
+        });
+    }
+
+    var queueList = document.getElementById('oos-queue-list');
+    if (queueList) {
+        queueList.addEventListener('click', function (e) {
+            var loadBtn = e.target.closest('.oos-load-queue');
+            if (loadBtn) {
+                var idx = parseInt(loadBtn.getAttribute('data-idx'), 10);
+                if (cachedQueueItems[idx]) loadIntakeRowsIntoSheet(cachedQueueItems[idx]);
+                return;
+            }
+            var disBtn = e.target.closest('.oos-dismiss-queue');
+            if (disBtn && cfg.intakeDismissUrl) {
+                var id = disBtn.getAttribute('data-id');
+                var csrf = document.querySelector('meta[name="csrf-token"]');
+                fetch(cfg.intakeDismissUrl.replace('__ID__', encodeURIComponent(id)), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf ? csrf.getAttribute('content') : '' }
+                }).then(function () { loadIntakeQueue(false); });
+            }
+        });
+    }
+
+    var refreshQueueBtn = document.getElementById('oos-btn-refresh-queue');
+    if (refreshQueueBtn) {
+        refreshQueueBtn.addEventListener('click', function () { loadIntakeQueue(false); });
+    }
+    var closeSourceBtn = document.getElementById('oos-source-close');
+    if (closeSourceBtn) {
+        closeSourceBtn.addEventListener('click', hideSourceStrip);
+    }
+    if (window.jQuery && window.jQuery('#oos-intake-modal').length) {
+        window.jQuery('#oos-intake-modal').on('show.bs.modal', function () { loadIntakeQueue(false); });
     }
 
     // Boot after jQuery/bootstrap-select are ready

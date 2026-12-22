@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Brand;
 use App\Models\Customer;
+use App\Models\OpticalIntakeItem;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\Warehouse;
@@ -13,6 +14,7 @@ use App\Services\Commercial\CommercialPermission;
 use App\Services\Commercial\OrderLifecycleService;
 use App\Services\Fulfillment\LabNumberService;
 use App\Services\Industry\IndustryProfileService;
+use App\Services\Optical\OpticalOrderIntakeExtractor;
 use App\Services\Optical\OpticalSpecNormalizer;
 use App\Services\Platform\CompanyContext;
 use App\Services\Platform\CompanyContextResolver;
@@ -21,6 +23,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -116,6 +119,15 @@ final class OpticalOrderSheetController extends Controller
                 ->pluck('name', 'id')
             : collect();
 
+        $intakeReady = Schema::hasTable('optical_intake_items');
+        $pendingIntakeCount = $intakeReady
+            ? OpticalIntakeItem::withoutGlobalScopes()
+                ->where('company_id', $context->companyId)
+                ->where('status', 'extracted')
+                ->count()
+            : 0;
+        $aiProviders = app(OpticalOrderIntakeExtractor::class)->availableProviders();
+
         return view('backend.optical.order_sheet', [
             'customers' => $customers,
             'brands' => $brands,
@@ -132,6 +144,9 @@ final class OpticalOrderSheetController extends Controller
             'nextLabPreview' => $nextLabPreview,
             'businessDate' => now()->toDateString(),
             'idempotencySeed' => (string) Str::uuid(),
+            'intakeReady' => $intakeReady,
+            'pendingIntakeCount' => $pendingIntakeCount,
+            'aiProviders' => $aiProviders,
         ]);
     }
 
@@ -601,6 +616,199 @@ final class OpticalOrderSheetController extends Controller
             'orders' => $created,
             'bulk_lab_url' => $bulkLabUrl,
         ], 201);
+    }
+
+    public function extractUpload(Request $request): JsonResponse
+    {
+        $context = $this->context($request, true);
+        abort_unless(Schema::hasTable('optical_intake_items'), 503, 'Run latest migrations to enable Optical AI intake.');
+
+        $maxKb = (int) ceil(((int) config('optical_intake.max_upload_bytes', 20 * 1024 * 1024)) / 1024);
+        $validated = $request->validate([
+            'file' => ['required', 'file', "max:{$maxKb}", 'mimes:jpg,jpeg,png,webp,pdf,ogg,mp3,wav,mpeg,m4a,opus,webm'],
+            'provider' => ['nullable', 'in:auto,gemini,gemini_lite,gemini_pro,nvidia'],
+        ]);
+
+        $file = $validated['file'];
+        $binary = (string) file_get_contents($file->getRealPath());
+        $mime = strtolower((string) ($file->getMimeType() ?: 'application/octet-stream'));
+        if ($mime === 'audio/x-wav') {
+            $mime = 'audio/wav';
+        }
+        $mediaKind = str_starts_with($mime, 'audio/') || in_array(strtolower($file->getClientOriginalExtension()), ['ogg', 'mp3', 'wav', 'mpeg', 'm4a', 'opus'], true)
+            ? 'audio'
+            : ($mime === 'application/pdf' || strtolower($file->getClientOriginalExtension()) === 'pdf' ? 'pdf' : 'image');
+
+        if ($mediaKind === 'audio' && !str_starts_with($mime, 'audio/')) {
+            $mime = match (strtolower($file->getClientOriginalExtension())) {
+                'mp3', 'mpeg' => 'audio/mpeg',
+                'wav' => 'audio/wav',
+                'm4a' => 'audio/mp4',
+                default => 'audio/ogg',
+            };
+        }
+
+        $id = (string) Str::uuid();
+        $ext = preg_replace('/[^a-z0-9]/i', '', (string) $file->getClientOriginalExtension()) ?: 'bin';
+        $disk = (string) config('optical_intake.disk', 'ai_private');
+        $path = "optical_intake/{$context->companyId}/{$id}.{$ext}";
+        Storage::disk($disk)->put($path, $binary);
+
+        $item = OpticalIntakeItem::create([
+            'id' => $id,
+            'company_id' => $context->companyId,
+            'branch_id' => $context->branchId,
+            'source' => 'upload',
+            'media_kind' => $mediaKind,
+            'media_path' => $path,
+            'media_mime' => $mime,
+            'original_filename' => mb_substr((string) $file->getClientOriginalName(), 0, 180),
+            'status' => 'queued',
+            'created_by' => (int) $request->user()->id,
+        ]);
+
+        try {
+            $result = app(OpticalOrderIntakeExtractor::class)->extractFromBinary(
+                context: $context,
+                binary: $binary,
+                mime: $mime,
+                mediaKind: $mediaKind,
+                requestedProvider: (string) ($validated['provider'] ?? 'auto'),
+            );
+
+            $item->forceFill([
+                'provider' => $result['provider'],
+                'model' => $result['model'],
+                'status' => 'extracted',
+                'confidence' => $result['confidence'],
+                'raw_transcript' => $result['transcript'] !== '' ? $result['transcript'] : null,
+                'extracted_rows_json' => $result['rows'],
+                'matched_customer_id' => $result['matched_customer_id'],
+            ])->save();
+
+            return response()->json([
+                'success' => true,
+                'item' => $this->formatIntakeItem($item->fresh()),
+            ]);
+        } catch (ValidationException $e) {
+            $item->forceFill([
+                'status' => 'failed',
+                'error_message' => mb_substr(collect($e->errors())->flatten()->first() ?: $e->getMessage(), 0, 500),
+            ])->save();
+            throw $e;
+        } catch (\Throwable $e) {
+            $item->forceFill([
+                'status' => 'failed',
+                'error_message' => mb_substr($e->getMessage(), 0, 500),
+            ])->save();
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'item' => $this->formatIntakeItem($item->fresh()),
+            ], 422);
+        }
+    }
+
+    public function intakeQueue(Request $request): JsonResponse
+    {
+        $context = $this->context($request, false);
+        if (!Schema::hasTable('optical_intake_items')) {
+            return response()->json(['items' => []]);
+        }
+
+        $items = OpticalIntakeItem::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->whereIn('status', ['extracted', 'failed'])
+            ->with('matchedCustomer:id,name,city')
+            ->orderByDesc('created_at')
+            ->limit(40)
+            ->get();
+
+        return response()->json([
+            'items' => $items->map(fn (OpticalIntakeItem $item): array => $this->formatIntakeItem($item))->values()->all(),
+        ]);
+    }
+
+    public function intakeMedia(Request $request, string $id)
+    {
+        $context = $this->context($request, false);
+        $item = OpticalIntakeItem::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->findOrFail($id);
+
+        $disk = (string) config('optical_intake.disk', 'ai_private');
+        abort_unless(Storage::disk($disk)->exists($item->media_path), 404, 'Media file not found.');
+
+        return response(Storage::disk($disk)->get($item->media_path), 200, [
+            'Content-Type' => $item->media_mime,
+            'Content-Disposition' => 'inline; filename="' . addslashes((string) ($item->original_filename ?: 'intake')) . '"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function dismissIntake(Request $request, string $id): JsonResponse
+    {
+        $context = $this->context($request, true);
+        $item = OpticalIntakeItem::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->findOrFail($id);
+
+        $item->forceFill([
+            'status' => 'dismissed',
+            'reviewed_by' => (int) $request->user()->id,
+            'reviewed_at' => now(),
+        ])->save();
+
+        return response()->json(['success' => true]);
+    }
+
+    public function markIntakeConverted(Request $request, string $id): JsonResponse
+    {
+        $context = $this->context($request, true);
+        $item = OpticalIntakeItem::withoutGlobalScopes()
+            ->where('company_id', $context->companyId)
+            ->findOrFail($id);
+
+        $ids = collect((array) $request->input('sales_order_ids', []))
+            ->map(fn ($v) => (int) $v)
+            ->filter(fn ($v) => $v > 0)
+            ->values()
+            ->all();
+
+        $item->forceFill([
+            'status' => 'converted',
+            'sales_order_ids_json' => $ids,
+            'reviewed_by' => (int) $request->user()->id,
+            'reviewed_at' => now(),
+        ])->save();
+
+        return response()->json(['success' => true]);
+    }
+
+    /** @return array<string, mixed> */
+    private function formatIntakeItem(OpticalIntakeItem $item): array
+    {
+        $rows = is_array($item->extracted_rows_json) ? $item->extracted_rows_json : [];
+        return [
+            'id' => (string) $item->id,
+            'source' => (string) $item->source,
+            'sender_phone' => $item->sender_phone,
+            'matched_customer_name' => $item->matchedCustomer?->name,
+            'media_kind' => (string) $item->media_kind,
+            'media_mime' => (string) $item->media_mime,
+            'media_url' => route('commercial.optical.order_sheet.intake.media', ['id' => $item->id]),
+            'original_filename' => $item->original_filename,
+            'provider' => $item->provider,
+            'model' => $item->model,
+            'status' => (string) $item->status,
+            'confidence' => $item->confidence !== null ? round((float) $item->confidence, 2) : null,
+            'transcript' => $item->raw_transcript,
+            'rows' => $rows,
+            'row_count' => count($rows),
+            'error_message' => $item->error_message,
+            'created_at' => $item->created_at?->format('d-m-Y H:i'),
+        ];
     }
 
     /** @param array<string, mixed> $eye */
