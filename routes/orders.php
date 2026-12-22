@@ -19,4 +19,9 @@ Route::prefix('commercial/optical/order-sheet')->middleware(['auth', 'active', '
         Route::get('/', [OpticalOrderSheetController::class, 'index'])->name('commercial.optical.order_sheet.index');
         Route::get('/products', [OpticalOrderSheetController::class, 'products'])->name('commercial.optical.order_sheet.products');
         Route::post('/', [OpticalOrderSheetController::class, 'store'])->name('commercial.optical.order_sheet.store');
+        Route::post('/intake/extract', [OpticalOrderSheetController::class, 'extractUpload'])->name('commercial.optical.order_sheet.intake.extract');
+        Route::get('/intake/queue', [OpticalOrderSheetController::class, 'intakeQueue'])->name('commercial.optical.order_sheet.intake.queue');
+        Route::get('/intake/{id}/media', [OpticalOrderSheetController::class, 'intakeMedia'])->whereUuid('id')->name('commercial.optical.order_sheet.intake.media');
+        Route::post('/intake/{id}/dismiss', [OpticalOrderSheetController::class, 'dismissIntake'])->whereUuid('id')->name('commercial.optical.order_sheet.intake.dismiss');
+        Route::post('/intake/{id}/mark-converted', [OpticalOrderSheetController::class, 'markIntakeConverted'])->whereUuid('id')->name('commercial.optical.order_sheet.intake.converted');
     });

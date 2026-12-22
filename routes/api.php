@@ -52,6 +52,10 @@ Route::prefix('v1')->group(function () {
     // Public Billing Webhooks (Signature verified server-side)
     Route::post('billing/webhooks/{provider}', [\App\Http\Controllers\Api\V1\AiCreditController::class, 'webhook'])->name('api.v1.billing.webhooks');
 
+    // Public Optical WhatsApp Intake Webhook (Meta HMAC-SHA256 or n8n shared secret verified server-side)
+    Route::get('optical/whatsapp/webhook', [\App\Http\Controllers\Api\V1\OpticalWhatsappWebhookController::class, 'verify'])->name('api.v1.optical.whatsapp.verify');
+    Route::post('optical/whatsapp/webhook', [\App\Http\Controllers\Api\V1\OpticalWhatsappWebhookController::class, 'handle'])->name('api.v1.optical.whatsapp.handle');
+
     // Public Authentication Endpoints
     Route::prefix('auth')->group(function () {
         Route::post('login', [AuthController::class, 'login'])->middleware('throttle:api-login')->name('api.v1.auth.login');
