@@ -238,6 +238,11 @@ const { chromium } = require("playwright"),
             assert.ok(sale.sale_note.includes("Delivery [Shipping ₹12.50, extras ₹2.25]"));
             assert.equal(Number(sale.shipping_cost), 0);
             assert.ok(Number(sale.total_tax) > 0);
+            await p.waitForURL(base + "/sales");
+            for (const view of ["party_wise", "bill_wise"]) {
+                const response = await go("/transactions/dues?tab=sales&view=" + view);
+                assert.equal(response.status(), 200);
+            }
         }
         console.log(
             "PASS: authenticated Simple and Default order creation and pending queue"

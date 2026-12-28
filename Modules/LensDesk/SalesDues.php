@@ -159,7 +159,7 @@ final class SalesDues extends DueManagementController
                     'bills' => $sortedBills->map(fn($b) => [
                         'id' => $b->id,
                         'ref' => $b->reference_no,
-                        'date' => date('d-m-Y', strtotime($b->created_at)),
+                        'date' => $b->created_at->format('d-m-Y'),
                         'billed' => (float)$b->billed_amt,
                         'paid' => (float)$b->paid_amt,
                         'due' => (float)$b->due_amt,
