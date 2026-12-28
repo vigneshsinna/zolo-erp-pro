@@ -22,6 +22,7 @@ Route::middleware(['web', 'auth', 'active', 'common', 'company.context', Require
             Route::post('gst/options', [Recovery::class, 'options'])->name('gst.options');
             Route::post('gst/save', [Recovery::class, 'save'])->name('gst.save');
             Route::post('gst/category', [Recovery::class, 'category'])->name('gst.category');
+            Route::post('gst/delivery', [\Modules\LensDesk\Delivery::class, 'setup'])->name('gst.delivery');
         });
         Route::get('catalog', [Desk::class, 'catalog'])->name('catalog');
         Route::get('blanks', [Desk::class, 'blanks'])->name('blanks');

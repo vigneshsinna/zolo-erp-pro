@@ -3,6 +3,8 @@
     const config = document.currentScript.dataset;
     const dialog = document.getElementById("ld-recovery");
     if (!dialog?.showModal || window.lensDeskRecovery) return;
+    // Some sales layouts render the script stack inside a hidden modal.
+    if (dialog.parentElement !== document.body) document.body.append(dialog);
     const lookup = (id) => document.getElementById("ld-recovery-" + id);
     const body = lookup("body"),
         actions = lookup("actions"),
@@ -352,6 +354,10 @@
         if (!box || dialog.open || !box.getClientRects().length) return;
         const message = box.innerText.trim();
         if (!message) return;
+        if (/Set up GST delivery/i.test(message) && window.lensDeskRecovery.delivery) {
+            window.lensDeskRecovery.delivery();
+            return;
+        }
         if (/GST|HSN|SAC code|tax category|place of supply/i.test(message) && window.lensDeskRecovery.gst) {
             window.lensDeskRecovery.gst(message);
             return;

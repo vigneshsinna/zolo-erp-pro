@@ -4,7 +4,8 @@ const { readFileSync } = require('node:fs');
 const html = name => readFileSync(process.argv[2] + '/' + name + '.html','utf8');
 const defaultUrl = 'http://lens.test/commercial/optical/order-sheet';
 const simpleUrl = 'http://lens.test/lens-desk/orders/create';
-const defaultPage = '<meta name=csrf-token content=test><div class="oos-page"><div class="oos-command-actions"></div><table><tbody id="oos-tbody"></tbody></table></div>' +
+const headings = readFileSync('resources/views/backend/optical/order_sheet.blade.php','utf8').match(/<thead>[\s\S]*?<\/thead>/)[0];
+const defaultPage = '<meta name=csrf-token content=test><link rel="stylesheet" href="/bootstrap.css"><link rel="stylesheet" href="/sheet.css"><div class="oos-page"><div class="oos-command-actions"></div><div class="oos-table-wrap"><table class="table table-sm oos-table" id="oos-table">'+headings+'<tbody id="oos-tbody"></tbody></table></div></div>' +
     html('switch') + '<script>window.OPTICAL_ORDER_SHEET={draftKey:"draft",productsUrl:"/catalog",customers:[],brands:[],productTypes:[]}</script>' +
     '<script src="/sheet.js"></script>';
 (async () => {
@@ -18,6 +19,14 @@ const defaultPage = '<meta name=csrf-token content=test><div class="oos-page"><d
             const path = new URL(route.request().url()).pathname;
             const reply = json => route.fulfill({json});
             if (path === '/sheet.js') return route.fulfill({path:'public/js/optical-order-sheet.js'});
+            if (path === '/sheet.css') return route.fulfill({path:'public/css/pages/optical-order-sheet.css'});
+            if (path === '/jquery.js') return route.fulfill({path:'public/vendor/jquery/jquery.min.js'});
+            if (path === '/sales') return route.fulfill({contentType:'text/html; charset=utf-8',body:
+                '<script src="/jquery.js"></script><form id="sale-entry-form"><select id="customer_id"><option>11</option><option>12</option></select>'+
+                '<input id="hidden-is-non-gst" value="0"><input name="shipping_cost" value="0"><input id="hidden-note"><textarea id="drawer-note">Keep this</textarea>'+
+                '<div id="seg-bill-mode"><button type="button" data-bill-mode="gst" id="pill-bill-gst">GST</button><button type="button" data-bill-mode="non_gst" id="pill-bill-non-gst">Non-GST</button></div></form>'+
+                '<script>$(document).on("click","#seg-bill-mode button",function(){$("#hidden-is-non-gst").val(this.dataset.billMode==="gst"?0:1)})</script>'+
+                '<script data-bill-scope="14-8">'+readFileSync("Modules/LensDesk/js/billing.js","utf8")+'</script>'});
             if (path === '/bootstrap.css') return route.fulfill({path:'public/vendor/bootstrap/css/bootstrap.min.css'});
             if (path.endsWith('/catalog')) return reply({items:[{id:101,name:'Lens',code:'ABC',price:450,rate:420,special:true}]});
             if (path.endsWith('/quote')) return reply({101:{price:450,rate:450,special:false}});
@@ -37,6 +46,21 @@ const defaultPage = '<meta name=csrf-token content=test><div class="oos-page"><d
             return route.abort();
         });
         await page.goto(defaultUrl + '?desk=default');
+        for (const width of [1024,1280,1366]) {
+            await page.setViewportSize({width,height:680});
+            await page.waitForSelector('.oos-row-le .oos-discount');
+            assert.ok(await page.evaluate(()=> {
+                const grid=document.querySelector('.oos-table-wrap');
+                return grid.scrollWidth<=grid.clientWidth+1 && [...document.querySelectorAll('tbody td')].every(c=>c.offsetWidth>0);
+            }));
+        }
+        await page.locator('.oos-discount').first().fill('12');
+        await page.getByText('Wide columns',{exact:true}).click();
+        assert.equal(await page.locator('.oos-row-re .oos-discount').first().inputValue(),'12');
+        await page.getByText('Compact',{exact:true}).click();
+        await page.locator('.oos-discount').first().fill('');
+        await page.evaluate(()=>localStorage.removeItem('draft'));
+        page.once('dialog', dialog => dialog.accept());
         await page.click('[data-lens-switch=simple]');
         await page.waitForURL(simpleUrl);
         await page.selectOption('[name=customer]','11');
@@ -67,6 +91,7 @@ const defaultPage = '<meta name=csrf-token content=test><div class="oos-page"><d
         await page.click('[data-lens-switch=default]');
         await page.waitForURL(defaultUrl + '?desk=default');
         assert.deepEqual(preferences,['simple','default']);
+        await page.evaluate(()=>localStorage.removeItem('draft'));
         await page.goto(defaultUrl);
         await page.waitForURL(simpleUrl);
         await page.setViewportSize({width:375,height:780});
@@ -74,6 +99,19 @@ const defaultPage = '<meta name=csrf-token content=test><div class="oos-page"><d
         await page.evaluate(()=>localStorage.setItem('draft',JSON.stringify({rows:[{customer_id:'11'}]})));
         await page.goto(defaultUrl);
         assert.equal(page.url(),defaultUrl);
+        await page.goto('http://lens.test/sales');
+        await page.selectOption('#ld-tax','non_gst');
+        await page.selectOption('#customer_id','12');
+        assert.equal(await page.inputValue('#hidden-is-non-gst'),'0');
+        await page.selectOption('#customer_id','11');
+        assert.equal(await page.inputValue('#hidden-is-non-gst'),'1');
+        await page.fill('#ld-shipping','12.50');
+        await page.fill('#ld-extras','2.25');
+        assert.equal(await page.inputValue('[name=shipping_cost]'),'14.75');
+        assert.equal(await page.inputValue('#hidden-note'),'Keep this | Delivery [Shipping ₹12.50, extras ₹2.25]');
+        await page.fill('#ld-extras','0');
+        await page.fill('#ld-shipping','0');
+        assert.equal(await page.inputValue('#hidden-note'),'Keep this');
         assert.deepEqual(errors,[]);
         console.log('Switching, draft protection, edit, order payload and mobile width passed.');
     } finally {

@@ -82,6 +82,14 @@ final class GuardedOrders extends OrderLifecycleService
 
     public function prepareConsumer(string $consumer, array $data, CompanyContext $context, int $actor, ?Model $document = null): array
     {
+        $fee = app()->bound('request') ? request()->attributes->get(Delivery::class) : null;
+        if ($consumer === 'sale' && $fee && $fee[0] === $context->companyId && !empty($data['sales_order_id'])) {
+            // Only the server-appended non-stock service has no order quantity.
+            $line = array_pop($data['items']);
+            if (!$data['items'] || (int) $line['product_id'] !== $fee[1] || !empty($line['order_item_id'])) {
+                $this->stop('Check the linked order and delivery charge.');
+            }
+        }
         $plan = parent::prepareConsumer($consumer, $data, $context, $actor, $document);
         if (!$plan || $plan['order_kind'] !== 'sale' || !$this->enabled($context)) {
             return $plan;

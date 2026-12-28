@@ -56,7 +56,9 @@ final class Recovery
         $rates = DB::table('tax_categories')->where('company_id',$ctx->companyId)->pluck('name','id');
         $states = Gstin::$states;
         unset($states['97']);
-        return response()->json(compact('products','rates','states','customer'))->header('Cache-Control','private, no-store');
+        $units = DB::table('units')->where('company_id', $ctx->companyId)->where('is_active', true)->pluck('unit_code', 'id');
+        $groups = DB::table('categories')->where('company_id', $ctx->companyId)->where('is_active', true)->pluck('name', 'id');
+        return response()->json(compact('products','rates','states','customer','units','groups'))->header('Cache-Control','private, no-store');
     }
 
     public function save(Request $request, GstSetupService $gst): JsonResponse

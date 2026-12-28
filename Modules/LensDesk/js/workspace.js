@@ -189,9 +189,39 @@
             toolbar.append(b);
             return b;
         };
+        // Keep the original inputs, picker instances and draft bindings intact.
+        const grid = sheet?.querySelector("#oos-table");
+        const layout = () => {
+            if (!grid) return;
+            const stacked = sheet.classList.contains("ld-compact");
+            for (const re of grid.querySelectorAll("tr.oos-row-re")) {
+                const le = re.nextElementSibling;
+                if (!le?.matches(".oos-row-le") || le.dataset.block !== re.dataset.block ||
+                    re.hasAttribute("data-stacked") === stacked) continue;
+                const get = (row, name) => row.querySelector(".oos-col-" + name);
+                const host = stacked ? re : le;
+                const brand = get(host, "brand"), type = get(host, "type"), disc = get(host, "disc");
+                if (!brand || !type || !disc) continue;
+                for (const cell of [brand, type, disc, get(re,"customer"), get(re,"product"), get(re,"rate")])
+                    cell.rowSpan = stacked ? 1 : 2;
+                if (stacked) {
+                    le.prepend(brand, type);
+                    le.append(disc);
+                    get(re,"ord").append(get(re,"rate").querySelector(".oos-row-meta"));
+                } else {
+                    get(re,"product").before(brand, type);
+                    get(re,"rate").after(disc);
+                    get(re,"rate").append(get(re,"ord").querySelector(".oos-row-meta"));
+                }
+                re.toggleAttribute("data-stacked", stacked);
+            }
+        };
+        if (grid?.tBodies[0])
+            new MutationObserver(layout).observe(grid.tBodies[0], {childList:true});
         const toggle = (name, on, off, active) => {
             const update = (state) => {
                 page.classList.toggle(name, state);
+                if (name === "ld-compact") layout();
                 b.textContent = state ? off : on;
                 b.setAttribute("aria-pressed", String(state));
             };
@@ -211,8 +241,8 @@
             const compact = toggle(
                 "ld-compact",
                 "Compact",
-                "All columns",
-                small
+                "Wide columns",
+                true
             );
             narrow.addEventListener("change", (e) => {
                 compact(e.matches);
@@ -275,6 +305,86 @@
         },
         true
     );
+    api.addRate = (data, target) => {
+        const newRate = document.createElement("button");
+        newRate.type = "button";
+        newRate.className = "btn btn-sm btn-link";
+        newRate.textContent = "Add GST category";
+        body.append(newRate);
+        newRate.onclick = () => {
+            newRate.hidden = true;
+            const group = document.createElement("fieldset");
+            const name = field("Category name", "text");
+            const supply = select(
+                "Supply type",
+                ["taxable", "exempt", "nil_rated", "non_gst"].map(
+                    (t) => [t, t]
+                )
+            );
+            const rate = field("GST rate (%)", "number");
+            rate.step = "0.01";
+            rate.min = "0";
+            rate.max = "100";
+            const from = field("Effective from", "date");
+            const credit = select("Input credit allowed", [
+                ["1", "Yes"],
+                ["0", "No"],
+            ]);
+            const add = document.createElement("button");
+            add.type = "button";
+            add.textContent = "Create company category";
+            add.className = "btn btn-sm btn-primary";
+            group.append(
+                ...[name, supply, rate, from, credit].map(
+                    (i) => i.parentElement
+                ),
+                add
+            );
+            newRate.after(group);
+            add.onclick = async () => {
+                if (
+                    ![name, supply, rate, from, credit].every((i) =>
+                        i.reportValidity()
+                    )
+                )
+                    return;
+                if (
+                    supply.value !== "taxable" &&
+                    Number(rate.value) !== 0
+                ) {
+                    error.textContent =
+                        "Select taxable for a nonzero rate.";
+                    return;
+                }
+                lock(true);
+                try {
+                    const category = await json(cfg.category, {
+                        name: name.value,
+                        supply_type: supply.value,
+                        rate: rate.value,
+                        effective_from: from.value,
+                        input_credit_allowed: credit.value,
+                    });
+                    data.rates[category.id] = category.name;
+                    target.add(
+                        new Option(
+                            category.name,
+                            category.id,
+                            true,
+                            true
+                        )
+                    );
+                    group.remove();
+                    newRate.hidden = false;
+                    error.textContent = "";
+                } catch (e) {
+                    error.textContent = e.message;
+                } finally {
+                    lock(false);
+                }
+            };
+        };
+    };
     api.gst = async (message, ids, customer) => {
         if (dialog.open) return;
         const rev = show("Check GST details", message);
@@ -347,84 +457,7 @@
                         inputs.hsn_code.value = product?.hsn_code || "";
                     };
                     inputs.id.onchange();
-                    const newRate = document.createElement("button");
-                    newRate.type = "button";
-                    newRate.className = "btn btn-sm btn-link";
-                    newRate.textContent = "Add GST category";
-                    body.append(newRate);
-                    newRate.onclick = () => {
-                        newRate.hidden = true;
-                        const group = document.createElement("fieldset");
-                        const name = field("Category name", "text");
-                        const supply = select(
-                            "Supply type",
-                            ["taxable", "exempt", "nil_rated", "non_gst"].map(
-                                (t) => [t, t]
-                            )
-                        );
-                        const rate = field("GST rate (%)", "number");
-                        rate.step = "0.01";
-                        rate.min = "0";
-                        rate.max = "100";
-                        const from = field("Effective from", "date");
-                        const credit = select("Input credit allowed", [
-                            ["1", "Yes"],
-                            ["0", "No"],
-                        ]);
-                        const add = document.createElement("button");
-                        add.type = "button";
-                        add.textContent = "Create company category";
-                        add.className = "btn btn-sm btn-primary";
-                        group.append(
-                            ...[name, supply, rate, from, credit].map(
-                                (i) => i.parentElement
-                            ),
-                            add
-                        );
-                        newRate.after(group);
-                        add.onclick = async () => {
-                            if (
-                                ![name, supply, rate, from, credit].every((i) =>
-                                    i.reportValidity()
-                                )
-                            )
-                                return;
-                            if (
-                                supply.value !== "taxable" &&
-                                Number(rate.value) !== 0
-                            ) {
-                                error.textContent =
-                                    "Select taxable for a nonzero rate.";
-                                return;
-                            }
-                            lock(true);
-                            try {
-                                const category = await json(cfg.category, {
-                                    name: name.value,
-                                    supply_type: supply.value,
-                                    rate: rate.value,
-                                    effective_from: from.value,
-                                    input_credit_allowed: credit.value,
-                                });
-                                data.rates[category.id] = category.name;
-                                inputs.tax_category_id.add(
-                                    new Option(
-                                        category.name,
-                                        category.id,
-                                        true,
-                                        true
-                                    )
-                                );
-                                group.remove();
-                                newRate.hidden = false;
-                                error.textContent = "";
-                            } catch (e) {
-                                error.textContent = e.message;
-                            } finally {
-                                lock(false);
-                            }
-                        };
-                    };
+                    api.addRate(data, inputs.tax_category_id);
                 } else if (kind.value) {
                     const company = kind.value === "company";
                     if (company) {
