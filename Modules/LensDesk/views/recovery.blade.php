@@ -21,6 +21,7 @@
         data-history="{{ route('lensdesk.history',['id'=>0]) }}" data-category="{{ route('lensdesk.gst.category') }}"
         data-options="{{ route('lensdesk.gst.options') }}" data-save="{{ route('lensdesk.gst.save') }}"
         data-settings="{{ route('settings.gst') }}" data-dues="{{ route('dues.settle') }}" data-batch="{{ route('dues.batchSettle') }}"
+        data-delivery="{{ route('lensdesk.gst.delivery') }}"
         data-bill-scope="{{ $billScope ?? '' }}" data-today="{{ today()->toDateString() }}">
 {!! file_get_contents(base_path('Modules/LensDesk/js/recovery.js')) !!}
 {!! file_get_contents(base_path('Modules/LensDesk/js/workspace.js')) !!}

@@ -200,6 +200,11 @@ const { chromium } = require("playwright"),
         );
         assert.equal(/Read only/.test(await p.innerText("body")), !bill);
         await go("/sales?sales_order_id=" + sheet.orders[0].id);
+        await p.waitForFunction(
+            () =>
+                document.querySelector("tr[data-order-item-id] .row-sph")
+                    ?.value === "-1.25"
+        );
         await p.locator("#ld-shipping").fill("12.50");
         await p.locator("#ld-extras").fill("2.25");
         assert.equal(await p.inputValue("#hidden-shipping-cost"), "14.75");
@@ -207,11 +212,6 @@ const { chromium } = require("playwright"),
         assert.equal(await p.inputValue("#hidden-is-non-gst"), "1");
         await p.selectOption("#ld-tax", "gst");
         assert.equal(await p.inputValue("#hidden-is-non-gst"), "0");
-        await p.waitForFunction(
-            () =>
-                document.querySelector("tr[data-order-item-id] .row-sph")
-                    ?.value === "-1.25"
-        );
         assert.equal(
             await p
                 .locator("tr[data-order-item-id] .row-lr")
@@ -227,6 +227,18 @@ const { chromium } = require("playwright"),
             "L"
         );
         assert.deepEqual(errors, []);
+        if (process.env.LENS_DESK_TEST_DELIVERY === "1") {
+            // Only run on the disposable fixture with a classified delivery service.
+            const response = p.waitForResponse(r => r.request().method() === "POST" &&
+                new URL(r.url()).pathname === "/sales");
+            await p.click("#btn-form-save");
+            const posted = await response;
+            assert.equal(posted.status(), 201);
+            const sale = (await posted.json()).data;
+            assert.ok(sale.sale_note.includes("Delivery [Shipping ₹12.50, extras ₹2.25]"));
+            assert.equal(Number(sale.shipping_cost), 0);
+            assert.ok(Number(sale.total_tax) > 0);
+        }
         console.log(
             "PASS: authenticated Simple and Default order creation and pending queue"
         );

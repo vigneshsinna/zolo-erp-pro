@@ -13,6 +13,11 @@ final class LensDeskServiceProvider extends ServiceProvider
     {
         $this->app->bind(\App\Services\Commercial\OrderLifecycleService::class, GuardedOrders::class);
         $this->app->bind(\App\Http\Controllers\DueManagementController::class, SalesDues::class);
+        $this->app->bind(\App\Services\Accounting\AccountingService::class, static function ($app) {
+            return $app->bound('request') && $app['request']->attributes->has(Delivery::class)
+                ? new DeliveryAccounting() : new \App\Services\Accounting\AccountingService();
+        });
+        $this->app->bind(\App\Http\Controllers\CommercialController::class, Delivery::class);
     }
 
     public function boot(): void
