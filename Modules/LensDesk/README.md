@@ -4,6 +4,12 @@ LensDesk adds a single-customer order form to optical branches. The existing Fas
 
 ## Enable
 
+The compact order sheet pairs customer with brand, product with type, and rate with discount. Choose Wide columns for the original layout. Focus frees space on small screens.
+
+Sales Bill remembers a cashier's explicit GST or Non-GST choice per company and customer in this browser. New customers default to GST. Registration details alone never switch tax off. Check the selected mode before saving. Shipping and delivery extras use the existing Shipping Income account together and the bill note records the split. Use service lines for unrelated charges.
+
+The optical sales register and its background request share a connection-local optimizer setting restored after each request. Sales dues batch returns for the visible bills, scoped by company, and group customers by ID. Payment submission stays on the ERP controller. Verify sales dues parity after upstream changes to DueManagementController.
+
 1. Deploy the module directory and the LensDesk entry in `modules_statuses.json`. On installations maintaining their own module registry, run `php artisan module:enable LensDesk`.
 2. Run `php artisan migrate --path=Modules/LensDesk/migrations` once per ERP database. Refresh any deployment route and Blade caches. JavaScript stays in the module and is included by its views.
 3. Sign in as the intended company's administrator or owner. Choose its optical branch, then visit **[LensDesk settings](/lens-desk/settings)** and select **Enable LensDesk**. The company must already use shared commercial orders. No other company is enabled.

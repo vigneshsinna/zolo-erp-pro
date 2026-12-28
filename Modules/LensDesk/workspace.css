@@ -100,7 +100,13 @@
     .ld-work.ld-compact thead .oos-col-product::after { content:" / Type"; display:inline }
     .ld-work.ld-compact thead .oos-col-rate::after { content:" / Disc"; display:inline }
     .ld-work.ld-compact #oos-table th { white-space:normal; font-size:10px }
-    .ld-work.ld-compact #oos-table .oos-col-act { width:44px; min-width:44px }
+    .ld-work.ld-compact #oos-table .oos-col-act { width:58px; min-width:58px }
+    .ld-work.ld-compact #oos-table tbody tr td { padding:2px !important }
+    .ld-work.ld-compact #oos-table :is(.dropdown-toggle, .oos-cell-input) {
+        min-height: 30px !important;
+        height: 30px !important;
+        padding-block: 2px !important;
+    }
     .ld-work.ld-compact .oos-act-stack { flex-direction:column; align-items:center }
     .ld-work.ld-compact .oos-col-spec { width:9% }
     .ld-work.ld-compact .oos-col-remark { width:11% }
