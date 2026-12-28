@@ -95,8 +95,9 @@
         width: 2.75rem;
         min-width: 2.75rem;
     }
-    .ld-work.ld-compact .oos-col-act {
-        width: 4rem;
+    .ld-work .oos-col-act {
+        width: 5.75rem;
+        min-width: 5.75rem;
     }
     .ld-work.ld-compact .oos-col-rx,
     .ld-work.ld-compact .oos-col-axis {

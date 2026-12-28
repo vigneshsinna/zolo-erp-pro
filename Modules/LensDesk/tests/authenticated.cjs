@@ -132,6 +132,13 @@ const { chromium } = require("playwright"),
         assert.ok(await p.locator(".ld-compact").count());
         await p.getByText("Focus", { exact: true }).click();
         assert.ok(await p.locator(".ld-focus").count());
+        for (const [width,height] of [[1024,640],[1280,720],[1366,768]]) {
+            await p.setViewportSize({width,height});
+            await p.waitForFunction(()=>{
+                const grid=document.querySelector(".oos-table-wrap");
+                return grid.scrollWidth<=grid.clientWidth+1 && grid.clientHeight>300 && document.documentElement.scrollWidth<=innerWidth;
+            });
+        }
         await p.getByText("Exit focus", { exact: true }).click();
         await pick("select.oos-customer", "Lens Gate Customer");
         await pick("select.oos-product", "LB-364");
