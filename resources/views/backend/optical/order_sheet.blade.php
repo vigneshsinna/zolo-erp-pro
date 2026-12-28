@@ -18,6 +18,12 @@
         </div>
         <div class="oos-command-actions">
             <span id="oos-autosave-status" class="oos-autosave-pill" aria-live="polite">Auto-save ON</span>
+            @if(!empty($intakeReady) && $canCreate)
+                <button type="button" id="oos-btn-ai-import" class="btn btn-sm btn-outline-light" data-toggle="modal" data-target="#oos-intake-modal">
+                    <i class="dripicons-camera mr-1"></i> AI Import / WhatsApp
+                    <span id="oos-queue-badge" class="badge badge-warning ml-1 {{ ($pendingIntakeCount ?? 0) > 0 ? '' : 'd-none' }}">{{ $pendingIntakeCount ?? 0 }}</span>
+                </button>
+            @endif
             <a href="{{ route('sales.index', ['orders' => 1]) }}" class="btn btn-sm btn-outline-light">
                 <i class="dripicons-document mr-1"></i> Sales Orders
             </a>
@@ -39,6 +45,19 @@
 
     <div id="oos-result-banner" class="oos-result-banner d-none"></div>
     <div id="oos-alert-box" class="oos-result-banner d-none"></div>
+    <div id="oos-source-strip" class="oos-source-strip desk-card-wrapper d-none d-print-none">
+        <div class="oos-source-strip-inner">
+            <div id="oos-source-media" class="oos-source-media"></div>
+            <div class="oos-source-info">
+                <div class="oos-source-title">
+                    <strong id="oos-source-label">Imported Draft</strong>
+                    <span id="oos-source-meta" class="badge badge-light ml-2"></span>
+                </div>
+                <div id="oos-source-transcript" class="oos-source-transcript d-none"></div>
+            </div>
+            <button type="button" id="oos-source-close" class="btn btn-sm btn-outline-secondary oos-mini-btn">Hide Preview</button>
+        </div>
+    </div>
 
     <div class="desk-filter-card oos-filter-card d-print-none">
         <div class="oos-filter-grid">
@@ -133,6 +152,63 @@
         </div>
     </div>
 </div>
+
+@if(!empty($intakeReady) && $canCreate)
+<div class="modal fade text-left" id="oos-intake-modal" tabindex="-1" role="dialog" aria-labelledby="oosIntakeModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <div class="modal-header oos-modal-header">
+                <h5 class="modal-title" id="oosIntakeModalTitle">
+                    <i class="dripicons-camera mr-1"></i> AI Optical Intake &amp; WhatsApp Queue
+                </h5>
+                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="oos-intake-upload-box mb-3">
+                    <div class="row align-items-end">
+                        <div class="col-md-5 mb-2 mb-md-0">
+                            <label for="oos-intake-file" class="oos-intake-label">Photo / PDF Sheet / Voice Note</label>
+                            <input type="file" id="oos-intake-file" class="form-control form-control-sm" accept="image/*,.pdf,audio/*,.ogg,.mp3,.wav,.mpeg,.m4a,.opus">
+                        </div>
+                        <div class="col-md-4 mb-2 mb-md-0">
+                            <label for="oos-intake-provider" class="oos-intake-label">AI Model Tier</label>
+                            <select id="oos-intake-provider" class="form-control form-control-sm">
+                                <option value="auto">Auto (Best Configured)</option>
+                                @foreach($aiProviders ?? [] as $prov)
+                                    <option value="{{ $prov['key'] }}" {{ empty($prov['configured']) ? 'disabled' : '' }}>
+                                        {{ $prov['label'] }}{{ empty($prov['configured']) ? ' — Key missing' : '' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" id="oos-btn-extract" class="btn btn-sm btn-primary btn-block">
+                                <i class="dripicons-upload mr-1"></i> Extract Rows
+                            </button>
+                        </div>
+                    </div>
+                    <div id="oos-intake-status" class="oos-intake-status mt-2 d-none"></div>
+                    <div class="oos-intake-note mt-2">
+                        Supports handwritten order sheets (JPG/PNG/PDF) and Malayalam/Tamil/English WhatsApp voice notes (OGG/MP3/WAV/MPEG). Extracted rows always open in the Order Sheet for quick review before creating Sales Orders.
+                    </div>
+                </div>
+
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <strong class="oos-intake-section-title">Pending Queue (WhatsApp &amp; Uploads)</strong>
+                    <button type="button" id="oos-btn-refresh-queue" class="btn btn-sm btn-outline-secondary oos-mini-btn">
+                        <i class="dripicons-clockwise mr-1"></i> Refresh
+                    </button>
+                </div>
+                <div id="oos-queue-list" class="oos-queue-list">
+                    <div class="text-muted text-center py-3">Click Refresh or open this dialog to load pending queue items.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
 @endsection
 
 @push('scripts')
@@ -150,6 +226,10 @@
         'prodCacheKey' => sprintf('zolo_optical_order_sheet_products_v1_c%d', $activeContext?->companyId ?? 0),
         'productsUrl' => route('commercial.optical.order_sheet.products'),
         'storeUrl' => route('commercial.optical.order_sheet.store'),
+        'intakeExtractUrl' => route('commercial.optical.order_sheet.intake.extract'),
+        'intakeQueueUrl' => route('commercial.optical.order_sheet.intake.queue'),
+        'intakeDismissUrl' => route('commercial.optical.order_sheet.intake.dismiss', ['id' => '__ID__']),
+        'intakeConvertedUrl' => route('commercial.optical.order_sheet.intake.converted', ['id' => '__ID__']),
         'labLabel' => $labLabel,
         'customers' => $customers->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'city' => $c->city])->values()->all(),
         'brands' => $brands->map(fn ($b) => ['id' => $b->id, 'title' => $b->title])->values()->all(),
