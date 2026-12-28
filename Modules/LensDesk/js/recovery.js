@@ -137,17 +137,19 @@
             body: data ? JSON.stringify(data) : undefined,
         });
         const result = await response.json().catch(() => null);
+        if (response.status === 403 && !url.startsWith(config.stock) && !url.startsWith(config.preview) && !url.includes('/lens-desk/confirm/'))
+            throw Error("Ask an authorized operator to review this company’s setup. Your form is still open.");
         if (response.status === 403)
             throw Error(
                 "Receiving is off or you lack purchase permission. Ask a purchasing operator to check the bill."
             );
         if (!response.ok || !result)
             throw Error(
-                response.status === 422
+                response.status === 503 ? "This module is unavailable. Ask your administrator to check GST and commercial settings." : response.status === 422
                     ? Object.values(result?.errors || {})
                           .flat()
                           .join(" ") || result?.message
-                    : "Could not verify this action. Check the stock register before retrying."
+                    : "Could not verify this action. Check the saved record before retrying."
             );
         return result;
     }
@@ -335,9 +337,13 @@
                 close();
                 proceed();
             });
-        button("Receive stock", () => receipt(choices, choices.warehouse));
+        if(choices.canReceive!==false) button("Receive stock", () => receipt(choices, choices.warehouse));
+        else lookup('message').textContent='No available stock. Receiving is unavailable. Keep this line on order or return to select another lens.';
     }
-    window.lensDeskRecovery = { fix, shortage, receipt };
+    window.lensDeskRecovery = { fix, shortage, receipt, show, button, field, json,
+        current: id => revision === id && dialog.open,
+        lock: state => { busy = body.inert = actions.inert = state; }
+    };
     const warehouse = () =>
         document.querySelector(
             "#oos-warehouse, #warehouse_id, [name=warehouse_id], #ld-form [name=warehouse]"
@@ -346,6 +352,10 @@
         if (!box || dialog.open || !box.getClientRects().length) return;
         const message = box.innerText.trim();
         if (!message) return;
+        if (/GST|HSN|SAC code|tax category|place of supply/i.test(message) && window.lensDeskRecovery.gst) {
+            window.lensDeskRecovery.gst(message);
+            return;
+        }
         const order = message.match(
             /outsourced [RL] lens for order #(\d+)/i
         )?.[1];
@@ -359,7 +369,7 @@
         let input;
         if (box.id === "oos-alert-box") {
             const row =
-                document.querySelector(".oos-row-error") ||
+                document.querySelector(".oos-row-error:has(.oos-customer)") ||
                 document.querySelector("#oos-tbody tr");
             const side = /\(L\)/i.test(message) ? "le" : "re";
             const key = message
@@ -377,6 +387,8 @@
                   )
                 : /warehouse/i.test(message)
                 ? document.getElementById("oos-warehouse")
+                : /rate|price/i.test(message) ? row?.querySelector(".oos-rate")
+                : /date/i.test(message) ? document.getElementById("oos-date")
                 : row?.querySelector(
                       /lens|product/i.test(message)
                           ? "select.oos-product"

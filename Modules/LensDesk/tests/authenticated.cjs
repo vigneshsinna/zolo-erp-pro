@@ -9,7 +9,7 @@ const { chromium } = require("playwright"),
     const browser = await chromium.launch({ channel: "msedge" });
     const p = await browser.newPage({
         baseURL: base,
-        viewport: { width: 1600, height: 940 },
+        viewport: { width: 1280, height: 720 },
     });
     p.setDefaultTimeout(30000);
     await p.route("**/*", (r) =>
@@ -25,7 +25,9 @@ const { chromium } = require("playwright"),
         )
             console.log(r.status(), new URL(r.url()).pathname);
     });
-    p.on("dialog", (d) => d.dismiss());
+    p.on("dialog", (d) =>
+        d.type() === "beforeunload" ? d.accept() : d.dismiss()
+    );
     const go = (path) => p.goto(path, { waitUntil: "domcontentloaded" });
     const nav = async (sel) =>
         Promise.all([
@@ -89,6 +91,9 @@ const { chromium } = require("playwright"),
         assert.equal(await p.inputValue("[name=re_axis]"), "90");
         await p.click("#ld-add");
         assert.match(await p.innerText("#ld-lines"), /Awaiting receipt/);
+        await p.reload({ waitUntil: "domcontentloaded" });
+        await p.waitForSelector("#ld-lines tr");
+        assert.match(await p.innerText("#ld-lines"), /Awaiting receipt/);
         const submit = async (selector, path) => {
             const response = p.waitForResponse(
                 (r) =>
@@ -124,6 +129,10 @@ const { chromium } = require("playwright"),
             await popup.getByText("Back to form").click();
         }
         await nav("[data-lens-switch=default]");
+        assert.ok(await p.locator(".ld-compact").count());
+        await p.getByText("Focus", { exact: true }).click();
+        assert.ok(await p.locator(".ld-focus").count());
+        await p.getByText("Exit focus", { exact: true }).click();
         await pick("select.oos-customer", "Lens Gate Customer");
         await pick("select.oos-product", "LB-364");
         await p.locator("[data-eye=re][data-field=sph]").first().fill("-1.00");
@@ -145,6 +154,27 @@ const { chromium } = require("playwright"),
             "/commercial/optical/order-sheet"
         );
         await p.waitForSelector("#oos-result-banner:not(.d-none)");
+        await p.getByText("Order history", { exact: true }).click();
+        const row = popup
+            .locator("#ld-recovery-body > div")
+            .filter({ hasText: sheet.orders[0].reference_no });
+        assert.ok(
+            (
+                await row.getByText("Open in Sales Bill").getAttribute("href")
+            ).endsWith("sales_order_id=" + sheet.orders[0].id)
+        );
+        await row.getByText("View / edit").click();
+        await popup.getByLabel("SPH").first().fill("-1.25");
+        await popup.getByLabel("Reason for change").fill("Review right eye");
+        await popup.getByText("Save changes").click();
+        await popup.getByText("Order updated").waitFor();
+        await popup.getByText("History", { exact: true }).click();
+        await row.getByText("View / edit").click();
+        assert.equal(
+            await popup.getByLabel("SPH").first().inputValue(),
+            "-1.25"
+        );
+        await popup.getByText("Back to form").click();
         await go("/lens-desk/stock");
         assert.equal(simple.total, 225);
         assert.equal(sheet.orders[0].net_total, 450);
@@ -161,6 +191,26 @@ const { chromium } = require("playwright"),
             0
         );
         assert.equal(/Read only/.test(await p.innerText("body")), !bill);
+        await go("/sales?sales_order_id=" + sheet.orders[0].id);
+        await p.waitForFunction(
+            () =>
+                document.querySelector("tr[data-order-item-id] .row-sph")
+                    ?.value === "-1.25"
+        );
+        assert.equal(
+            await p
+                .locator("tr[data-order-item-id] .row-lr")
+                .first()
+                .inputValue(),
+            "R"
+        );
+        assert.equal(
+            await p
+                .locator("tr[data-order-item-id] .row-lr")
+                .nth(1)
+                .inputValue(),
+            "L"
+        );
         assert.deepEqual(errors, []);
         console.log(
             "PASS: authenticated Simple and Default order creation and pending queue"

@@ -42,6 +42,9 @@ final class Desk
             ['products-edit', 'warehouse-stock-report', 'purchases-index'], $ctx, (int) $request->user()->id
         );
         return view('lensdesk::create', $this->sheet->index($request)->getData() + [
+            'draftScope' => implode('-',[$ctx->companyId,$ctx->branchId,$ctx->financialYearId,$request->user()->id]),
+            'canReceive' => Access::table('settings',$ctx)->value('receiving')
+                && app(CommercialPermission::class)->allows('purchases-edit',$ctx,(int)$request->user()->id),
             'permissions' => $permissions,
             'suppliers' => in_array('purchases-index', $permissions, true)
                 ? Supplier::forCompany($ctx)->where('is_active', true)->orderBy('name')->pluck('name', 'id') : [],

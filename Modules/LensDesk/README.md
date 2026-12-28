@@ -9,7 +9,19 @@ LensDesk adds a single-customer order form to optical branches. The existing Fas
 3. Sign in as the intended company's administrator or owner. Choose its optical branch, then visit **[LensDesk settings](/lens-desk/settings)** and select **Enable LensDesk**. The company must already use shared commercial orders. No other company is enabled.
 4. Open **Selling → Fast Order Sheet → Switch to Simple**. Use **Switch to Default** to return. The preference follows the user within that company. Direct Simple URL is `/lens-desk/orders/create`. Direct Default URL is `/commercial/optical/order-sheet?desk=default`.
 
-The switch requires JavaScript. An offline Default draft takes priority over automatic redirection. A manual switch keeps the existing offline draft. Simple orders stay in memory until saved. The switch warns before discarding Simple input. Views do not share drafts. Default remains usable if the add-on preference lookup fails.
+The switch requires JavaScript. An offline Default draft takes priority over automatic redirection. Simple keeps a separate session draft for this user, company, branch and year. Return in the same tab to recover it after a reload. Saving or clearing removes the backup. Browser storage can be unavailable. Check history before retrying an interrupted submission.
+
+## History and billing
+
+Both layouts have **Order history**. Search by reference, party order number or customer in the active branch and financial year. **View / edit** shows the saved eye values and change log. A user with sales edit permission can correct powers and notes for an open, unfulfilled order. A reason and amendment date are required. Use **Open in Sales Bill** to review the linked lines. Posting the invoice remains a separate action.
+
+**Focus** expands the work area. Escape exits it. On small laptop displays use **Show details** for the date, warehouse and imported preview, and **All columns** for brand, type, discount and notes.
+
+**GST setup** opens inside Sales. Review the company, customer or product before saving. Setup changes affect the corresponding master. Only an authorized administrator may create a category or first registration. Review the bill again after saving.
+
+When a payment has no matching receivable or a different outstanding balance, the payment dialog lists affected references for accounting review. Keep the payment drawer open. Reconcile the original records before retrying. This check never creates historical journal entries.
+
+The sales and dues registers use a request-scoped MySQL optimizer setting for enabled optical companies. The previous session setting is restored even after an exception.
 
 ## Order entry
 

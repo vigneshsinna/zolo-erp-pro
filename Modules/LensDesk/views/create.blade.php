@@ -1,6 +1,7 @@
 @extends('backend.layout.main')
 @section('content')
 <div id="ld-page" class="container-fluid py-3"
+     data-draft="{{ $draftScope ?? '' }}" data-receive="{{ !empty($canReceive) ? '1' : '0' }}"
      data-catalog="{{ route('lensdesk.catalog') }}" data-store="{{ route('lensdesk.store') }}"
      data-blanks="{{ route('lensdesk.blanks') }}" data-quote="{{ route('lensdesk.quote') }}" data-token="{{ $idempotencySeed }}">
     <div class="comm-bar d-flex flex-wrap align-items-center mb-3">

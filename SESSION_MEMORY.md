@@ -1,5 +1,15 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+## LensDesk order history and compact workspace — 2026-12-28
+
+- User approved deployment and LensDesk for live Lenzbreeze only, receiving OFF. Work on fix/lensdesk-compact-recovery. Includes scoped register optimizer settings, saved optical order lookup, audited power and note edits, tab draft recovery, linked bill prescription transfer, GST setup and payment diagnostics.
+- Historical payment balances need accounting review before settlement. Never regenerate posted history automatically. The sales and dues data timings improved with a session-only optimizer change. Compared recent bill IDs, amounts at four decimals and dues data. No global database settings changed.
+
+## LensDesk production release — 2026-12-28
+
+- PR #60 merged as 83667ffb. Updated only Carbon in composer.lock to 3.17.0 for the audit. LensDesk gate, browser contract, VPS preflight and PR/main CI passed. GitHub deployment 52282281684 succeeded on retry after an SSH timeout. Verified deployed SHA, 13 routes, 8 tables, both login pages and unauthenticated redirects.
+- Both live environment files resolved to zolo_erp. No environment changes. No live company enabled. Local lenz approval applies to local only. Prior release c02f908d. Verified server-side compressed dumps in /root/db-backups/lensdesk-2GPqfa.
+
 - LensDesk work moved to `feat/lensdesk-receipt-enforcement` from `1276f021` for GitHub review on origin.
 
 ## LensDesk enforcement passed and local lenz enabled — 2026-12-27

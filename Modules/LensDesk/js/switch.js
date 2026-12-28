@@ -30,7 +30,7 @@
         if (switching || window.lensDeskBusy || page.querySelector('.oos-submit-btn:disabled')) return;
         if (draft() && !confirm(sheet
             ? 'Leave Default? Your existing offline draft will stay in this browser. Unsaved changes may be lost.'
-            : 'Discard the unsaved Simple order and switch to Default?')) return;
+            : 'Switch to Default? Return in this tab to recover the Simple draft if browser storage is available.')) return;
         switching = true;
         button.disabled = true;
         page.inert = true;
