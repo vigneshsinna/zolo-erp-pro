@@ -54,13 +54,7 @@
     .ld-work.ld-fold .oos-command-title p,
     .ld-work.ld-fold .oos-shortcut-pill,
     .ld-work.ld-compact
-        :is(
-            .oos-col-brand,
-            .oos-col-type,
-            .oos-col-spec,
-            .oos-col-disc,
-            .oos-col-remark
-        ),
+        thead :is(.oos-col-brand, .oos-col-type, .oos-col-disc),
     #ld-page.ld-fold .desk-filter-card {
         display: none !important;
     }
@@ -80,7 +74,7 @@
         min-width: 82rem;
     }
     .ld-work.ld-compact #oos-table {
-        min-width: 48rem;
+        min-width: 850px;
         width: calc(100% - 1rem);
     }
     .ld-work.ld-compact .oos-col-customer,
@@ -92,9 +86,25 @@
         padding: 0.125rem;
     }
     .ld-work.ld-compact .oos-col-ord {
-        width: 2.75rem;
-        min-width: 2.75rem;
+        width: 52px;
+        min-width: 52px;
     }
+    .ld-work.ld-compact .oos-col-ord .oos-row-meta span:first-child { display:none }
+    .ld-work.ld-compact .oos-col-ord .oos-row-meta { justify-content:center }
+    #ld-billing { gap: .45rem; font-size: .8rem; flex-shrink:0 }
+    #ld-billing label { display:flex; align-items:center; gap:.25rem }
+    #ld-billing .form-control { width:6.5rem }
+    #ld-billing input { text-align:right }
+    #sale-entry-form[data-orders-mode="1"] #ld-billing { display:none !important }
+    .ld-work.ld-compact thead .oos-col-customer::after { content:" / Brand"; display:inline }
+    .ld-work.ld-compact thead .oos-col-product::after { content:" / Type"; display:inline }
+    .ld-work.ld-compact thead .oos-col-rate::after { content:" / Disc"; display:inline }
+    .ld-work.ld-compact #oos-table th { white-space:normal; font-size:10px }
+    .ld-work.ld-compact #oos-table .oos-col-act { width:44px; min-width:44px }
+    .ld-work.ld-compact .oos-act-stack { flex-direction:column; align-items:center }
+    .ld-work.ld-compact .oos-col-spec { width:9% }
+    .ld-work.ld-compact .oos-col-remark { width:11% }
+    .ld-work.ld-compact #oos-table .oos-cell-input { padding-inline:3px !important }
     .ld-work .oos-col-act {
         width: 5.75rem;
         min-width: 5.75rem;

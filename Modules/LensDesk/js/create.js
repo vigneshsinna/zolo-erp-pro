@@ -133,20 +133,25 @@
             byId('price').textContent = 'Select the lens again to refresh stock.';
         }
     });
+    let typesForBrand, catalogRequest;
     async function catalog() {
         const ticket = ++sequence;
+        catalogRequest?.abort();
+        catalogRequest = new AbortController();
         products = [];
         renderProducts();
         if (!val('warehouse') || !val('date')) return;
         const query = new URLSearchParams({q:val('search'),brand_id:val('brand'),product_type_id:val('kind'),
-            customer:val('customer'), date:val('date'),warehouse:val('warehouse'),include_types:'1',limit:'80'});
+            customer:val('customer'), date:val('date'),warehouse:val('warehouse'),
+            include_types:typesForBrand === val('brand') ? '0' : '1',limit:'80'});
         try {
-            const response = await fetch(page.dataset.catalog + '?' + query, {headers:{Accept:'application/json'}});
+            const response = await fetch(page.dataset.catalog + '?' + query, {headers:{Accept:'application/json'},signal:catalogRequest.signal});
             if (!response.ok) throw Error();
             const data = await response.json();
             if (ticket !== sequence) return;
             products = data.items;
             if (data.available_types) {
+                typesForBrand = val('brand');
                 const kind = val('kind');
                 field('kind').replaceChildren(new Option('All types',''),
                     ...data.available_types.map(t => new Option(t.name,t.id)));

@@ -134,6 +134,7 @@ const { chromium } = require("playwright"),
         assert.ok(await p.locator(".ld-focus").count());
         for (const [width,height] of [[1024,640],[1280,720],[1366,768]]) {
             await p.setViewportSize({width,height});
+            await p.locator(".oos-row-le .oos-discount").first().waitFor({state:"visible"});
             await p.waitForFunction(()=>{
                 const grid=document.querySelector(".oos-table-wrap");
                 return grid.scrollWidth<=grid.clientWidth+1 && grid.clientHeight>300 && document.documentElement.scrollWidth<=innerWidth;
@@ -199,6 +200,13 @@ const { chromium } = require("playwright"),
         );
         assert.equal(/Read only/.test(await p.innerText("body")), !bill);
         await go("/sales?sales_order_id=" + sheet.orders[0].id);
+        await p.locator("#ld-shipping").fill("12.50");
+        await p.locator("#ld-extras").fill("2.25");
+        assert.equal(await p.inputValue("#hidden-shipping-cost"), "14.75");
+        await p.selectOption("#ld-tax", "non_gst");
+        assert.equal(await p.inputValue("#hidden-is-non-gst"), "1");
+        await p.selectOption("#ld-tax", "gst");
+        assert.equal(await p.inputValue("#hidden-is-non-gst"), "0");
         await p.waitForFunction(
             () =>
                 document.querySelector("tr[data-order-item-id] .row-sph")

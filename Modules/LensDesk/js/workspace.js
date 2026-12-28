@@ -189,9 +189,39 @@
             toolbar.append(b);
             return b;
         };
+        // Keep the original inputs, picker instances and draft bindings intact.
+        const grid = sheet?.querySelector("#oos-table");
+        const layout = () => {
+            if (!grid) return;
+            const stacked = sheet.classList.contains("ld-compact");
+            for (const re of grid.querySelectorAll("tr.oos-row-re")) {
+                const le = re.nextElementSibling;
+                if (!le?.matches(".oos-row-le") || le.dataset.block !== re.dataset.block ||
+                    re.hasAttribute("data-stacked") === stacked) continue;
+                const get = (row, name) => row.querySelector(".oos-col-" + name);
+                const host = stacked ? re : le;
+                const brand = get(host, "brand"), type = get(host, "type"), disc = get(host, "disc");
+                if (!brand || !type || !disc) continue;
+                for (const cell of [brand, type, disc, get(re,"customer"), get(re,"product"), get(re,"rate")])
+                    cell.rowSpan = stacked ? 1 : 2;
+                if (stacked) {
+                    le.prepend(brand, type);
+                    le.append(disc);
+                    get(re,"ord").append(get(re,"rate").querySelector(".oos-row-meta"));
+                } else {
+                    get(re,"product").before(brand, type);
+                    get(re,"rate").after(disc);
+                    get(re,"rate").append(get(re,"ord").querySelector(".oos-row-meta"));
+                }
+                re.toggleAttribute("data-stacked", stacked);
+            }
+        };
+        if (grid?.tBodies[0])
+            new MutationObserver(layout).observe(grid.tBodies[0], {childList:true});
         const toggle = (name, on, off, active) => {
             const update = (state) => {
                 page.classList.toggle(name, state);
+                if (name === "ld-compact") layout();
                 b.textContent = state ? off : on;
                 b.setAttribute("aria-pressed", String(state));
             };
@@ -211,8 +241,8 @@
             const compact = toggle(
                 "ld-compact",
                 "Compact",
-                "All columns",
-                small
+                "Wide columns",
+                true
             );
             narrow.addEventListener("change", (e) => {
                 compact(e.matches);

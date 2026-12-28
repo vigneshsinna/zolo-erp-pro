@@ -12,6 +12,7 @@ final class LensDeskServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(\App\Services\Commercial\OrderLifecycleService::class, GuardedOrders::class);
+        $this->app->bind(\App\Http\Controllers\DueManagementController::class, SalesDues::class);
     }
 
     public function boot(): void
@@ -23,8 +24,9 @@ final class LensDeskServiceProvider extends ServiceProvider
             $route = $event->route;
             $middleware = match ($route->getName()) {
                 'dues.settle', 'dues.batchSettle' => PaymentCheck::class,
-                'sales.index', 'dues.index' => RegisterPlan::class,
-                default => null,
+                'sales.index', 'dues.index', 'commercial.optical.order_sheet.products', 'lensdesk.catalog' => RegisterPlan::class,
+                default => $route->getActionName() === \App\Http\Controllers\SaleController::class.'@saleData'
+                    ? RegisterPlan::class : null,
             };
             if ($middleware && !in_array($middleware, $route->middleware(), true)) {
                 $route->middleware($middleware);
@@ -52,8 +54,10 @@ final class LensDeskServiceProvider extends ServiceProvider
                 return;
             }
             try {
-                Access::context(request());
-                View::startPush('scripts', view('lensdesk::recovery')->render());
+                $context = Access::context(request());
+                View::startPush('scripts', view('lensdesk::recovery', [
+                    'billScope' => $context->companyId.'-'.auth()->id(),
+                ])->render());
             } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface | \Illuminate\Auth\Access\AuthorizationException) {
                 // No controls outside the enabled optical company.
             } catch (\Throwable $error) {

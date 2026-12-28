@@ -23,6 +23,9 @@ final class RegisterPlan
             || !IndustryProfileService::isOptical($ctx)) {
             return $next($request);
         }
+        if ($request->routeIs('dues.index')) {
+            $request->attributes->set(SalesDues::class, $ctx);
+        }
         $pdo = DB::connection()->getReadPdo();
         $settings = $pdo->query('SELECT @@SESSION.optimizer_switch')->fetchColumn();
         if (!str_contains($settings, 'semijoin=on')) {
