@@ -4,5 +4,6 @@
     "Middleware": true,
     "Manufacturing": true,
     "Restaurant": true,
-    "Project": true
+    "Project": true,
+    "LensDesk": true
 }
