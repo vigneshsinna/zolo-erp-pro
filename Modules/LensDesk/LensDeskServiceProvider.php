@@ -19,6 +19,17 @@ final class LensDeskServiceProvider extends ServiceProvider
         $this->loadViewsFrom(__DIR__.'/views', 'lensdesk');
         $this->loadMigrationsFrom(__DIR__.'/migrations');
         $this->loadRoutesFrom(__DIR__.'/routes.php');
+        $this->app['events']->listen(\Illuminate\Routing\Events\RouteMatched::class, static function ($event): void {
+            $route = $event->route;
+            $middleware = match ($route->getName()) {
+                'dues.settle', 'dues.batchSettle' => PaymentCheck::class,
+                'sales.index', 'dues.index' => RegisterPlan::class,
+                default => null,
+            };
+            if ($middleware && !in_array($middleware, $route->middleware(), true)) {
+                $route->middleware($middleware);
+            }
+        });
         if ($this->app->runningInConsole()) {
             $this->commands([Configure::class]);
         }
@@ -37,7 +48,7 @@ final class LensDeskServiceProvider extends ServiceProvider
             }
         });
         View::composer('backend.layout.main', static function (): void {
-            if (!request()->routeIs('sales.index', 'sales.create', 'delivery-challans.index', 'lensdesk.stock')) {
+            if (!request()->routeIs('sales.index', 'sales.create', 'delivery-challans.index', 'lensdesk.stock', 'dues.index')) {
                 return;
             }
             try {

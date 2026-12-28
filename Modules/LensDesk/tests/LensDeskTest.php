@@ -44,6 +44,16 @@ final class LensDeskTest extends OpticalOrderSheetTest
             self::assertSame($mode, DB::table('lens_desk_preferences')->sole()->mode);
         }
         $ctx = Access::context($request);
+        $before = DB::selectOne('select @@session.optimizer_switch as flags')->flags;
+        try {
+            (new \Modules\LensDesk\RegisterPlan)->handle($request, function () {
+                self::assertStringContainsString('semijoin=off',DB::selectOne('select @@session.optimizer_switch as flags')->flags);
+                throw new \RuntimeException('stop');
+            });
+        } catch (\RuntimeException $e) {
+            self::assertSame('stop',$e->getMessage());
+        }
+        self::assertSame($before,DB::selectOne('select @@session.optimizer_switch as flags')->flags);
         $route = app('router')->getRoutes()->getByName('commercial.optical.order_sheet.index');
         request()->setRouteResolver(fn () => $route);
         request()->attributes->set(CompanyContext::class, $ctx);
@@ -119,6 +129,7 @@ final class LensDeskTest extends OpticalOrderSheetTest
         $quote->merge(['products'=>[101]]);
         self::assertEquals(420,$desk->quote($quote)->getData(true)[101]['rate']);
         $result = $desk->store($request)->getData(true);
+        self::assertSame($result['id'],app(\Modules\LensDesk\Recovery::class)->orders($request)->getData(true)['orders'][0]['id']);
         self::assertSame($result['id'], $desk->store($request)->getData(true)['id']);
         self::assertEquals(630, $result['total']);
         self::assertCount(3, SalesOrder::findOrFail($result['id'])->items);

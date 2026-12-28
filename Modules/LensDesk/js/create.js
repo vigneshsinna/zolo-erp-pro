@@ -47,6 +47,23 @@
     let token = page.dataset.token, previousSide = 'pair', debounce;
     const context = () => ['customer','date','warehouse'].map(val);
     let lastContext = context();
+    const draftKey = page.dataset.draft && 'lensdesk-draft-'+page.dataset.draft;
+    function remember() {
+        if (!draftKey) return;
+        try {
+            if (!dirty && !lines.length && !pending) return sessionStorage.removeItem(draftKey);
+            const fields = Object.fromEntries([...form.elements].filter(el=>el.name && el.type!=='hidden').map(el=>[el.name,el.value]));
+            sessionStorage.setItem(draftKey,JSON.stringify({fields,lines,editing,token,pending,product:current(),
+                blanks:sides.map(side=>[...blanks[side]])}));
+        } catch {
+            byId('error').textContent='Tab backup unavailable. Keep this form open until saved.';
+            byId('error').classList.remove('d-none');
+        }
+    }
+    window.addEventListener('pagehide',remember);
+    form.addEventListener('input',()=>queueMicrotask(remember));
+    form.addEventListener('change',()=>queueMicrotask(remember));
+    form.addEventListener('click',()=>queueMicrotask(remember));
     window.lensDeskDirty = () => dirty || lines.length > 0 || pending;
     window.addEventListener('beforeunload', e => {
         if (window.lensDeskDirty() && !window.lensDeskLeaving) {
@@ -61,7 +78,9 @@
         if (message) {
             (input ? field(input) : box).focus();
             const recovery = window.lensDeskRecovery;
-            if (/insufficient stock|out of stock/i.test(message)) {
+            if (/GST|HSN|SAC code|tax category|place of supply/i.test(message) && recovery?.gst) {
+                recovery.gst(message, lines.map(l=>l.data.product), val('customer'));
+            } else if (/insufficient stock|out of stock/i.test(message)) {
                 recovery?.shortage(message,{warehouse:val('warehouse'),code:current()?.code});
             } else {
                 const row = message.match(/(?:lines\.|orders\.)(\d+)|Row (\d+)/i);
@@ -325,7 +344,7 @@
         };
         if (!outside && Number(p.available) <= 0 && window.lensDeskRecovery) {
             return window.lensDeskRecovery.shortage('No stock available for '+p.name+'. Receive stock now or keep this as an order for later fulfilment.',
-                {warehouse:val('warehouse'),code:p.code},add);
+                {warehouse:val('warehouse'),code:p.code,canReceive:page.dataset.receive==='1'},add);
         }
         add();
     };
@@ -338,6 +357,7 @@
         resetLine();
         render();
         dirty = false;
+        remember();
         error();
     }
     byId('clear').onclick = () => { if (confirm('Clear the whole order?')) clear(); };
@@ -369,7 +389,8 @@
             const saved = byId('saved');
             saved.textContent = 'Saved ' + result.reference + ' · ' + money(cents(result.total,2)) + ' ';
             saved.classList.remove('d-none');
-            if (lines.some(line=>line.data.supplier) && window.lensDeskRecovery) {
+            if (result.id) window.lensDeskRecovery?.billLink(saved,result.id);
+            if (page.dataset.receive==='1' && lines.some(line=>line.data.supplier) && window.lensDeskRecovery) {
                 const receive = document.createElement('button');
                 const warehouse = val('warehouse');
                 receive.type = 'button';
@@ -397,7 +418,27 @@
             window.lensDeskBusy = false;
         }
     };
+    let restored = false;
+    try {
+        const draft = draftKey && JSON.parse(sessionStorage.getItem(draftKey));
+        if (draft?.fields && Array.isArray(draft.lines)) {
+            if (draft.product) { products=[draft.product]; renderProducts(draft.product.id); }
+            for (const [key,value] of Object.entries(draft.fields)) if (field(key)) set(key,value);
+            lines=draft.lines;
+            editing=draft.editing;
+            pending=draft.pending;
+            token=draft.token;
+            dirty=true;
+            lastContext=context();
+            previousSide=val('side');
+            sides.forEach((side,i)=>{blanks[side]=new Map(draft.blanks[i])});
+            if (editing>=0) byId('add').textContent='Update lens';
+            restored=Boolean(draft.product);
+            byId('saved').textContent='Restored unsaved draft in this tab. Check Order history before retrying.';
+            byId('saved').classList.remove('d-none');
+        }
+    } catch { error('Draft could not be restored. Check Order history before retrying.'); }
     showEyes();
     render();
-    catalog();
+    if(!restored) catalog();
 })();

@@ -1,3 +1,4 @@
+<style>{!! file_get_contents(base_path('Modules/LensDesk/workspace.css')) !!}</style>
 <dialog id="ld-recovery" aria-labelledby="ld-recovery-title" class="p-0 border-0 rounded shadow">
     <div class="modal-content">
         <div class="modal-header">
@@ -16,6 +17,11 @@
     </div>
 </dialog>
 <script data-stock="{{ route('lensdesk.stock') }}" data-preview="{{ route('lensdesk.preview') }}"
+        data-recent="{{ route('lensdesk.recent') }}" data-sales="{{ route('sales.index') }}"
+        data-history="{{ route('lensdesk.history',['id'=>0]) }}" data-category="{{ route('lensdesk.gst.category') }}"
+        data-options="{{ route('lensdesk.gst.options') }}" data-save="{{ route('lensdesk.gst.save') }}"
+        data-settings="{{ route('settings.gst') }}" data-dues="{{ route('dues.settle') }}" data-batch="{{ route('dues.batchSettle') }}"
         data-today="{{ today()->toDateString() }}">
 {!! file_get_contents(base_path('Modules/LensDesk/js/recovery.js')) !!}
+{!! file_get_contents(base_path('Modules/LensDesk/js/workspace.js')) !!}
 </script>
