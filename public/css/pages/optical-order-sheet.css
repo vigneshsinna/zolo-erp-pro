@@ -200,10 +200,10 @@ table.oos-table tbody tr.oos-row-error td {
 
 /* Explicit calibrated widths summing cleanly to 100% on desktop without clipping */
 .oos-col-ord      { width: 54px; min-width: 54px; text-align: center; }
-.oos-col-customer { width: 13.5%; min-width: 145px; }
+.oos-col-customer { width: 11%; min-width: 115px; }
 .oos-col-brand    { width: 7.5%; min-width: 82px; }
 .oos-col-type     { width: 8%; min-width: 86px; }
-.oos-col-product  { width: 13%; min-width: 140px; }
+.oos-col-product  { width: 11%; min-width: 115px; }
 .oos-col-eye      { width: 32px; text-align: center; }
 .oos-col-rx       { width: 58px; min-width: 54px; }
 .oos-col-axis     { width: 58px; min-width: 54px; }
@@ -481,7 +481,7 @@ body > .bs-container.bootstrap-select .dropdown-menu {
 
 @media (max-width: 1280px) {
     table.oos-table {
-        min-width: 1180px;
+        min-width: 1320px;
     }
 }
 
@@ -616,3 +616,49 @@ body > .bs-container.bootstrap-select .dropdown-menu {
     border-radius: 4px;
     padding: 4px 8px;
 }
+
+
+/* Each optical order occupies two eye rows. Keep both on the same band. */
+#oos-table tbody tr:nth-child(4n+1):not(.oos-row-error) td,
+#oos-table tbody tr:nth-child(4n+2):not(.oos-row-error) td {
+    background-color: var(--neo-surface);
+}
+#oos-table tbody tr:nth-child(4n+3):not(.oos-row-error) td,
+#oos-table tbody tr:nth-child(4n):not(.oos-row-error) td {
+    background-color: color-mix(in srgb, var(--z-primary) 10%, var(--neo-surface)) !important;
+}
+#oos-table tbody tr.oos-row-re:not(:first-child) td {
+    border-top: 2px solid color-mix(in srgb, var(--z-primary) 32%, var(--neo-border)) !important;
+}
+#oos-table .oos-col-costs {
+    width: clamp(150px, 14vw, 270px);
+    white-space: normal;
+    text-align: center;
+}
+#oos-table[data-costs="1"] .oos-col-costs,
+#oos-table[data-costs="2"] .oos-col-costs { width: 85px; }
+.oos-cost-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+}
+[data-costs="1"] .oos-cost-grid,
+[data-costs="2"] .oos-cost-grid { grid-template-columns: minmax(0, 1fr); }
+#oos-table .oos-cost { min-width: 0; }
+#oos-cost-options[hidden],
+#oos-table[data-costs="0"] .oos-col-costs,
+.oos-hide-fitting_charge .oos-fitting_charge,
+.oos-hide-tinting_cost .oos-tinting_cost,
+.oos-hide-shipping_cost .oos-shipping_cost,
+.oos-hide-gst_rate .oos-gst_rate { display: none !important; }
+#oos-cost-options { padding: .5rem .75rem; }
+#oos-table .oos-line-total { overflow-wrap: anywhere; }
+
+#oos-table thead th {
+    white-space: normal !important;
+    font-size: 10.5px !important;
+    line-height: 1.25 !important;
+    padding: 6px 3px !important;
+}
+#oos-table tbody select:not(.selectpicker) { max-width: 100%; }
+#oos-table .oos-row-meta { white-space: normal; }

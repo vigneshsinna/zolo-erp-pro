@@ -9,6 +9,90 @@
     var DRAFT_KEY = cfg.draftKey || ('zolo_optical_order_sheet_draft_v1_c' + (cfg.companyId || '0'));
     var PROD_CACHE_KEY = cfg.prodCacheKey || ('zolo_optical_order_sheet_products_v1_c' + (cfg.companyId || '0'));
 
+    var costFields = {fitting_charge: 'Fitting', tinting_cost: 'Tinting', shipping_cost: 'Shipping', gst_rate: 'GST %'};
+    var costKeys = Object.keys(costFields);
+    var preference = DRAFT_KEY + '_hidden_costs';
+    var hiddenCosts = [];
+    try {
+        var saved = JSON.parse(localStorage.getItem(preference));
+        if (Array.isArray(saved)) hiddenCosts = costKeys.filter(key => saved.includes(key));
+    } catch (e) { /* Storage may be disabled. */ }
+
+    var toolbar = document.querySelector('.oos-command-actions');
+    var options = document.createElement('div');
+    options.id = 'oos-cost-options';
+    options.hidden = true;
+    options.className = 'desk-filter-card d-print-none';
+    options.innerHTML = costKeys.map(key =>
+        '<label class="mb-0 mr-3"><input type="checkbox" value="' + key + '"> ' + costFields[key] + '</label>'
+    ).join('') + '<small>GST estimate covers discounted lenses and all charges. Final tax calculated at billing. Clear values before hiding fields.</small>';
+    if (toolbar) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm btn-outline-light';
+        button.textContent = 'Costs & GST';
+        button.setAttribute('aria-controls', options.id);
+        button.setAttribute('aria-expanded', 'false');
+        button.onclick = function () {
+            options.hidden = !options.hidden;
+            button.setAttribute('aria-expanded', String(!options.hidden));
+        };
+        toolbar.append(button);
+        (toolbar.closest('.oos-command-bar') || toolbar).after(options);
+    }
+
+    function updateCostColumns() {
+        var table = tbody.closest('table');
+        var visible = costKeys.filter(key => !hiddenCosts.includes(key));
+        table.dataset.costs = visible.length;
+        var heading = table.querySelector('th.oos-col-costs');
+        heading.innerHTML = '<div class="oos-cost-grid">' + visible.map(key =>
+            '<span>' + costFields[key] + '</span>'
+        ).join('') + '</div>';
+        options.querySelectorAll('input').forEach(function (box) {
+            box.checked = visible.includes(box.value);
+            table.classList.toggle('oos-hide-' + box.value, !box.checked);
+        });
+    }
+    options.onchange = function (event) {
+        var box = event.target;
+        var filled = Array.from(tbody.querySelectorAll('.oos-' + box.value)).find(input => input.value);
+        if (!box.checked && filled) {
+            box.checked = true;
+            filled.focus();
+            return;
+        }
+        hiddenCosts = costKeys.filter(key => !options.querySelector('input[value="' + key + '"]').checked);
+        try { localStorage.setItem(preference, JSON.stringify(hiddenCosts)); } catch (e) { /* Session only. */ }
+        updateCostColumns();
+    };
+    updateCostColumns();
+
+    function costInputs(bid) {
+        return costKeys.map(key =>
+            '<input type="number" step="0.01" min="0" max="' + (key === 'gst_rate' ? 100 : 99999999) +
+            '" class="oos-cell-input oos-cell-num oos-cost oos-' + key + '" data-block="' + bid +
+            '" placeholder="' + costFields[key] + '" title="' + costFields[key] + '" aria-label="' + costFields[key] + '">'
+        ).join('');
+    }
+
+    function readCosts(bid) {
+        return Object.fromEntries(costKeys.map(key => [key,
+            tbody.querySelector('.oos-' + key + '[data-block="' + bid + '"]').value
+        ]));
+    }
+
+    function estimate(bid, qty) {
+        var costs = readCosts(bid);
+        var paise = value => Math.max(0, Math.round(Number(value) * 100) || 0);
+        var rate = tbody.querySelector('.oos-rate[data-block="' + bid + '"]').value;
+        var discount = tbody.querySelector('.oos-discount[data-block="' + bid + '"]').value;
+        var lenses = Math.max(0, Math.round(Number(rate) * qty * 100 + 1e-8) - paise(discount));
+        var base = lenses + paise(costs.fitting_charge) + paise(costs.tinting_cost) + paise(costs.shipping_cost);
+        var gst = Math.round(base * paise(costs.gst_rate) / 10000);
+        return {gst: gst, total: base + gst};
+    }
+
     var productCache = loadProductCacheFromStorage();
     var productMetaById = {};
     var productSearchTimers = {};
@@ -388,11 +472,12 @@
             '</td>' +
             '<td rowspan="2" class="oos-col-rate">' +
                 '<input type="number" step="0.01" min="0" class="oos-cell-input oos-cell-num oos-rate" data-block="' + bid + '" placeholder="0.00" aria-label="Pair Rate">' +
-                '<div class="oos-row-meta"><span>Net</span><span class="oos-line-total" data-block="' + bid + '">₹0</span></div>' +
+                '<div class="oos-row-meta"><span>Est.</span><span title="Estimated total including costs and GST" class="oos-line-total" data-block="' + bid + '">₹0</span></div>' +
             '</td>' +
             '<td rowspan="2" class="oos-col-disc">' +
                 '<input type="number" step="0.01" min="0" class="oos-cell-input oos-cell-num oos-discount" data-block="' + bid + '" placeholder="0.00" aria-label="Discount">' +
             '</td>' +
+            '<td rowspan="2" class="oos-col-costs"><div class="oos-cost-grid">' + costInputs(bid) + '</div></td>' +
             '<td rowspan="2" class="oos-col-remark">' +
                 '<input type="text" class="oos-cell-input oos-cust-ord" data-block="' + bid + '" placeholder="Ord #" aria-label="Party Order No">' +
                 '<input type="text" class="oos-cell-input oos-remark mt-1" data-block="' + bid + '" placeholder="Remark" aria-label="Remark">' +
@@ -440,6 +525,11 @@
             setVal('.oos-dia', initialData.dia);
             setVal('.oos-rate', initialData.unit_rate);
             setVal('.oos-discount', initialData.discount);
+            costKeys.forEach(key => setVal('.oos-' + key, initialData[key]));
+            if (hiddenCosts.some(key => initialData[key])) {
+                hiddenCosts = hiddenCosts.filter(key => !initialData[key]);
+                updateCostColumns();
+            }
             setVal('.oos-cust-ord', initialData.customer_order_no);
             setVal('.oos-remark', initialData.remark);
 
@@ -613,14 +703,10 @@
         if (qtyHint) {
             qtyHint.textContent = q > 0 ? (q + 'P') : '0P';
         }
-        var rateEl = tbody.querySelector('input.oos-rate[data-block="' + bid + '"]');
-        var discEl = tbody.querySelector('input.oos-discount[data-block="' + bid + '"]');
-        var rate = rateEl && rateEl.value !== '' ? Math.max(0, parseFloat(rateEl.value) || 0) : 0;
-        var disc = discEl && discEl.value !== '' ? Math.max(0, parseFloat(discEl.value) || 0) : 0;
-        var net = Math.max(0, rate * q - disc);
+        var net = estimate(bid, q).total / 100;
         var totalEl = tbody.querySelector('.oos-line-total[data-block="' + bid + '"]');
         if (totalEl) {
-            totalEl.textContent = '₹' + net.toFixed(0);
+            totalEl.textContent = '₹' + net.toFixed(2);
         }
         recalcSummary();
     }
@@ -639,6 +725,7 @@
         var activeRows = 0;
         var totalPairs = 0;
         var totalNet = 0;
+        var totalGst = 0;
         ids.forEach(function (bid) {
             var q = blockQty(bid);
             var custEl = tbody.querySelector('select.oos-customer[data-block="' + bid + '"]');
@@ -646,18 +733,18 @@
                 activeRows += 1;
             }
             totalPairs += q;
-            var rateEl = tbody.querySelector('input.oos-rate[data-block="' + bid + '"]');
-            var discEl = tbody.querySelector('input.oos-discount[data-block="' + bid + '"]');
-            var rate = rateEl && rateEl.value !== '' ? Math.max(0, parseFloat(rateEl.value) || 0) : 0;
-            var disc = discEl && discEl.value !== '' ? Math.max(0, parseFloat(discEl.value) || 0) : 0;
-            totalNet += Math.max(0, rate * q - disc);
+            var amounts = estimate(bid, q);
+            totalNet += amounts.total;
+            totalGst += amounts.gst;
         });
+        var elGst = document.getElementById('oos-summary-gst');
+        if (elGst) elGst.textContent = '₹' + (totalGst / 100).toFixed(2);
         var elOrders = document.getElementById('oos-summary-orders');
         var elPairs = document.getElementById('oos-summary-pairs');
         var elTotal = document.getElementById('oos-summary-total');
         if (elOrders) elOrders.textContent = String(activeRows);
         if (elPairs) elPairs.textContent = String(totalPairs) + 'P';
-        if (elTotal) elTotal.textContent = '₹' + totalNet.toFixed(2);
+        if (elTotal) elTotal.textContent = '₹' + (totalNet / 100).toFixed(2);
     }
 
     /* Instant per-keystroke offline draft persistence */
@@ -703,6 +790,7 @@
                 is_pair: pairEl ? !!pairEl.checked : false,
                 pair_manual: pairEl ? pairEl.getAttribute('data-manual') === '1' : false,
                 unit_rate: gv('input.oos-rate'),
+                ...readCosts(bid),
                 discount: gv('input.oos-discount'),
                 src_unc: gv('input.oos-src-unc'),
                 dia: gv('input.oos-dia'),
@@ -725,7 +813,7 @@
     function hasMeaningfulDraftData(state) {
         if (!state || !Array.isArray(state.rows)) return false;
         return state.rows.some(function (r) {
-            if (r.customer_id || r.brand_id || r.product_type_id || r.product_id || r.pair_manual || r.unit_rate || r.discount || r.src_unc || r.dia || r.customer_order_no || r.remark) {
+            if (r.customer_id || r.brand_id || r.product_type_id || r.product_id || r.pair_manual || r.unit_rate || r.discount || costKeys.some(key => r[key]) || r.src_unc || r.dia || r.customer_order_no || r.remark) {
                 return true;
             }
             var eyes = r.eyes || {};
@@ -868,7 +956,8 @@
             var ordEl = tbody.querySelector('input.oos-ord-input[data-block="' + bid + '"]');
 
             var hasAny = (custEl && custEl.value) || (prodEl && prodEl.value) || blockHasEye(bid, 're') || blockHasEye(bid, 'le');
-            if (!hasAny) return;
+            var costs = readCosts(bid);
+            if (!hasAny && !costKeys.some(key => costs[key])) return;
 
             var eyeObj = function (eye) {
                 var o = {};
@@ -889,6 +978,7 @@
                 is_pair: pairEl ? !!pairEl.checked : null,
                 qty: null,
                 unit_rate: rateEl && rateEl.value !== '' ? parseFloat(rateEl.value) : null,
+                ...costs,
                 discount: discEl && discEl.value !== '' ? parseFloat(discEl.value) : 0,
                 src_unc: srcEl ? srcEl.value.trim() : '',
                 dia: diaEl ? diaEl.value.trim() : '',
@@ -924,6 +1014,11 @@
             return;
         }
 
+        var invalid = tbody.querySelector('.oos-cost:invalid');
+        if (invalid) {
+            invalid.reportValidity();
+            return;
+        }
         var payload = collectPayload();
         if (!payload.warehouse_id) {
             showError(['Select a warehouse in the current branch.']);
@@ -1054,7 +1149,7 @@
                 '<span class="badge badge-primary">' + escapeHtml(o.reference_no) + '</span>' +
                 (o.lab_no ? '<span class="badge badge-warning">' + escapeHtml((cfg.labLabel || 'Lab') + ' ' + o.lab_no) + '</span>' : '') +
                 '<span>' + escapeHtml(o.customer_name) + '</span>' +
-                '<span class="text-muted">₹' + Number(o.net_total || 0).toFixed(2) + '</span>' +
+                '<span class="text-muted">₹' + Number(o.estimated_total ?? o.net_total ?? 0).toFixed(2) + '</span>' +
                 '<a href="' + escapeHtml(o.lab_receipt_url) + '" target="_blank" class="btn btn-sm btn-outline-secondary oos-mini-btn"><i class="dripicons-print"></i> Lab</a>' +
                 '</div>';
         });
@@ -1080,7 +1175,7 @@
     tbody.addEventListener('input', function (e) {
         var t = e.target;
         var bid = t.getAttribute('data-block');
-        if (bid && (t.classList.contains('oos-qty') || t.classList.contains('oos-rate') || t.classList.contains('oos-discount') || t.classList.contains('oos-power') || t.classList.contains('oos-axis'))) {
+        if (bid && (t.classList.contains('oos-qty') || t.classList.contains('oos-rate') || t.classList.contains('oos-cost') || t.classList.contains('oos-discount') || t.classList.contains('oos-power') || t.classList.contains('oos-axis'))) {
             recalcBlock(bid);
         }
         saveDraftInstant();
@@ -1144,7 +1239,7 @@
         if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
             e.preventDefault();
             var bidEnter = e.target.getAttribute('data-block');
-            var inputs = Array.prototype.slice.call(tbody.querySelectorAll('input.oos-cell-input'));
+            var inputs = Array.from(tbody.querySelectorAll('input.oos-cell-input')).filter(input => input.getClientRects().length);
             var idx = inputs.indexOf(e.target);
             if (e.target.classList.contains('oos-remark') && bidEnter === getBlockIds()[getBlockIds().length - 1]) {
                 addOrderBlock(true);

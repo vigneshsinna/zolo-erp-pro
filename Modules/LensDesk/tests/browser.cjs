@@ -5,8 +5,8 @@ const html = name => readFileSync(process.argv[2] + '/' + name + '.html','utf8')
 const defaultUrl = 'http://lens.test/commercial/optical/order-sheet';
 const simpleUrl = 'http://lens.test/lens-desk/orders/create';
 const headings = readFileSync('resources/views/backend/optical/order_sheet.blade.php','utf8').match(/<thead>[\s\S]*?<\/thead>/)[0];
-const defaultPage = '<meta name=csrf-token content=test><link rel="stylesheet" href="/bootstrap.css"><link rel="stylesheet" href="/sheet.css"><div class="oos-page"><div class="oos-command-actions"></div><div class="oos-table-wrap"><table class="table table-sm oos-table" id="oos-table">'+headings+'<tbody id="oos-tbody"></tbody></table></div></div>' +
-    html('switch') + '<script>window.OPTICAL_ORDER_SHEET={draftKey:"draft",productsUrl:"/catalog",customers:[],brands:[],productTypes:[]}</script>' +
+const defaultPage = '<meta charset=utf-8><meta name=csrf-token content=test><link rel="stylesheet" href="/bootstrap.css"><link rel="stylesheet" href="/sheet.css"><div class="oos-page"><div class="oos-command-actions"><button id="oos-btn-create">Create orders</button></div><input id="oos-warehouse" type="hidden" value="1"><span id="oos-summary-gst"></span><span id="oos-summary-total"></span><div class="oos-table-wrap"><table class="table table-sm oos-table" id="oos-table">'+headings+'<tbody id="oos-tbody"></tbody></table></div></div>' +
+    html('switch') + '<script>window.OPTICAL_ORDER_SHEET={draftKey:"draft",storeUrl:"/sheet-save",productsUrl:"/catalog",customers:[],brands:[],productTypes:[]}</script>' +
     '<script src="/sheet.js"></script>';
 (async () => {
     const browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'msedge'});
@@ -59,6 +59,29 @@ const defaultPage = '<meta name=csrf-token content=test><link rel="stylesheet" h
         assert.equal(await page.locator('.oos-row-re .oos-discount').first().inputValue(),'12');
         await page.getByText('Compact',{exact:true}).click();
         await page.locator('.oos-discount').first().fill('');
+        await page.getByRole('button',{name:'Costs & GST'}).click();
+        await page.getByLabel('Tinting',{exact:true}).first().uncheck();
+        assert.equal(await page.locator('.oos-tinting_cost').first().isVisible(),false);
+        await page.locator('.oos-power').first().fill('1');
+        await page.locator('.oos-rate').first().fill('450');
+        await page.locator('.oos-fitting_charge').first().fill('15');
+        await page.locator('.oos-shipping_cost').first().fill('10');
+        await page.locator('.oos-gst_rate').first().fill('12');
+        assert.equal(await page.innerText('#oos-summary-gst'),'₹30.00');
+        assert.equal(await page.innerText('#oos-summary-total'),'₹280.00');
+        await page.reload();
+        await page.waitForSelector('.oos-row-le .oos-discount');
+        assert.equal(await page.locator('.oos-tinting_cost').first().isVisible(),false);
+        assert.equal(await page.locator('.oos-gst_rate').first().inputValue(),'12');
+        assert.equal(await page.innerText('#oos-summary-total'),'₹280.00');
+        await page.route('**/sheet-save', route => route.fulfill({status:422,json:{errors:{}}}));
+        const submitted = page.waitForRequest('**/sheet-save');
+        await page.click('#oos-btn-create');
+        const rows = (await submitted).postDataJSON().orders;
+        assert.equal(rows.length,1);
+        assert.equal(rows[0].gst_rate,'12');
+        assert.equal(rows[0].shipping_cost,'10');
+        assert.equal(rows[0].fitting_charge,'15');
         await page.evaluate(()=>localStorage.removeItem('draft'));
         page.once('dialog', dialog => dialog.accept());
         await page.click('[data-lens-switch=simple]');
