@@ -32,6 +32,7 @@ final readonly class AiPrincipal
         public ?int $tenantBoundaryId = null,
         public bool $isActive = true,
         public ?string $threadId = null,
+        public ?AiTurnScope $turnScope = null,
     ) {}
 
     /**
@@ -40,6 +41,49 @@ final readonly class AiPrincipal
     public function hasTool(string $toolKey): bool
     {
         return in_array($toolKey, $this->permittedToolNames, true);
+    }
+
+    /**
+     * Return a copy with a monotonically narrowed turn operation scope.
+     */
+    public function withTurnScope(AiTurnScope $scope): self
+    {
+        $effectiveScope = $this->turnScope !== null ? $this->turnScope->intersect($scope) : $scope;
+
+        return new self(
+            actorId: $this->actorId,
+            companyId: $this->companyId,
+            branchId: $this->branchId,
+            financialYearId: $this->financialYearId,
+            permittedToolNames: $this->permittedToolNames,
+            requestId: $this->requestId,
+            effectiveRole: $this->effectiveRole,
+            tenantBoundaryId: $this->tenantBoundaryId,
+            isActive: $this->isActive,
+            threadId: $this->threadId,
+            turnScope: $effectiveScope,
+        );
+    }
+
+    /**
+     * Check if the principal's turn scope allows the requested operation.
+     */
+    public function allowsOperation(string $operation): bool
+    {
+        $op = strtolower(trim($operation));
+        if (in_array($op, AiTurnScope::FORBIDDEN_OPERATIONS, true)) {
+            return false;
+        }
+        if ($this->turnScope !== null) {
+            return $this->turnScope->allowsOperation($op);
+        }
+
+        return in_array($op, AiTurnScope::VALID_OPERATIONS, true);
+    }
+
+    public function isReadOnlyTurn(): bool
+    {
+        return $this->turnScope?->readOnly ?? false;
     }
 }
 

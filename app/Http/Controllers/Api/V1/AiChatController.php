@@ -7,11 +7,19 @@ namespace App\Http\Controllers\Api\V1;
 use App\Ai\Agents\DeepSeekAgent;
 use App\Ai\Agents\ErpCopilot;
 use App\Ai\DTOs\AiPrincipal;
+use App\Ai\Evidence\FinancialResponseVerifier;
+use App\Ai\Evidence\ResponseRiskClassifier;
+use App\Ai\Evidence\VerifiedFactExtractor;
 use App\Ai\Gateway\ApprovedModelGateway;
 use App\Ai\Multimodal\Services\NormalizedInputBuilder;
+use App\Ai\Orchestration\ChatTurnContext;
+use App\Ai\Orchestration\ChatTurnOrchestrator;
+use App\Ai\Planning\AiAgentOrchestrator;
 use App\Ai\Services\AiFeatureGate;
 use App\Ai\Services\AiPrincipalFactory;
+use App\Ai\Services\AiTurnReceiptService;
 use App\Ai\Services\VerifiedSummaryBuilder;
+use App\Ai\Skills\RuntimeSkillSelector;
 use App\Http\Controllers\Controller;
 use App\Models\AiMediaAsset;
 use App\Services\Commercial\CommercialPermission;
@@ -258,11 +266,22 @@ class AiChatController extends Controller
                     throw \Illuminate\Validation\ValidationException::withMessages(['name' => 'A matching supplier already exists. Use the existing supplier.']);
                 }
                 $answer = 'Review the supplier proposal before approving it.';
-                $facts = [['tool' => $actionKey, 'data' => $preview + [
-                    'proposal_id' => $proposal['id'], 'version' => (int) $proposal['version'], 'action_key' => $actionKey,
-                ]]];
-                $response = new AgentResponse($principal->requestId, $answer,
-                    new \Laravel\Ai\Responses\Data\TextUsage, new \Laravel\Ai\Responses\Data\Meta);
+                $facts = [
+                    [
+                        'tool' => $actionKey,
+                        'data' => $preview + [
+                            'proposal_id' => $proposal['id'],
+                            'version' => (int) $proposal['version'],
+                            'action_key' => $actionKey,
+                        ]
+                    ]
+                ];
+                $response = new AgentResponse(
+                    $principal->requestId,
+                    $answer,
+                    new \Laravel\Ai\Responses\Data\TextUsage,
+                    new \Laravel\Ai\Responses\Data\Meta
+                );
                 $this->storeTurn($principal, $threadId, 'Preview supplier proposal', $answer, $response, ['facts' => $facts]);
                 $this->ownedThreads($principal)->where('id', $threadId)->update(['updated_at' => now()]);
             }
@@ -759,13 +778,32 @@ class AiChatController extends Controller
                 }
                 unset($fact);
 
+                $runId = $message->role === 'assistant' ? ($metadata['turn_metrics']['run_id'] ?? null) : null;
+
                 return [
                     ...(array) $message,
+                    'run_id' => $runId,
+                    'trace_id' => $runId,
                     'facts' => $uniqueFacts,
                     'sources' => $metadata['sources'] ?? [],
                     'warnings' => $metadata['warnings'] ?? [],
                 ];
             });
+
+        $runIds = $messages->pluck('run_id')->filter(static fn ($v): bool => is_string($v) && $v !== '')->values()->all();
+        if ($runIds !== [] && \Illuminate\Support\Facades\Schema::hasTable('ai_response_feedback')) {
+            $feedbackByRun = DB::table('ai_response_feedback')
+                ->where('company_id', $principal->companyId)
+                ->where('actor_id', $principal->actorId)
+                ->whereIn('run_id', $runIds)
+                ->get(['run_id', 'rating', 'category'])
+                ->keyBy('run_id');
+            $messages = $messages->map(static function (array $msg) use ($feedbackByRun): array {
+                $fb = $msg['run_id'] !== null ? $feedbackByRun->get($msg['run_id']) : null;
+                $msg['feedback'] = $fb ? ['rating' => $fb->rating, 'category' => $fb->category] : null;
+                return $msg;
+            });
+        }
 
         return response()->json(['thread' => $thread, 'messages' => $messages]);
     }
@@ -784,19 +822,24 @@ class AiChatController extends Controller
             'media_ids' => 'nullable|array|max:3',
             'media_ids.*' => 'uuid',
         ]);
-        if ($denial = $this->accessDenial($this->principal($request)))
+        // Capture server-resolved principal before returning StreamedResponse so
+        // ResolveCompanyContext's finally cleanup cannot drop multi-branch context.
+        $capturedPrincipal = $this->principal($request);
+        if ($denial = $this->accessDenial($capturedPrincipal)) {
             return $denial;
-        return response()->stream(function () use ($request): void {
+        }
+        return response()->stream(function () use ($request, $capturedPrincipal): void {
             $emit = static function (string $event, array $data): void {
                 echo 'event: ' . $event . "\n" . 'data: ' . json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) . "\n\n";
                 if (!app()->runningUnitTests()) {
-                    if (ob_get_level() > 0) @ob_flush();
+                    if (ob_get_level() > 0)
+                        @ob_flush();
                     flush();
                 }
             };
             $emit('start', ['status' => 'running']);
             try {
-                $result = $this->runChat($request, static fn(string $delta) => $emit('delta', ['text' => $delta]));
+                $result = $this->runChat($request, static fn(string $delta) => $emit('delta', ['text' => $delta]), $capturedPrincipal);
                 if ($result->isSuccessful() && isset($result->getData(true)['workflow'])) {
                     $emit('workflow_state', $result->getData(true)['workflow']);
                 }
@@ -806,22 +849,34 @@ class AiChatController extends Controller
                 $incidentId = (string) Str::uuid();
                 [$code, $message, $httpStatus] = match (true) {
                     $error instanceof \Illuminate\Validation\ValidationException => [
-                        'AI_TURN_VALIDATION_FAILED', 'The conversation needs updated workflow details. Reload it before continuing.', 422,
+                        'AI_TURN_VALIDATION_FAILED',
+                        'The conversation needs updated workflow details. Reload it before continuing.',
+                        422,
                     ],
                     $error instanceof \Symfony\Component\HttpKernel\Exception\ConflictHttpException => [
-                        'AI_TASK_REVISION_CONFLICT', 'The workflow changed. Reload the latest details before continuing.', 409,
+                        'AI_TASK_REVISION_CONFLICT',
+                        'The workflow changed. Reload the latest details before continuing.',
+                        409,
                     ],
                     $error instanceof \Illuminate\Auth\Access\AuthorizationException => [
-                        'AI_FORBIDDEN', 'You are not authorized to continue this AI workflow.', 403,
+                        'AI_FORBIDDEN',
+                        'You are not authorized to continue this AI workflow.',
+                        403,
                     ],
                     $error instanceof TooManyRequestsHttpException => [
-                        'AI_QUOTA_EXCEEDED', 'AI request limits have been reached. Please try again later.', 429,
+                        'AI_QUOTA_EXCEEDED',
+                        'AI request limits have been reached. Please try again later.',
+                        429,
                     ],
                     $error instanceof ServiceUnavailableHttpException => [
-                        'AI_DISABLED', 'AI is unavailable for the current company.', 503,
+                        'AI_DISABLED',
+                        'AI is unavailable for the current company.',
+                        503,
                     ],
                     default => [
-                        'AI_STREAM_FAILED', 'The AI request could not finish. Check the incident reference with your administrator.', 500,
+                        'AI_STREAM_FAILED',
+                        'The AI request could not finish. Check the incident reference with your administrator.',
+                        500,
                     ],
                 };
                 Log::warning('AI chat stream terminated unexpectedly.', [
@@ -832,15 +887,19 @@ class AiChatController extends Controller
                     'http_status' => $httpStatus,
                 ]);
                 $emit('error', [
-                    'error_code' => $code, 'error_message' => $message,
-                    'http_status' => $httpStatus, 'incident_id' => $incidentId,
+                    'error_code' => $code,
+                    'error_message' => $message,
+                    'http_status' => $httpStatus,
+                    'incident_id' => $incidentId,
                 ]);
             }
         }, 200, ['Content-Type' => 'text/event-stream', 'Cache-Control' => 'no-cache, no-store, no-transform', 'X-Accel-Buffering' => 'no']);
     }
 
-    private function runChat(Request $request, ?Closure $onDelta = null): JsonResponse
+    private function runChat(Request $request, ?Closure $onDelta = null, ?AiPrincipal $preResolvedPrincipal = null): JsonResponse
     {
+        $request->attributes->set('ai_turn_start', hrtime(true));
+        $request->attributes->set('ai_turn_channel', $onDelta === null ? 'rest' : 'sse');
         $validated = $request->validate([
             'message' => 'required|string|max:' . (int) config('erp_ai.max_input_chars', 4000),
             'thread_id' => 'nullable|uuid',
@@ -855,11 +914,77 @@ class AiChatController extends Controller
             'voice_extraction_revision' => 'nullable|integer|min:1',
             'supplier_photo_revision' => 'nullable|integer|min:1',
         ]);
-        $principal = $this->principal($request);
+        $principal = $preResolvedPrincipal ?? $this->principal($request);
         if ($denial = $this->accessDenial($principal)) {
             return $denial;
         }
 
+        $receiptId = null;
+        $claimedThreadId = null;
+        $receiptService = null;
+        if ((config('erp_ai.atomic_turn_receipts_enabled', false) || \App\Ai\Planning\BatchIntake::enabled($principal->companyId))
+            && !empty($validated['client_turn_id'])) {
+            $receiptService = app(AiTurnReceiptService::class);
+            $existingId = $validated['thread_id'] ?? null;
+            $proposedId = $existingId ?: (string) Str::uuid();
+            $claim = $receiptService->claim(
+                $principal,
+                $existingId,
+                (string) $validated['client_turn_id'],
+                $receiptService->canonicalHash($validated),
+                $proposedId,
+            );
+            if ($claim['outcome'] === 'payload_mismatch') {
+                return $this->error('AI_TURN_PAYLOAD_CONFLICT', 'This turn ID was already used with different request input.', 409);
+            }
+            if ($claim['outcome'] === 'reconciliation_required') {
+                return $this->error('AI_TURN_RECONCILIATION_REQUIRED', 'This turn started but its final result is unavailable. Check the conversation before submitting another request.', 409);
+            }
+            if ($claim['outcome'] === 'in_progress') {
+                return $this->error('AI_TURN_IN_PROGRESS', 'This turn is already being processed.', 409);
+            }
+            if ($claim['outcome'] === 'replay') {
+                $replayed = $claim['response'] ?? [];
+                if (!$this->ownedThreads($principal)->where('id', $claim['thread_id'])->exists()) {
+                    return $this->threadNotFound();
+                }
+                if (!$this->canReplay($principal, $replayed)) {
+                    return $this->error('AI_REPLAY_DENIED', 'Access to this response has changed.', 403);
+                }
+                if ($onDelta !== null && !empty($replayed['message']) && is_string($replayed['message'])) {
+                    foreach (mb_str_split($replayed['message'], 256) as $chunk) {
+                        $onDelta($chunk);
+                    }
+                }
+                return response()->json($replayed, (int) ($claim['http_status'] ?? 200));
+            }
+            $receiptId = (string) $claim['receipt_id'];
+            $claimedThreadId = (string) $claim['thread_id'];
+        }
+
+        try {
+            $response = $this->executeChatTurn($validated, $principal, $onDelta, $claimedThreadId);
+            if ($receiptService !== null && $receiptId !== null) {
+                $status = $response->getStatusCode();
+                if ($status >= 200 && $status < 300) {
+                    $decoded = $response->getData(true);
+                    $receiptService->complete($principal, $receiptId, $status, is_array($decoded) ? $decoded : [], $decoded['run_id'] ?? $principal->requestId);
+                } else {
+                    $receiptService->fail($principal, $receiptId, $status, $principal->requestId);
+                }
+            }
+            return $response;
+        } catch (Throwable $error) {
+            if ($receiptService !== null && $receiptId !== null) {
+                $receiptService->fail($principal, $receiptId, 500, $principal->requestId);
+            }
+            throw $error;
+        }
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function executeChatTurn(array $validated, AiPrincipal $principal, ?Closure $onDelta = null, ?string $claimedThreadId = null): JsonResponse
+    {
         $mediaIds = array_values(array_unique((array) ($validated['media_ids'] ?? [])));
 
         if (filled($validated['image'] ?? null)) {
@@ -867,17 +992,17 @@ class AiChatController extends Controller
             if (str_starts_with($imageVal, 'http://') || str_starts_with($imageVal, 'https://') || str_starts_with($imageVal, 'data:')) {
                 return $this->error('REMOTE_URL_FORBIDDEN', 'Raw image URLs and unverified image payloads are forbidden in chat. Upload files through the authenticated media pipeline.', 422);
             }
-            if (! Str::isUuid($imageVal)) {
+            if (!Str::isUuid($imageVal)) {
                 return $this->error('REMOTE_URL_FORBIDDEN', 'Raw image payloads are forbidden. Provide a valid media UUID or upload via the authenticated media pipeline.', 422);
             }
-            if (! in_array($imageVal, $mediaIds, true)) {
+            if (!in_array($imageVal, $mediaIds, true)) {
                 $mediaIds[] = $imageVal;
             }
         }
 
         $normalizedMediaContext = [];
         if ($mediaIds !== []) {
-            if (! $this->featureGate->isMultimodalEnabledForCompany($principal->companyId)) {
+            if (!$this->featureGate->isMultimodalEnabledForCompany($principal->companyId)) {
                 return $this->error('MULTIMODAL_DISABLED', 'Multimodal perception is disabled for this company.', 503);
             }
 
@@ -898,7 +1023,7 @@ class AiChatController extends Controller
                     return $this->error('MEDIA_EXPIRED', 'Attached media asset has expired.', 410);
                 }
                 $latest = $asset->latestExtraction;
-                if ($latest === null || ! $latest->isPreparedOrConfirmed()) {
+                if ($latest === null || !$latest->isPreparedOrConfirmed()) {
                     return $this->error('EXTRACTION_CONFIRMATION_REQUIRED', 'Attached media extraction must be reviewed or prepared before use in chat context.', 422);
                 }
                 $extractionsByAssetId[$asset->id] = $latest;
@@ -909,16 +1034,22 @@ class AiChatController extends Controller
                 $latest = $extractionsByAssetId[$asset->id];
                 if (isset($validated['supplier_photo_revision'])) {
                     $task = app(\App\Ai\Conversation\VoiceWorkflowReply::class)->assertTask(
-                        $principal, (string) ($validated['thread_id'] ?? ''), (string) ($validated['active_task_id'] ?? '')
+                        $principal,
+                        (string) ($validated['thread_id'] ?? ''),
+                        (string) ($validated['active_task_id'] ?? '')
                     );
-                    if ($task['action_key'] !== \App\Ai\Conversation\SupplierSetupConversation::KEY
+                    if (
+                        $task['action_key'] !== \App\Ai\Conversation\SupplierSetupConversation::KEY
                         || count($assets) !== 1 || $asset->source_kind === 'audio'
                         || $asset->thread_id !== $task['thread_id'] || $asset->workflow_task_id !== $task['id']
-                        || !app(\App\Policies\AiMediaAssetPolicy::class)->canStageWriteAction($principal, $asset)) {
+                        || !app(\App\Policies\AiMediaAssetPolicy::class)->canStageWriteAction($principal, $asset)
+                    ) {
                         return $this->error('SUPPLIER_PHOTO_SCOPE', 'This photo does not belong to the supplier draft.', 403);
                     }
-                    if (!$latest->isConfirmed() || (int) $latest->confirmed_by !== $principal->actorId
-                        || $latest->revision !== $validated['supplier_photo_revision']) {
+                    if (
+                        !$latest->isConfirmed() || (int) $latest->confirmed_by !== $principal->actorId
+                        || $latest->revision !== $validated['supplier_photo_revision']
+                    ) {
                         return $this->error('SUPPLIER_PHOTO_CHANGED', 'Review and confirm the latest photo extraction before applying it.', 409);
                     }
                     $extracted = $latest->extracted_json;
@@ -926,7 +1057,7 @@ class AiChatController extends Controller
                         'name' => $extracted['supplier_name'] ?? null,
                         'phone_number' => $extracted['supplier_phone'] ?? null,
                         'vat_number' => $extracted['supplier_gstin'] ?? null,
-                    ], fn ($value): bool => is_string($value) && trim($value) !== '');
+                    ], fn($value): bool => is_string($value) && trim($value) !== '');
                     if (!$validated['supplier_photo']) {
                         return $this->error('SUPPLIER_PHOTO_EMPTY', 'No supplier name, phone, or GSTIN was found. Try another photo or reply with the details.', 422);
                     }
@@ -966,7 +1097,7 @@ class AiChatController extends Controller
                     companionExtracted: $companionExtracted,
                 );
 
-                if (! empty($normalized->conflicts)) {
+                if (!empty($normalized->conflicts)) {
                     return response()->json([
                         'error_code' => 'NORMALIZED_INPUT_CONFLICT',
                         'error_message' => 'Attached media contains unresolved conflicting data. Please resolve conflicts before proceeding.',
@@ -985,58 +1116,250 @@ class AiChatController extends Controller
         }
 
         $existingThreadId = $validated['thread_id'] ?? null;
-        $threadId = $existingThreadId ?? (string) Str::uuid();
+        $threadId = $existingThreadId ?? $claimedThreadId ?? (string) Str::uuid();
         $question = $validated['message'];
+        $conversationEnabled = (bool) config('erp_ai.conversation_enabled', false);
+
+        if (!$existingThreadId && $mediaIds === [] && blank($validated['image'] ?? null)
+            && \App\Ai\Planning\BatchIntake::enabled($principal->companyId)
+            && preg_match('/^(?:requirements for|what (?:do i need|is required) (?:for|to)) /i', trim($question))) {
+            $guide = $this->runWorkflowTurn($principal, $threadId, $question, $validated, true);
+            if ($guide !== null) return $guide;
+            $existingThreadId = $threadId;
+        }
+
+        // Start the same guided workflow on an initial text turn. The server owns
+        // the skill marker and never accepts an operation or slots from the client.
+        if ($conversationEnabled && config('erp_ai.runtime_skills_enabled') && config('erp_ai.preparation_handoff_enabled')
+            && !$mediaIds && empty($validated['choice_set_id']) && empty($validated['choice_id'])
+            && empty($validated['active_task_id'])
+            && app(\App\Ai\Services\PurchasePreparationHandoffService::class)->isExplicitPreparationRequest($question)) {
+            $selection = app(RuntimeSkillSelector::class)->select($principal, $question);
+            if ($selection->skillId === 'po-prepare' && ($selection->isClarification || $this->featureGate->isReadOnly($principal->companyId))) {
+                return $this->error('AI_PREPARATION_FORBIDDEN', 'Purchase preparation is unavailable for this account.', 403);
+            }
+            if ($selection->skillId === 'po-prepare') {
+                $validated['client_turn_id'] ??= (string) Str::uuid();
+                $validated['handoff_skill'] = $selection->toAuditMetadata();
+                return $this->runWorkflowTurn($principal, $threadId, $question, $validated, $existingThreadId === null)
+                    ?? $this->error('AI_WORKFLOW_UNAVAILABLE', 'Purchase order workflow is unavailable.', 422);
+            }
+        }
+
+        if (config('erp_ai.turn_orchestrator_enabled', false)) {
+            $turnContext = new ChatTurnContext(
+                principal: $principal,
+                validated: $validated,
+                question: $question,
+                threadId: $threadId,
+                existingThreadId: $existingThreadId,
+                mediaIds: $mediaIds,
+                normalizedMediaContext: $normalizedMediaContext,
+                hasVoiceSource: isset($validated['voice_source']),
+                hasSupplierPhoto: isset($validated['supplier_photo']),
+                hasChoice: !empty($validated['choice_set_id']) || !empty($validated['choice_id']),
+                conversationEnabled: $conversationEnabled,
+                onDelta: $onDelta,
+            );
+
+            return app(ChatTurnOrchestrator::class)->handle(
+                $turnContext,
+                fn(array $plan): JsonResponse => $this->runDeterministicTurn($principal, $threadId, $existingThreadId, $question, $plan),
+                fn(): ?JsonResponse => $this->runWorkflowTurn($principal, $threadId, $question, $validated),
+                fn(): JsonResponse => $this->runCopilotTurn($principal, $threadId, $existingThreadId, $question, $validated, $mediaIds, $normalizedMediaContext, $onDelta),
+            );
+        }
+
         $deterministic = $mediaIds === [] && blank($validated['image'] ?? null)
             && empty($validated['choice_set_id']) && empty($validated['choice_id'])
             ? app(\App\Ai\Deterministic\DeterministicReadRouter::class)->plan($question)
             : null;
-        if (config('erp_ai.conversation_enabled', false) && ($mediaIds === [] || isset($validated['voice_source']) || isset($validated['supplier_photo']))
-            && $existingThreadId !== null && (isset($validated['voice_source']) || !isset($deterministic['input']['product_lookup']))) {
-            try {
-                if (!$this->ownedThreads($principal)->where('id', $threadId)->exists()) {
-                    return $this->threadNotFound();
-                }
-                $router = app(\App\Ai\Conversation\ConversationTurnRouter::class);
-                $interpretation = $router->interpretTurn($principal, $threadId, $validated);
-                $conversation = DB::transaction(function () use ($principal, $threadId, $validated, $question, $router, $interpretation): ?array {
-                    if (!$this->ownedThreads($principal)->where('id', $threadId)->lockForUpdate()->first()) {
-                        abort(404, 'Conversation is unavailable.');
-                    }
-                    $result = $router->route($principal, $threadId, $validated, $interpretation);
-                    if ($result === null) {
-                        return null;
-                    }
-                    if (empty($result['replayed'])) {
-                        // Deterministic workflow replies do not reserve model credits.
-                        // A semantic interpretation, when required, was metered before this transaction.
-                        $evidence = ['facts' => $this->conversationFacts($result),
-                            'sources' => [], 'warnings' => [], 'answer_status' => 'needs_input',
-                            'workflow' => $result, 'interaction_type' => 'workflow_continuation'];
-                        $response = new AgentResponse($principal->requestId, $result['message'],
-                            new \Laravel\Ai\Responses\Data\TextUsage, new \Laravel\Ai\Responses\Data\Meta);
-                        $this->storeTurn($principal, $threadId, $question, $result['message'], $response, $evidence);
-                        $this->ownedThreads($principal)->where('id', $threadId)->update(['updated_at' => now()]);
-                    }
-                    return $result;
-                }, 3);
-                if ($conversation !== null) {
-                    return response()->json(['thread_id' => $threadId, 'status' => 'completed',
-                        'interaction_type' => 'workflow_continuation', 'workflow' => $conversation,
-                        'message' => $conversation['message'], 'answer_status' => 'needs_input',
-                        'facts' => $this->conversationFacts($conversation),
-                        'sources' => [], 'warnings' => [], 'scope' => $this->scope($principal)]);
-                }
-            } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $error) {
-                return $this->error('TASK_REVISION_CONFLICT', $error->getMessage(), 409);
+        $isStandaloneDeterministicRead = $deterministic !== null
+            && !isset($validated['voice_source'])
+            && !isset($validated['supplier_photo']);
+        if (
+            $conversationEnabled && ($mediaIds === [] || isset($validated['voice_source']) || isset($validated['supplier_photo']))
+            && $existingThreadId !== null && (isset($validated['voice_source']) || !$isStandaloneDeterministicRead)
+        ) {
+            $workflowResponse = $this->runWorkflowTurn($principal, $threadId, $question, $validated);
+            if ($workflowResponse !== null) {
+                return $workflowResponse;
             }
         }
         // Strict, read-only and rules-only turns should not spend model RPM,
         // tokens or credits. All ERP reads still pass ErpToolExecutor policies.
         if ($deterministic !== null) {
             return $this->runDeterministicTurn(
-                $principal, $threadId, $existingThreadId, $question, $deterministic
+                $principal,
+                $threadId,
+                $existingThreadId,
+                $question,
+                $deterministic
             );
+        }
+
+        return $this->runCopilotTurn($principal, $threadId, $existingThreadId, $question, $validated, $mediaIds, $normalizedMediaContext, $onDelta);
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function runWorkflowTurn(AiPrincipal $principal, string $threadId, string $question, array $validated, bool $newThread = false): ?JsonResponse
+    {
+        try {
+            if (!$newThread && !$this->ownedThreads($principal)->where('id', $threadId)->exists()) {
+                return $this->threadNotFound();
+            }
+            $router = app(\App\Ai\Conversation\ConversationTurnRouter::class);
+            $interpretation = isset($validated['handoff_skill']) ? null : $router->interpretTurn($principal, $threadId, $validated);
+            $conversation = DB::transaction(function () use ($principal, $threadId, $validated, $question, $router, $interpretation, $newThread): ?array {
+                if ($newThread) {
+                    $this->insertThread($principal, $threadId, Str::limit($question, 60));
+                }
+                if (!$this->ownedThreads($principal)->where('id', $threadId)->lockForUpdate()->first()) {
+                    abort(404, 'Conversation is unavailable.');
+                }
+                if (isset($validated['handoff_skill'])
+                    && app(\App\Ai\Conversation\ActiveWorkflowTaskResolver::class)->hasActiveTask($principal, $threadId)
+                    && !DB::table('ai_workflow_task_events')->whereIn('task_id',
+                        app(\App\Ai\Conversation\ActiveWorkflowTaskResolver::class)->tasks($principal, $threadId)->select('id'))
+                        ->where('metadata_json->client_turn_id', $validated['client_turn_id'])->exists()) {
+                    throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Resolve the current draft before starting another purchase order.');
+                }
+                $result = $router->route($principal, $threadId, $validated, $interpretation);
+                if ($result === null) {
+                    return null;
+                }
+                if (empty($result['replayed'])) {
+                    // Deterministic workflow replies do not reserve model credits.
+                    // A semantic interpretation, when required, was metered before this transaction.
+                    $evidence = [
+                        'facts' => $this->conversationFacts($result),
+                        'sources' => [],
+                        'warnings' => [],
+                        'answer_status' => 'needs_input',
+                        'workflow' => $result,
+                        'interaction_type' => 'workflow_continuation'
+                    ];
+                    $response = new AgentResponse(
+                        $principal->requestId,
+                        $result['message'],
+                        new \Laravel\Ai\Responses\Data\TextUsage,
+                        new \Laravel\Ai\Responses\Data\Meta
+                    );
+                    $this->storeTurn($principal, $threadId, $question, $result['message'], $response, $evidence);
+                    $this->ownedThreads($principal)->where('id', $threadId)->update(['updated_at' => now()]);
+                }
+                return $result;
+            }, 3);
+            if ($conversation !== null) {
+                return response()->json([
+                    'thread_id' => $threadId,
+                    'status' => 'completed',
+                    'interaction_type' => 'workflow_continuation',
+                    'workflow' => $conversation,
+                    ...isset($conversation['skill']) ? ['skill' => $conversation['skill']] : [],
+                    'message' => $conversation['message'],
+                    'answer_status' => 'needs_input',
+                    'facts' => $this->conversationFacts($conversation),
+                    'sources' => [],
+                    'warnings' => [],
+                    'scope' => $this->scope($principal)
+                ]);
+            }
+
+            return null;
+        } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $error) {
+            return $this->error('TASK_REVISION_CONFLICT', $error->getMessage(), 409);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $validated
+     * @param list<string> $mediaIds
+     * @param list<array<string, mixed>> $normalizedMediaContext
+     */
+    private function runCopilotTurn(
+        AiPrincipal $principal,
+        string $threadId,
+        ?string $existingThreadId,
+        string $question,
+        array $validated,
+        array $mediaIds,
+        array $normalizedMediaContext,
+        ?Closure $onDelta = null,
+    ): JsonResponse {
+        $skillSelection = null;
+        if (config('erp_ai.runtime_skills_enabled', false)) {
+            $hasActiveTaskForSkill = config('erp_ai.conversation_enabled', false)
+                && $existingThreadId !== null
+                && app(\App\Ai\Conversation\ActiveThreadContextResolver::class)->hasActiveWork($principal, $threadId);
+            $isOpticalCompany = false;
+            try {
+                $companyCtx = new CompanyContext($principal->companyId, $principal->branchId, $principal->financialYearId);
+                $isOpticalCompany = app(\App\Ai\Knowledge\IndustryContextResolver::class)->isOptical($companyCtx);
+            } catch (Throwable) {
+                $isOpticalCompany = false;
+            }
+            $previousSkill = null;
+            if ($existingThreadId !== null && !$hasActiveTaskForSkill && $mediaIds === []) {
+                if (!$this->ownedThreads($principal)->where('id', $threadId)->exists()) {
+                    return $this->threadNotFound();
+                }
+                $previous = json_decode($this->messages($threadId, newestFirst: true)->where('role', 'assistant')
+                    ->value('meta') ?? '{}', true);
+                if (is_array($previous) && $this->canReplay($principal, $previous)) {
+                    $previousSkill = $previous['skill']['id'] ?? null;
+                }
+            }
+            $skillSelection = app(RuntimeSkillSelector::class)->select($principal, $question, [
+                'previous_skill' => $previousSkill,
+                'channel' => 'sdk',
+                'media_ids' => $mediaIds,
+                'normalized_media_context' => $normalizedMediaContext,
+                'has_active_task' => $hasActiveTaskForSkill,
+                'has_choice' => !empty($validated['choice_set_id']) || !empty($validated['choice_id']),
+                'has_voice_source' => isset($validated['voice_source']),
+                'is_optical' => $isOpticalCompany,
+            ]);
+            if (config('erp_ai.skill_classifier_enabled') && !$hasActiveTaskForSkill
+                && !$mediaIds && !$normalizedMediaContext && !isset($validated['image'])
+                && empty($validated['choice_set_id']) && empty($validated['choice_id']) && !isset($validated['voice_source'])) {
+                $reader = new AiPrincipal(...array_replace(get_object_vars($principal), ['threadId' => $threadId]));
+                try {
+                    $skillSelection = app(RuntimeSkillSelector::class)->classifyRead(
+                        $reader, $question, $skillSelection, function (array $eligible) use ($reader, $threadId, $question) {
+                            $model = $this->modelGateway->resolveApprovedModel();
+                            // The gateway deduplicates admission by request ID across both model steps.
+                            DB::transaction(fn () => $this->modelGateway->admitRequest($reader, now('UTC')->toDateString(), $threadId));
+                            return (new \App\Ai\Skills\SkillClassificationAgent($reader, $this->modelGateway, $eligible))
+                                ->prompt(json_encode(['question' => $question], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                                    provider: $model['provider'], model: $model['model'], timeout: (int) config('erp_ai.timeout', 45))->toArray();
+                        },
+                    );
+                } catch (TooManyRequestsHttpException $error) {
+                    return $this->error('AI_QUOTA_EXCEEDED', $error->getMessage(), 429);
+                } catch (Throwable $error) {
+                    Log::warning('Skill classification unavailable.', ['exception_type' => $error::class]);
+                }
+            }
+            if ($skillSelection->isClarification && $skillSelection->clarificationMessage !== null) {
+                return $this->runDeterministicTurn($principal, $threadId, $existingThreadId, $question, [
+                    'type' => 'clarify',
+                    'message' => $skillSelection->clarificationMessage,
+                    'interaction_type' => 'skill_clarification',
+                    'skill' => $skillSelection->toAuditMetadata(),
+                ]);
+            }
+            if (config('erp_ai.agent_planner_enabled', false)
+                && !$hasActiveTaskForSkill
+                && $skillSelection->skillId === 'inventory-review'
+                && AiAgentOrchestrator::matchesLowStockAndOpenOrders($question)) {
+                return $this->runDeterministicTurn($principal, $threadId, $existingThreadId, $question, [
+                    'type' => 'agent_plan',
+                    'interaction_type' => 'agent_plan',
+                    'skill' => $skillSelection->toAuditMetadata(),
+                    'allowed_tools' => $skillSelection->authorizedToolKeys,
+                ]);
+            }
         }
 
         $principal = new AiPrincipal(...array_replace(get_object_vars($principal), ['threadId' => $threadId]));
@@ -1056,6 +1379,7 @@ class AiChatController extends Controller
 
                 DB::table('ai_runs')->insert([
                     'id' => $principal->requestId,
+                    'trace_id' => $principal->requestId,
                     'thread_id' => $threadId,
                     'actor_id' => $principal->actorId,
                     ...$this->scope($principal),
@@ -1086,6 +1410,19 @@ class AiChatController extends Controller
         }
 
         $run = DB::table('ai_runs')->where('company_id', $principal->companyId)->where('id', $principal->requestId);
+        $tracer = app(\App\Ai\Observability\AiTraceRecorder::class);
+        $turnSpanId = $tracer->startSpan($principal, 'turn', 'chat.copilot', $principal->requestId);
+        $feedbackLoop = app(\App\Ai\Observability\AiFeedbackLoopService::class);
+        $activeSkillId = $skillSelection?->skillId;
+        $copilotGuidance = $feedbackLoop->activeGuidanceForCopilot($principal, $activeSkillId);
+        $forceVerifiedTemplate = $feedbackLoop->shouldForceVerifiedTemplate($principal->companyId, $activeSkillId);
+        if ($skillSelection !== null) {
+            $tracer->recordSpan($principal, 'skill', $skillSelection->skillId, 0, 'ok', [
+                'skill_id' => $skillSelection->skillId,
+                'skill_version' => $skillSelection->version,
+                'owner' => $skillSelection->owner,
+            ], runId: $principal->requestId);
+        }
 
         try {
             $history = $this->messages($threadId, newestFirst: true)->limit(8)
@@ -1112,25 +1449,36 @@ class AiChatController extends Controller
                 ->map(fn(stdClass $r): array => (array) $r)
                 ->all();
 
+            $readToolsOnly = config('erp_ai.conversation_enabled', false)
+                && app(\App\Ai\Conversation\ActiveThreadContextResolver::class)->hasActiveWork($principal, $threadId);
+            $scopedPrincipal = $principal->withTurnScope(\App\Ai\DTOs\AiTurnScope::sdkDefault(
+                readOnly: $readToolsOnly,
+                taskState: $readToolsOnly ? 'active_workflow_task' : 'none',
+            ));
+
             $copilot = new ErpCopilot(
-                $principal,
+                $scopedPrincipal,
                 $history,
-                fn(PendingStep $step, Closure $next) => $this->modelGateway->budgetStep($principal, $quotaDate, $step, $next),
+                fn(PendingStep $step, Closure $next) => $this->modelGateway->budgetStep($scopedPrincipal, $quotaDate, $step, $next),
                 $activeEntities,
                 $normalizedMediaContext,
-                readToolsOnly: config('erp_ai.conversation_enabled', false)
-                    && app(\App\Ai\Conversation\ActiveWorkflowTaskResolver::class)->tasks($principal, $threadId)->exists(),
+                readToolsOnly: $readToolsOnly,
+                skillSelection: $skillSelection,
+                feedbackGuidance: $copilotGuidance,
             );
+            $responseRisk = app(ResponseRiskClassifier::class)->classify($question, $activeEntities, $normalizedMediaContext);
+            // Even greetings can produce financial claims before the first tool event.
+
             if ($onDelta === null) {
                 $response = $copilot->prompt($question, attachments: $attachments, provider: $model['provider'], model: $model['model'], timeout: (int) config('erp_ai.timeout', 90));
             } else {
                 $response = null;
                 $stream = $copilot->stream($question, attachments: $attachments, provider: $model['provider'], model: $model['model'], timeout: (int) config('erp_ai.timeout', 90));
                 $stream->then(function (\Laravel\Ai\Responses\StreamedAgentResponse $completed) use (&$response): void {
-                    $response = $completed; });
+                    $response = $completed;
+                });
                 foreach ($stream as $event) {
-                    if ($event instanceof \Laravel\Ai\Streaming\Events\TextDelta)
-                        $onDelta($event->delta);
+                    // Drain the SDK stream. Only verified text may reach the client.
                 }
                 if (!$response instanceof AgentResponse)
                     throw new \RuntimeException('The model stream did not complete.');
@@ -1143,34 +1491,75 @@ class AiChatController extends Controller
                 'tool_results' => $response->toolResults->count(),
                 'input_tokens' => $response->usage->inputTokens ?? 0,
                 'output_tokens' => $response->usage->outputTokens ?? 0,
+                'response_risk' => $responseRisk,
+                'buffered_stream' => $onDelta !== null,
             ]);
 
             $evidence = $this->evidence($response);
             $rawText = trim((string) ($response->text ?? ''));
             $answerStatus = $evidence['answer_status'];
+            $verifiedFacts = app(VerifiedFactExtractor::class)->extract($evidence['facts'], $this->scope($principal));
+            $verifierStart = hrtime(true);
+            $verification = app(FinancialResponseVerifier::class)->verify($rawText, $evidence, $verifiedFacts, $question, $forceVerifiedTemplate);
+            $tracer->recordSpan(
+                principal: $principal,
+                spanKind: 'verifier',
+                name: 'financial_response_verifier',
+                durationMs: (int) round((hrtime(true) - $verifierStart) / 1_000_000),
+                status: $verification['verified'] ? 'ok' : 'warning',
+                attributes: [
+                    'verified' => $verification['verified'],
+                    'fallback_applied' => $verification['fallback_applied'],
+                    'reason_code' => $verification['reason_code'],
+                    'response_risk' => $responseRisk,
+                ],
+                errorCode: $verification['fallback_applied'] ? ($verification['reason_code'] ?? null) : null,
+                runId: $principal->requestId,
+            );
+            $answer = $verification['answer'];
 
-            if (!empty($evidence['facts'])) {
-                $answer = $rawText !== ''
-                    ? $rawText
-                    : app(VerifiedSummaryBuilder::class)->build($evidence['facts'], $evidence['warnings']);
-            } else {
-                $answer = $rawText !== ''
-                    ? $rawText
-                    : match ($answerStatus) {
-                        'no_data' => 'The ERP found no matching data for this request.',
-                        'tool_error' => 'The ERP could not complete this check. Review the details below.',
-                        default => 'The copilot could not produce a verified answer. Review any available ERP results below.',
-                    };
+            // Emit only the same verified text returned by REST.
+            if ($onDelta !== null && $answer !== '') {
+                foreach (mb_str_split($answer, 256) as $chunk) {
+                    $onDelta($chunk);
+                }
             }
 
-            DB::transaction(function () use ($principal, $threadId, $question, $answer, $response, $evidence, $run): void {
-                $this->storeTurn($principal, $threadId, $question, $answer, $response, $evidence);
+            $storedEvidence = $evidence + [
+                'verified_facts' => array_map(static fn($f): array => $f->toArray(), $verifiedFacts),
+                'verification' => [
+                    'verified' => $verification['verified'],
+                    'fallback_applied' => $verification['fallback_applied'],
+                    'reason_code' => $verification['reason_code'],
+                    'fact_ids' => $verification['fact_ids'],
+                ],
+            ] + ($skillSelection !== null ? ['skill' => $skillSelection->toAuditMetadata()] : []);
+
+            DB::transaction(function () use ($principal, $threadId, $question, $answer, $response, $storedEvidence, $run): void {
+                $this->storeTurn($principal, $threadId, $question, $answer, $response, $storedEvidence);
                 $this->ownedThreads($principal)->where('id', $threadId)->update(['updated_at' => now()]);
                 $run->update(['status' => 'completed', 'completed_at' => now(), 'updated_at' => now()]);
             }, 3);
 
+            $tracer->finishSpan($turnSpanId, 'ok', [
+                'route' => 'copilot',
+                'skill_id' => $activeSkillId,
+                'tool_count' => $response->toolResults->count(),
+                'answer_status' => $answerStatus,
+            ], inputTokens: (int) ($response->usage->inputTokens ?? 0), outputTokens: (int) ($response->usage->outputTokens ?? 0));
+            $turnStarted = request()->attributes->get('ai_turn_start');
+            if (is_int($turnStarted)) {
+                app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordLatency(
+                    'chat.copilot',
+                    (int) ((hrtime(true) - $turnStarted) / 1_000_000),
+                    $principal,
+                    ['skill_id' => $activeSkillId, 'status' => 'completed'],
+                );
+            }
+
             return response()->json([
                 'run_id' => $principal->requestId,
+                'trace_id' => $principal->requestId,
                 'thread_id' => $threadId,
                 'status' => 'completed',
                 'answer_status' => $answerStatus,
@@ -1181,7 +1570,7 @@ class AiChatController extends Controller
                     ...$response->usage->toArray(),
                     'tool_count' => $response->toolResults->count(),
                 ],
-            ]);
+            ] + ($skillSelection !== null ? ['skill' => $skillSelection->toAuditMetadata()] : []));
         } catch (Throwable $error) {
             [$code, $message, $status] = match (true) {
                 $error instanceof TooManyRequestsHttpException => ['AI_QUOTA_EXCEEDED', $error->getMessage(), 429],
@@ -1191,6 +1580,7 @@ class AiChatController extends Controller
                 default => ['AI_INTERNAL_ERROR', 'The ERP could not complete this request.', 500],
             };
             $run->update(['status' => 'failed', 'error_code' => $code, 'completed_at' => now(), 'updated_at' => now()]);
+            $tracer->finishSpan($turnSpanId, 'error', ['route' => 'copilot', 'skill_id' => $activeSkillId], errorCode: $code);
             Log::warning('AI chat run failed.', [
                 'run_id' => $principal->requestId,
                 'company_id' => $principal->companyId,
@@ -1218,10 +1608,19 @@ class AiChatController extends Controller
     private function conversationFacts(array $state): array
     {
         $facts = [['tool' => 'workflow.clarification.v1', 'data' => $state]];
-        if (($state['action_key'] ?? null) === \App\Ai\Conversation\SupplierSetupConversation::KEY && isset($state['proposal_id'])) {
-            $facts[] = ['tool' => $state['action_key'], 'data' => $state['preview'] + array_intersect_key(
-                $state, array_flip(['proposal_id', 'version', 'action_key', 'task_id', 'task_revision'])
-            )];
+        $partyKeys = [
+            \App\Ai\Conversation\SupplierSetupConversation::KEY,
+            \App\Ai\Conversation\CustomerSetupConversation::KEY,
+            \App\Ai\Conversation\CustomerUpdateConversation::KEY,
+        ];
+        if (in_array($state['action_key'] ?? null, $partyKeys, true) && isset($state['proposal_id'])) {
+            $facts[] = [
+                'tool' => $state['action_key'],
+                'data' => $state['preview'] + array_intersect_key(
+                    $state,
+                    array_flip(['proposal_id', 'version', 'action_key', 'task_id', 'task_revision'])
+                )
+            ];
         }
         return $facts;
     }
@@ -1245,6 +1644,7 @@ class AiChatController extends Controller
 
                 DB::table('ai_runs')->insert([
                     'id' => $principal->requestId,
+                    'trace_id' => $principal->requestId,
                     'thread_id' => $threadId,
                     'actor_id' => $principal->actorId,
                     ...$this->scope($principal),
@@ -1265,17 +1665,46 @@ class AiChatController extends Controller
             }
         } catch (Throwable $error) {
             Log::warning('Deterministic ERP run could not be admitted.', [
-                'company_id' => $principal->companyId, 'exception_type' => $error::class,
+                'company_id' => $principal->companyId,
+                'exception_type' => $error::class,
             ]);
             return $this->error('ERP_READ_UNAVAILABLE', 'The ERP could not start this authorized check.', 503);
         }
+
+        $tracer = app(\App\Ai\Observability\AiTraceRecorder::class);
+        $detSpanId = $tracer->startSpan($principal, 'turn', 'chat.deterministic', $principal->requestId);
+        $tracer->recordSpan($principal, 'route', (string) ($plan['type'] ?? 'deterministic'), 0, 'ok', [
+            'route' => 'deterministic',
+            'plan_type' => (string) ($plan['type'] ?? 'deterministic'),
+            'skill_id' => $plan['skill']['id'] ?? 'exact-read',
+        ], runId: $principal->requestId);
 
         try {
             $facts = $sources = $warnings = [];
             $answerStatus = 'verified';
             $toolCount = 0;
             $answer = (string) ($plan['message'] ?? '');
-            if ($plan['type'] === 'tool') {
+            $extra = isset($plan['skill']) ? ['skill' => $plan['skill']] : [];
+            if ($plan['type'] === 'agent_plan') {
+                $result = app(AiAgentOrchestrator::class)->execute(
+                    $principal,
+                    AiAgentOrchestrator::buildLowStockAndOpenOrdersPlan(),
+                    skillAllowedTools: $plan['allowed_tools'],
+                );
+                $answer = $result->summary;
+                $answerStatus = $result->answerStatus;
+                $facts = $result->facts;
+                $warnings = $result->limitations;
+                $toolCount = count($result->trace);
+                $extra['stop_reason'] = $result->stopReason;
+                if ($result->stopReason === 'DEADLINE_EXCEEDED' && count($facts) === 1
+                    && $facts[0]['tool'] === 'inventory.stock_summary.v1'
+                    && app(\App\Ai\Planning\InventoryPlanRecovery::class)->enabled()) {
+                    $extra['paused_run_id'] = $principal->requestId;
+                    $answer .= "\n\nThe open purchase order check will resume in this conversation.";
+                }
+                $extra['verified_facts'] = array_map(static fn($fact): array => $fact->toArray(), $result->verifiedFacts);
+            } elseif ($plan['type'] === 'tool') {
                 $toolCount = 1;
                 $tool = app(\App\Ai\Services\ErpToolExecutor::class)->execute(
                     $principal->requestId,
@@ -1304,7 +1733,8 @@ class AiChatController extends Controller
                     $answerStatus = $tool->reconciled ? 'verified' : 'unreconciled';
                     $answer = app(VerifiedSummaryBuilder::class)->build($facts, $warnings);
                     foreach ($tool->sourceRefs as $href) {
-                        if (count($sources) >= 20) break;
+                        if (count($sources) >= 20)
+                            break;
                         if (is_string($href) && preg_match('~^/[a-z0-9][^\\\\\x00-\x20]*$~iD', $href)) {
                             $sources[$href] = ['title' => 'Authoritative ERP report', 'href' => $href];
                         }
@@ -1319,7 +1749,8 @@ class AiChatController extends Controller
                 'sources' => array_values($sources),
                 'warnings' => $warnings,
                 'answer_status' => $answerStatus,
-                'interaction_type' => 'deterministic_erp',
+                'interaction_type' => $plan['interaction_type'] ?? 'deterministic_erp',
+                ...$extra,
             ];
             $response = new AgentResponse(
                 $principal->requestId,
@@ -1328,25 +1759,51 @@ class AiChatController extends Controller
                 new \Laravel\Ai\Responses\Data\Meta,
             );
             DB::transaction(function () use ($principal, $threadId, $question, $answer, $response, $evidence): void {
+                if (isset($evidence['paused_run_id'])) {
+                    app(\App\Ai\Planning\InventoryPlanRecovery::class)->pause($principal, $threadId);
+                }
                 $this->storeTurn($principal, $threadId, $question, $answer, $response, $evidence);
                 $this->ownedThreads($principal)->where('id', $threadId)->update(['updated_at' => now()]);
                 DB::table('ai_runs')->where('id', $principal->requestId)->where('company_id', $principal->companyId)
                     ->update(['status' => 'completed', 'completed_at' => now(), 'updated_at' => now()]);
             }, 3);
 
+            $tracer->finishSpan($detSpanId, 'ok', [
+                'route' => 'deterministic',
+                'plan_type' => (string) ($plan['type'] ?? 'deterministic'),
+                'tool_count' => $toolCount,
+                'answer_status' => $answerStatus,
+            ]);
+            $turnStarted = request()->attributes->get('ai_turn_start');
+            if (is_int($turnStarted)) {
+                app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordLatency(
+                    'chat.deterministic',
+                    (int) ((hrtime(true) - $turnStarted) / 1_000_000),
+                    $principal,
+                    ['skill_id' => $plan['skill']['id'] ?? 'exact-read', 'status' => 'completed'],
+                );
+            }
+
             return response()->json([
                 'run_id' => $principal->requestId,
+                'trace_id' => $principal->requestId,
                 'thread_id' => $threadId,
                 'status' => 'completed',
                 'message' => $answer,
                 ...$evidence,
                 'scope' => $this->scope($principal),
-                'usage' => ['input_tokens' => 0, 'output_tokens' => 0,
-                    'tool_count' => $toolCount, 'credits_debited' => 0, 'model_calls' => 0],
+                'usage' => [
+                    'input_tokens' => 0,
+                    'output_tokens' => 0,
+                    'tool_count' => $toolCount,
+                    'credits_debited' => 0,
+                    'model_calls' => 0
+                ],
             ]);
         } catch (Throwable $error) {
             DB::table('ai_runs')->where('id', $principal->requestId)->where('company_id', $principal->companyId)
                 ->update(['status' => 'failed', 'error_code' => 'ERP_READ_UNAVAILABLE', 'completed_at' => now(), 'updated_at' => now()]);
+            $tracer->finishSpan($detSpanId, 'error', ['route' => 'deterministic'], errorCode: 'ERP_READ_UNAVAILABLE');
             Log::warning('Deterministic ERP run failed.', [
                 'run_id' => $principal->requestId,
                 'company_id' => $principal->companyId,
@@ -1429,6 +1886,20 @@ class AiChatController extends Controller
     {
         $context = new CompanyContext($principal->companyId, $principal->branchId, $principal->financialYearId);
         $required = [];
+        foreach ($metadata['verified_facts'] ?? [] as $verifiedFact) {
+            $sourceTool = (string) ($verifiedFact['source_tool'] ?? '');
+            if ($sourceTool === '' || str_starts_with($sourceTool, 'workflow.') || str_starts_with($sourceTool, 'setup.')) {
+                continue;
+            }
+            $registry = app(\App\Ai\Registries\ActionCapabilityRegistry::class);
+            if ($registry->has($sourceTool)) {
+                $required = array_merge($required, $registry->get($sourceTool)->requiredPermissions);
+                continue;
+            }
+            if (!$principal->hasTool($sourceTool)) {
+                return false;
+            }
+        }
         foreach ($metadata['facts'] ?? [] as $fact) {
             $tool = $fact['tool'] ?? '';
             $data = $fact['data'] ?? [];
@@ -1585,12 +2056,33 @@ class AiChatController extends Controller
             default => 'unsupported',
         };
 
-        return ['answer_status' => $status, 'facts' => array_values(array_unique($facts, SORT_REGULAR)),
-            'sources' => array_values($sources), 'warnings' => array_values(array_unique($warnings))];
+        return [
+            'answer_status' => $status,
+            'facts' => array_values(array_unique($facts, SORT_REGULAR)),
+            'sources' => array_values($sources),
+            'warnings' => array_values(array_unique($warnings))
+        ];
     }
 
     private function storeTurn(AiPrincipal $principal, string $threadId, string $question, string $answer, AgentResponse $response, array $evidence): void
     {
+        $started = request()->attributes->get('ai_turn_start');
+        if (is_int($started)) {
+            $skill = $evidence['skill'] ?? $evidence['workflow']['skill'] ?? [];
+            $evidence['turn_metrics'] = [
+                'run_id' => $principal->requestId,
+                'release' => (string) config('erp_ai.release_tag'),
+                'channel' => request()->attributes->get('ai_turn_channel'),
+                'skill' => $skill['id'] ?? match ($evidence['interaction_type'] ?? null) {
+                    'deterministic_erp' => 'exact-read',
+                    'workflow_continuation' => 'workflow',
+                    default => 'copilot',
+                },
+                'version' => $skill['version'] ?? 1,
+                'latency_ms' => (int) ((hrtime(true) - $started) / 1000000),
+                'verification_reason' => $evidence['verification']['reason_code'] ?? null,
+            ];
+        }
         $common = [
             'conversation_id' => $threadId,
             'agent' => 'erp_copilot',

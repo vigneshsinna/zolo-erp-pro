@@ -28,6 +28,7 @@ class OptechMasterWebTest extends TestCase
         $_ENV['ERP_OPTIONAL_ACTIVATION_READY'] = 'true';
         \Illuminate\Support\Facades\Cache::flush();
         $this->adminUser = User::first();
+        \Database\Seeders\OptechMasterSeeder::seedCompany(\App\Models\Company::findOrFail(1));
 
         if (!\Illuminate\Support\Facades\DB::table('suppliers')->where('id', 1)->exists()) {
             \Illuminate\Support\Facades\DB::table('suppliers')->insert([

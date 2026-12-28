@@ -193,10 +193,10 @@ final class AiWorkflowTaskController extends Controller
         $this->assertFoundationEnabled();
         $principal = $this->resolvePrincipal($request);
 
-        return DB::transaction(function () use ($principal, $id): JsonResponse {
-            DB::table('ai_workflow_tasks')->where('company_id', $principal->companyId)->where('branch_id', $principal->branchId)
-                ->where('financial_year_id', $principal->financialYearId)->where('actor_id', $principal->actorId)->where('id', $id)->lockForUpdate()->first();
-            $task = $this->taskState->getTask($principal, $id);
+        return DB::transaction(function () use ($principal, $id, $request): JsonResponse {
+            $task = $this->taskState->getTask($principal, $id, forUpdate: true);
+            // Bind the authorized action from the locked, owned draft before evaluation.
+            $principal = $this->resolvePrincipal($request, (string) $task['action_key']);
             $context = new CompanyContext($principal->companyId, $principal->branchId, $principal->financialYearId);
 
             $taskContext = new WorkflowTaskContext(

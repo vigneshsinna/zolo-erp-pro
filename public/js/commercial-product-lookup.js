@@ -25,7 +25,12 @@
                 .map(product => ({...product, match_rank: normalize(product.code) === query ? 0 : (normalize(product.name) === query ? 3 : 4)}));
             const sortMatches = (left, right) => left.match_rank - right.match_rank || String(left.code).localeCompare(String(right.code));
             const visibleMatches = serverMatches => {
-                const visible = serverMatches.filter(modeFilter);
+                // An ID-only alias refers to all locally projected variants of that product.
+                const visible = serverMatches.flatMap(match => {
+                    if (match.code || !Array.isArray(products)) return [match];
+                    const variants = products.filter(p => String(p.id) === String(match.id));
+                    return variants.length ? variants.map(p => ({...p, match_rank: match.match_rank})) : [match];
+                }).filter(modeFilter).map(p => normalize(p.code) === query ? {...p, match_rank: 0} : p).sort(sortMatches);
                 if (!root.CommercialProductLookup.includeLocalMatches) return visible.slice(0, 50);
                 const key = product => JSON.stringify([product.id, product.code]);
                 const matches = new Map(localMatches().map(product => [key(product), product]));
@@ -55,7 +60,7 @@
                     const data = resJson?.data || [];
 
                     // Ignore if party changed in the meantime
-                    if ((party?.value || '') !== selectedParty) return [];
+                    if (signal.aborted || (party?.value || '') !== selectedParty) return Object.assign([], {stale: true});
 
                     // Map server data directly, ensuring standard fields
                     const serverMatches = data.map(product => ({
@@ -73,13 +78,11 @@
 
                     return visibleMatches(serverMatches);
                 } catch (err) {
-                    if (err.name === 'AbortError') {
-                        return []; // Stale request aborted; ignore
-                    }
-                    // If network fails and local products array is available, fall back to local
-                    if (!Array.isArray(products) || !products.length) {
-                        throw err;
-                    }
+                    if (signal.aborted || err.name === 'AbortError') return Object.assign([], {stale: true});
+                    // A failed request cannot establish that a product is missing.
+                    const local = localMatches().sort(sortMatches).slice(0, 50);
+                    if (local.length) return local;
+                    throw err;
                 }
             }
 

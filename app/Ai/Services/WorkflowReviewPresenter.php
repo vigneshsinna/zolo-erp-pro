@@ -228,6 +228,18 @@ final class WorkflowReviewPresenter
             'next_action' => $nextAction,
         ];
 
+        if ($clarification && \App\Ai\Planning\BatchIntake::enabled($principal->companyId)) {
+            $clarification = app(\App\Ai\Conversation\ConversationQuestionPlanner::class)->guide($task, $clarification);
+            if (isset($clarification['question']) && config('ai_business_knowledge.enabled')
+                && app(\App\Ai\Registries\ActionCapabilityRegistry::class)->has($actionKey)) {
+                $industry = app(\App\Ai\Knowledge\IndustryContextResolver::class)->resolve($context);
+                $knowledge = app(\App\Ai\Knowledge\BusinessKnowledgeRegistry::class)
+                    ->forAction($actionKey, true, $industry['profile'], $industry['subtype']);
+                $clarification['question']['guidance'] = collect($knowledge)->first()?->summary;
+            }
+            $envelope['clarification'] = $clarification;
+        }
+
         if (isset($options['message']) && is_string($options['message']) && $options['message'] !== '') {
             $envelope['message'] = $options['message'];
         } elseif ($clarification !== null && !empty($clarification['message'])) {

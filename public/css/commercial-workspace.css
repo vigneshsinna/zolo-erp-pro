@@ -3101,7 +3101,7 @@ body.dark-mode #comm-entry-workspace.is-view-mode .bootstrap-select button {
 }
 
 .desk-summary-bottom-bar .bottom-action-buttons {
-    display: flex !important;
+    display: flex;
     flex-wrap: wrap !important;
     align-items: center !important;
     gap: 8px !important;
@@ -4626,6 +4626,7 @@ body.dark-mode .doc-primary-fields .doc-segment .segment-btn.active {
 /* Top bar on laptop widths: drop the module badge and button words so the bar stays one line. */
 @media (max-width: 1500px) {
 
+    html body nav.navbar:has(.comm-navbar-center-wrap) .topbar-shortcuts span,
     html body nav.navbar .comm-navbar-title-group .comm-title-badge,
     html body nav.navbar .comm-navbar-title-group .comm-title-badge+span {
         display: none !important;

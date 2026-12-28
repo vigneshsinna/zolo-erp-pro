@@ -97,7 +97,7 @@ final class BusinessWorkflowPlanner
     }
 
     /** Persist a reviewed, fully supported plan; immutable per-step task identities remain independent. */
-    public function start(AiPrincipal $principal, string $processId, ?string $threadId = null, ?string $taskId = null): array
+    public function start(AiPrincipal $principal, string $processId, ?string $threadId = null, ?string $taskId = null, ?array $shared = null): array
     {
         $preview = $this->preview($principal, $processId);
         if (!$preview['can_start']) {
@@ -119,7 +119,25 @@ final class BusinessWorkflowPlanner
             ])->where('expires_at', '>', now('UTC'))->exists();
             if (!$ok) throw new AuthorizationException('Task is not in the current context.');
         }
-        return DB::transaction(function () use ($principal, $preview, $threadId, $taskId): array {
+        return DB::transaction(function () use ($principal, $preview, $threadId, $taskId, $shared): array {
+            $facts = [];
+            if ($shared !== null) {
+                $binding = $this->sharedBinding($principal, $preview, $taskId, $threadId, $shared);
+                $existing = DB::table('ai_business_workflows')->where([
+                    'workflow_task_id' => $taskId, 'actor_id' => $principal->actorId,
+                    'company_id' => $principal->companyId, 'branch_id' => $principal->branchId,
+                    'financial_year_id' => $principal->financialYearId,
+                ])->whereIn('status', ['planned', 'paused'])->whereNotNull('facts_json->shared')
+                    ->where('expires_at', '>', now('UTC'))->lockForUpdate()->first();
+                if ($existing) {
+                    $saved = json_decode($existing->facts_json, true, flags: JSON_THROW_ON_ERROR);
+                    if ($existing->process_id !== $preview['process_id'] || $saved['shared'] != $binding) {
+                        throw new ConflictHttpException('A different dependency is already active on this draft.');
+                    }
+                    return $this->inspect($principal, $existing->id);
+                }
+                $facts['shared'] = $binding;
+            }
             $id = (string) Str::uuid();
             $now = now('UTC');
             DB::table('ai_business_workflows')->insert([
@@ -127,7 +145,7 @@ final class BusinessWorkflowPlanner
                 'branch_id' => $principal->branchId, 'financial_year_id' => $principal->financialYearId,
                 'actor_id' => $principal->actorId, 'thread_id' => $threadId, 'workflow_task_id' => $taskId,
                 'process_id' => $preview['process_id'], 'knowledge_hash' => $preview['knowledge_hash'],
-                'status' => 'planned', 'revision' => 1, 'facts_json' => '{}',
+                'status' => 'planned', 'revision' => 1, 'facts_json' => json_encode((object) $facts, JSON_THROW_ON_ERROR),
                 'expires_at' => $now->copy()->addDays(30), 'created_at' => $now, 'updated_at' => $now,
             ]);
             foreach ($preview['steps'] as $step) {
@@ -146,6 +164,39 @@ final class BusinessWorkflowPlanner
         });
     }
 
+    /** Only an explicit, scoped set of owned drafts may share a record. Never sweep a thread by name. */
+    private function sharedBinding(AiPrincipal $actor, array $preview, ?string $source, ?string $thread, array $shared): array
+    {
+        abort_unless(\App\Ai\Planning\BatchIntake::enabled($actor->companyId), 403);
+        validator($shared, [
+            'confirmed' => 'required|accepted', 'field' => 'required|in:customer_id,supplier_id,warehouse_id,product_id',
+            'tasks' => 'required|array|min:2|max:100', 'tasks.*.id' => 'required|uuid|distinct',
+            'tasks.*.revision' => 'required|integer|min:1',
+        ])->validate();
+        $members = array_map('intval', array_column($shared['tasks'], 'revision', 'id'));
+        ksort($members);
+        abort_unless($source && isset($members[$source]), 422);
+        $field = $shared['field'];
+        $query = str_replace('_id', '_query', $field);
+        $name = null;
+        foreach ($members as $id => $revision) {
+            $task = app(\App\Ai\Services\WorkflowTaskStateService::class)->getTask($actor, $id, true);
+            $definition = $this->security->definition($task['action_key'], $actor);
+            $slots = json_decode($task['slots_json'], true, flags: JSON_THROW_ON_ERROR);
+            $current = trim((string) ($slots[$query] ?? ''));
+            if ($task['thread_id'] !== $thread || $task['expires_at'] <= now('UTC')->toDateTimeString()
+                || $task['linked_proposal_id'] || (int) $task['revision'] !== $revision
+                || !in_array($task['status'], ['collecting', 'ready', 'awaiting_master'], true)
+                || !in_array($task['action_key'], array_column($preview['steps'], 'action_key'), true)
+                || !isset(app($definition->inputSchemaClass)->rules()[$field]) || !empty($slots[$field])
+                || $current === '' || ($name !== null && $name !== $current)) {
+                throw new ConflictHttpException('Review the current drafts before sharing this identity.');
+            }
+            $name = $current;
+        }
+        return ['field' => $field, 'members' => $members, 'query_hash' => hash('sha256', $name)];
+    }
+
     public function inspect(AiPrincipal $principal, string $workflowId): array
     {
         $this->assertEnabled($principal);
@@ -154,6 +205,7 @@ final class BusinessWorkflowPlanner
         $steps = DB::table('ai_business_workflow_steps')->where('workflow_id', $workflowId)
             ->orderBy('created_at')->orderBy('step_key')->get();
         $currentHash = $this->knowledge->versionHash();
+        $statuses = $steps->pluck('status', 'step_key')->all();
         return [
             'workflow_id' => $workflow->id, 'process_id' => $workflow->process_id,
             'revision' => (int) $workflow->revision, 'status' => $workflow->status,
@@ -167,7 +219,30 @@ final class BusinessWorkflowPlanner
                 'depends_on' => json_decode($s->depends_on_json, true, flags: JSON_THROW_ON_ERROR),
                 'proposal_id' => $s->proposal_id,
                 'has_verified_evidence' => $s->evidence_hash !== null,
-            ])->all(),
+            ])->map(function (array $step) use ($statuses, $principal, $workflow, $currentHash): array {
+                $step += app(\App\Ai\Skills\RequirementSkills::class)->step($step, $statuses);
+                $key = $step['action_key'];
+                if (!$key || $step['status'] !== 'awaiting_proposal' || $step['missing_steps']) return $step;
+                if ($workflow->knowledge_hash !== $currentHash) {
+                    $step['next_action'] = 'Review the changed workflow definition before continuing.';
+                    return $step;
+                }
+                if (!app(\App\Ai\Registries\ActionRequirementsRegistry::class)->has($key)
+                    || !app(\App\Ai\Conversation\ActiveThreadContextResolver::class)->allowed($principal, $key)) {
+                    $step['next_action'] = 'Ask an authorized preparer to review this step.';
+                    return $step;
+                }
+                $draft = $workflow->workflow_task_id && $workflow->thread_id
+                    ? app(\App\Ai\Conversation\ActiveWorkflowTaskResolver::class)
+                        ->activeTasks($principal, $workflow->thread_id, $workflow->workflow_task_id)
+                        ->where('action_key', $key)->value('slots_json')
+                    : null;
+                $check = app(\App\Ai\Services\ActionReadinessService::class)->inspect($principal, $key,
+                    $draft ? json_decode($draft, true, flags: JSON_THROW_ON_ERROR) : [], $workflow->thread_id);
+                $step['missing_required'] = $check['missing_required'];
+                $step['next_action'] = $check['next_action'];
+                return $step;
+            })->all(),
             'writes_executed' => false,
         ];
     }
@@ -243,6 +318,9 @@ final class BusinessWorkflowPlanner
                 ->update($updates + ['revision' => $revision + 1, 'updated_at' => now('UTC')]);
             if ($affected !== 1) throw new ConflictHttpException('Workflow revision conflict.');
             $this->event($id, $principal, $revision + 1, $event, $audit);
+            if ($event === 'resumed' && $workflow->workflow_task_id) {
+                app(BusinessWorkflowProgress::class)->recoverShared($principal, $workflow);
+            }
         }, 3);
         return $this->inspect($principal, $id);
     }

@@ -27,6 +27,7 @@ final class ActionRequirementsRegistry
         }
         $this->register(new \App\Ai\Requirements\SupplierSetupRequirementsProvider());
         $this->register(new \App\Ai\Requirements\CustomerSetupRequirementsProvider());
+        $this->register(new \App\Ai\Requirements\CustomerUpdateRequirementsProvider());
         $this->register(new \App\Ai\Requirements\ProductSetupRequirementsProvider());
         $this->register(new \App\Ai\Requirements\UnitSetupRequirementsProvider());
         $this->register(new \App\Ai\Requirements\WarehouseSetupRequirementsProvider());

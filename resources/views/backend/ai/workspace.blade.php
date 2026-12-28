@@ -55,7 +55,13 @@
                             <p id="active-thread-title">New conversation</p>
                         </div>
                         <div class="ai-header-actions">
-                            <a href="{{ route('ai.operations') }}" class="btn btn-sm btn-outline-secondary" aria-label="View AI Operations">AI Operations</a>
+                            @if ($canUseCopilot && config('ai_business_knowledge.opticals_enabled', false) && !empty($opticalContext['is_optical']))
+                                <button id="btn-toggle-optical-desk" class="btn btn-sm ai-header-pill-btn" type="button"
+                                    aria-controls="ai-optical-lens-panel" aria-expanded="false">
+                                    <i class="dripicons-view-apps" aria-hidden="true"></i> Lens desk
+                                </button>
+                            @endif
+                            <a href="{{ route('ai.operations') }}" class="btn btn-sm ai-header-pill-btn" aria-label="View AI Operations">AI Operations</a>
                             @if($model)
                                 <details class="ai-engine-details">
                                     <summary><i class="dripicons-stack" aria-hidden="true"></i> AI engine <span
@@ -68,7 +74,7 @@
                                     </div>
                                 </details>
                             @endif
-                            <div class="ai-credit-meter-pill d-inline-flex align-items-center bg-light border rounded px-2 py-1 mx-1" id="ai-credit-meter-pill" title="Subscription AI Credit Balance">
+                            <div class="ai-credit-meter-pill d-inline-flex align-items-center bg-light border rounded px-2 py-1" id="ai-credit-meter-pill" title="Subscription AI Credit Balance">
                                 <i class="dripicons-wallet mr-1 text-primary" aria-hidden="true"></i>
                                 <span class="font-weight-bold small text-dark mr-1" id="credit-available-val">Loading…</span>
                                 <button type="button" class="btn btn-xs btn-outline-primary" id="btn-open-topup-modal">Top Up</button>
@@ -182,31 +188,34 @@
                             @endif
                             <div class="ai-composer">
                                 <label class="sr-only" for="chat-input">Message zoloERP Copilot</label>
-                                <textarea id="chat-input" class="ai-chat-input" rows="2"
-                                    placeholder="Ask a question or describe a task…" aria-describedby="ai-composer-hint"
+                                <textarea id="chat-input" class="ai-chat-input" rows="1"
+                                    placeholder="Reply or give another instruction…" aria-describedby="ai-composer-hint"
                                     maxlength="4000"></textarea>
                                 <div class="ai-composer-toolbar">
-                                    <span id="ai-response-status" role="status">Connected to your ERP</span>
-                                    @if (!empty($isMultimodalEnabled) && $canUseCopilot)
-                                        <button id="btn-ai-attach-media" class="btn btn-sm btn-outline-secondary" type="button"
-                                            title="Attach invoice image, PDF (max {{ $multimodalLimits['max_pdf_pages'] ?? 5 }} pages), or audio"
-                                            aria-label="Attach invoice image, PDF, or audio">
-                                            <i class="dripicons-paperclip mr-1"></i> Attach
-                                        </button>
-                                        <button id="btn-ai-record-audio" class="btn btn-sm btn-outline-secondary" type="button"
-                                            title="Record voice instruction (max {{ $multimodalLimits['max_audio_seconds'] ?? 120 }}s)"
-                                            aria-label="Record voice instruction">
-                                            <i class="dripicons-microphone mr-1"></i> Record
-                                        </button>
-                                    @endif
-                                    <button id="btn-dictate" class="btn btn-sm btn-outline-secondary" type="button" hidden
-                                        aria-label="Start voice input" aria-pressed="false"
-                                        title="Dictation uses your browser speech service. Review before sending.">Dictate</button>
-                                    <button id="btn-send" class="btn btn-primary" type="submit" aria-label="Send message">
-                                        <span id="btn-send-text">Send <i class="dripicons-direction ml-1"
-                                                aria-hidden="true"></i></span>
+                                    <div class="ai-composer-left-tools">
+                                        @if (!empty($isMultimodalEnabled) && $canUseCopilot)
+                                            <button id="btn-ai-attach-media" class="btn btn-sm ai-composer-icon-btn" type="button"
+                                                title="Attach invoice image, PDF (max {{ $multimodalLimits['max_pdf_pages'] ?? 5 }} pages), or audio"
+                                                aria-label="Attach invoice image, PDF, or audio">
+                                                <i class="dripicons-paperclip" aria-hidden="true"></i>
+                                                <span class="sr-only">Attach</span>
+                                            </button>
+                                            <button id="btn-ai-record-audio" class="btn btn-sm ai-composer-icon-btn" type="button"
+                                                title="Record voice instruction (max {{ $multimodalLimits['max_audio_seconds'] ?? 120 }}s)"
+                                                aria-label="Record voice instruction">
+                                                <i class="dripicons-microphone" aria-hidden="true"></i>
+                                                <span class="sr-only">Record</span>
+                                            </button>
+                                        @endif
+                                        <button id="btn-dictate" class="btn btn-sm ai-composer-icon-btn" type="button" hidden
+                                            aria-label="Start voice input" aria-pressed="false"
+                                            title="Dictation uses your browser speech service. Review before sending.">Dictate</button>
+                                        <span id="ai-response-status" class="ai-response-status" role="status">Connected to your ERP</span>
+                                    </div>
+                                    <button id="btn-send" class="btn btn-primary ai-send-btn" type="submit" aria-label="Send message">
+                                        <span id="btn-send-text"><i class="dripicons-direction" aria-hidden="true"></i><span class="sr-only">Send</span></span>
                                         <span id="btn-send-spinner" hidden><span class="spinner-border spinner-border-sm"
-                                                aria-hidden="true"></span> Working…</span>
+                                                aria-hidden="true"></span></span>
                                     </button>
                                 </div>
                             </div>
@@ -521,10 +530,23 @@
                     }
                 }
 
+                function buildMessageLabel(role) {
+                    const isUser = (role === 'user');
+                    const label = $('<div class="ai-message-label ' + (isUser ? 'ai-message-label-user' : 'ai-message-label-assistant') + '"></div>');
+                    const avatar = $('<span class="ai-role-avatar ' + (isUser ? 'ai-role-avatar-user' : 'ai-role-avatar-assistant') + '" aria-hidden="true"></span>')
+                        .append($('<i class="' + (isUser ? 'dripicons-user' : 'dripicons-conversation') + '" aria-hidden="true"></i>'));
+                    const sender = $('<span class="ai-message-sender"></span>').text(isUser ? 'You' : 'zoloERP Copilot');
+                    label.append(avatar).append(sender);
+                    if (!isUser) {
+                        label.append($('<span class="ai-role-badge">AI</span>'));
+                    }
+                    return label;
+                }
+
                 function appendReceiptCardToChat(refNo, details, pdfUrl, resType, currencySymbol) {
                     $('.ai-welcome-box').remove();
                     const container = $('<div class="ai-message ai-message-assistant mt-3"></div>');
-                    container.append($('<div class="ai-message-label">zoloERP Copilot</div>'));
+                    container.append(buildMessageLabel('assistant'));
                     const bubble = $('<div class="chat-bubble chat-assistant"></div>');
 
                     const isPurchase = (resType === 'purchase_order' || resType === 'purchase');
@@ -578,8 +600,8 @@
                 function appendMessage(role, text, sources, warnings, facts, attachments) {
                     if (role === 'assistant' && window.zoloAiConversation && Array.isArray(facts)) {
                         facts = facts.filter(function (fact) {
-                            if (fact.tool === 'workflow.clarification.v1' && fact.data?.task_id) {
-                                window.zoloAiConversation.render(fact.data);
+                            if (fact.tool === 'workflow.clarification.v1' && (fact.data?.task_id || fact.data?.batch_task_id || window.zoloAiMultimodalConfig?.guidedDialogue)) {
+                                if (fact.data?.task_id || fact.data?.batch_task_id) window.zoloAiConversation.render(fact.data);
                                 return false;
                             }
                             return true;
@@ -588,7 +610,7 @@
                     $('.ai-welcome-box').remove();
                     const isUser = (role === 'user');
                     const container = $('<div class="ai-message ' + (isUser ? 'ai-message-user' : 'ai-message-assistant') + '"></div>');
-                    container.append($('<div class="ai-message-label"></div>').text(isUser ? 'You' : 'zoloERP Copilot'));
+                    container.append(buildMessageLabel(isUser ? 'user' : 'assistant'));
                     const bubble = $('<div class="chat-bubble ' + (isUser ? 'chat-user' : 'chat-assistant') + '"></div>');
 
                     if (isUser) {
@@ -1112,13 +1134,16 @@
                         } else if (data.proposal_id || fact.tool === 'purchase_order.create.v1' || fact.tool === 'action.purchase_order.v1' || fact.tool === 'purchase_bill.create.v1' || fact.tool === 'action.purchase_bill.v1') {
                             const isPb = (fact.tool === 'purchase_bill.create.v1' || fact.tool === 'action.purchase_bill.v1' || data.action_key === 'purchase_bill.create.v1');
                             const isSupplier = fact.tool === 'setup.supplier.create.v1';
-                            const docTitle = isSupplier ? 'Supplier proposal' : (isPb ? 'Purchase Bill Review' : ((data.document_type || 'ERP Action') + ' Proposal'));
+                            const isCustomerCreate = fact.tool === 'setup.customer.create.v1';
+                            const isCustomerUpdate = fact.tool === 'setup.customer.update.v1';
+                            const isPartySetup = isSupplier || isCustomerCreate || isCustomerUpdate;
+                            const docTitle = isCustomerUpdate ? 'Customer update proposal' : (isCustomerCreate ? 'Customer creation proposal' : (isSupplier ? 'Supplier proposal' : (isPb ? 'Purchase Bill Review' : ((data.document_type || 'ERP Action') + ' Proposal'))));
                             const partyLabel = isPb ? 'Supplier' : (data.customer?.name ? 'Customer' : 'Party');
-                            const partyVal = (isSupplier ? data.name : (data.supplier?.name || data.customer?.name || data.customer_name)) || '—';
+                            const partyVal = (isPartySetup ? data.name : (data.supplier?.name || data.customer?.name || data.customer_name)) || '—';
                             const invoiceNo = data.supplier_invoice_no || data.invoice_no || data.invoice_number || '—';
 
                             const card = $('<div class="card border shadow-none mt-2 mb-1 erp-fact-card ai-proposal-review-card"></div>');
-                            if (isSupplier) card.attr({'data-supplier-task-id': data.task_id || '', 'data-task-revision': data.task_revision || 0});
+                            if (isPartySetup) card.attr({'data-supplier-task-id': data.task_id || '', 'data-task-revision': data.task_revision || 0});
                             const cardHeader = $('<div class="card-header bg-light py-2 px-3 d-flex justify-content-between align-items-center"></div>');
                             cardHeader.append($('<span class="font-weight-bold text-dark small"></span>').html('<i class="dripicons-document mr-1 text-primary"></i>' + docTitle + ' · ' + $('<div>').text(partyVal).html()));
                             const status = data.proposal_status || 'pending';
@@ -1126,7 +1151,7 @@
                             card.append(cardHeader);
 
                             const cardBody = $('<div class="card-body p-3 bg-white"></div>');
-                            if (!isSupplier) cardBody.append('<div class="row no-gutters ai-meta-grid p-2 mb-3 border rounded bg-light">' +
+                            if (!isPartySetup) cardBody.append('<div class="row no-gutters ai-meta-grid p-2 mb-3 border rounded bg-light">' +
                                 '<div class="col-6 mb-2"><small class="text-muted d-block">' + partyLabel + '</small><strong class="text-dark">' + $('<div>').text(partyVal).html() + '</strong></div>' +
                                 '<div class="col-6 mb-2 text-right"><small class="text-muted d-block">Invoice number</small><strong class="text-dark">' + $('<div>').text(invoiceNo).html() + '</strong></div>' +
                                 '<div class="col-6"><small class="text-muted d-block">Invoice date</small><strong class="text-dark">' + $('<div>').text(data.date || '—').html() + '</strong></div>' +
@@ -1169,14 +1194,19 @@
                                 '<div class="col-4 text-center">GST: <strong class="text-dark">' + currencySymbol + (totals.tax_total || '0.00') + '</strong></div>' +
                                 '<div class="col-4 text-right">Total: <strong class="text-dark font-weight-bold">' + currencySymbol + (totals.grand_total || '0.00') + '</strong></div>' +
                                 '</div>');
-                            if (!isSupplier) footer.append(totalsRow);
+                            if (!isPartySetup) footer.append(totalsRow);
 
-                            if (data.proposal_id && (!isSupplier || status === 'pending')) {
+                            if (isPartySetup && data.missing_details) {
+                                cardBody.append($('<p class="small text-warning mb-2"></p>').text('Still blank: ' + data.missing_details));
+                            }
+
+                            if (data.proposal_id && (!isPartySetup || status === 'pending')) {
                                 const actionRow = $('<div class="d-flex justify-content-end align-items-center mt-2 pt-2 border-top flex-wrap"></div>');
                                 const btnDraftPdf = $('<button type="button" class="btn btn-sm btn-outline-secondary mr-2 py-1 px-2 btn-preview-pdf" title="View draft receipt PDF in chat"><i class="dripicons-document mr-1"></i>Draft PDF</button>')
                                     .attr('data-pdf-url', aiBaseUrl + '/proposals/' + data.proposal_id + '/pdf')
                                     .attr('data-title', (data.document_type || 'Draft') + ' - ' + data.proposal_id.substring(0, 8));
-                                const btnApprove = $('<button type="button" class="btn btn-sm btn-success mr-2 py-1 px-3"><i class="dripicons-checkmark mr-1"></i>Approve & Create</button>');
+                                const approveLabel = isCustomerUpdate ? 'Approve & Update' : 'Approve & Create';
+                                const btnApprove = $('<button type="button" class="btn btn-sm btn-success mr-2 py-1 px-3"></button>').html('<i class="dripicons-checkmark mr-1"></i>' + approveLabel);
                                 const btnReject = $('<button type="button" class="btn btn-sm btn-outline-danger py-1 px-3"><i class="dripicons-cross mr-1"></i>Reject</button>');
 
                                 btnApprove.on('click', function () {
@@ -1203,8 +1233,10 @@
                                                 }
                                                 cardHeader.find('.ai-proposal-status-badge').replaceWith($('<span class="badge badge-success px-2 py-1"></span>').text('Completed'));
                                                 const successBox = $('<div class="alert alert-success mt-2 mb-0 p-3 border-success w-100"></div>');
-                                                successBox.append($('<h6 class="font-weight-bold text-success mb-1"></h6>').text(isSupplier
-                                                    ? 'Supplier ready in ERP' : (data.document_type || 'ERP action') + ' completed'));
+                                                successBox.append($('<h6 class="font-weight-bold text-success mb-1"></h6>').text(isCustomerUpdate
+                                                    ? 'Customer updated in ERP'
+                                                    : (isCustomerCreate ? 'Customer ready in ERP' : (isSupplier
+                                                        ? 'Supplier ready in ERP' : (data.document_type || 'ERP action') + ' completed'))));
                                                 successBox.append($('<div class="small mb-2"></div>').text('Reference: ' + refNo + ' · Status: ' + (receipt.status || 'completed')));
                                                 if (receipt.details?.journal_entry_id) successBox.append($('<div class="small"></div>').text('Journal entry: ' + receipt.details.journal_entry_id));
                                                 if (receipt.details?.stock_movement_id) successBox.append($('<div class="small"></div>').text('Stock movement: ' + receipt.details.stock_movement_id));
@@ -1218,12 +1250,15 @@
                                             } else {
                                                 actionRow.empty().append($('<span role="status" class="badge badge-success p-2"></span>').text('Approved. Execution is disabled.'));
                                             }
-                                            if (isSupplier && data.task_id) {
+                                            if (isPartySetup && data.task_id) {
                                                 $(document).trigger('ai:workflow:card-state', [{task_id: data.task_id, status: 'completed'}]);
+                                            }
+                                            if (isCustomerUpdate || isCustomerCreate) {
+                                                $(document).trigger('zolo:ai:refresh-guided-batch');
                                             }
                                         },
                                         error: function (xhr) {
-                                            btnApprove.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>Approve & Create');
+                                            btnApprove.prop('disabled', false).html('<i class="dripicons-checkmark mr-1"></i>' + approveLabel);
                                             btnReject.prop('disabled', false);
                                             const errMsg = xhr.responseJSON?.message 
                                                 || xhr.responseJSON?.error_message 
@@ -1244,7 +1279,7 @@
                                         data: JSON.stringify({ expected_version: data.version || 1 }),
                                         success: function (res) {
                                             actionRow.html('<span class="badge badge-secondary p-2"><i class="dripicons-cross mr-1"></i>Proposal Cancelled</span>');
-                                            if (isSupplier && data.task_id) {
+                                            if (isPartySetup && data.task_id) {
                                                 $(document).trigger('ai:workflow:card-state', [{task_id: data.task_id, status: 'completed'}]);
                                             }
                                         },
@@ -1896,6 +1931,7 @@
                     if (sending || loadingHistory) return;
                     const input = $('#chat-input');
                     const message = input.val().trim();
+                    if (window.zoloAiMedia?.interceptGuidedReply?.(message)) return;
                     if (window.zoloAiConversation?.interceptSubmit(message)) return;
                     // Check if an image, PDF, or audio is staged for submission with this prompt
                     if (window.zoloAiMedia && typeof window.zoloAiMedia.hasStagedAttachment === 'function' && window.zoloAiMedia.hasStagedAttachment()) {
@@ -1944,7 +1980,10 @@
                     $('#btn-send-text').hide();
                     $('#btn-send-spinner').prop('hidden', false);
                     $('#ai-response-status').text('Checking your request…');
-                    $('#chat-messages').attr('aria-busy', 'true').append('<div id="ai-thinking" class="ai-message ai-thinking"><span><span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>Working on your request…</span></div>');
+                    const thinkingWrap = $('<div id="ai-thinking" class="ai-message ai-message-assistant ai-thinking-wrap"></div>');
+                    thinkingWrap.append(buildMessageLabel('assistant'));
+                    thinkingWrap.append('<div class="chat-bubble chat-assistant ai-thinking"><span><span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>Working on your request…</span></div>');
+                    $('#chat-messages').attr('aria-busy', 'true').append(thinkingWrap);
                     $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
                     $('#btn-send').prop('disabled', true);
 
@@ -2016,7 +2055,8 @@
                         window.ZoloAiStream.request('{{ route("ai.chat.stream") }}', headers, chatBody, function (delta) {
                             draftText += delta;
                             $('#ai-response-status').text('Receiving response…');
-                            $('#ai-thinking').addClass('ai-stream-preview').text('Draft response (verification pending):\n' + draftText);
+                            const thinkingBody = $('#ai-thinking .ai-thinking');
+                            (thinkingBody.length ? thinkingBody : $('#ai-thinking')).addClass('ai-stream-preview').text('Draft response (verification pending):\n' + draftText);
                             $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
                         }).then(chatRequest.success).catch(chatRequest.error).finally(chatRequest.complete);
                     } else {
@@ -2180,6 +2220,7 @@
                 // Expose safe bridge for modular multimodal JS plugin
                 window.zoloAiWorkspace = {
                     appendMessage: appendMessage,
+                    buildMessageLabel: buildMessageLabel,
                     loadThreads: loadThreads,
                     loadTelemetry: loadTelemetry,
                     loadCreditsBalance: loadCreditsBalance,
@@ -2201,6 +2242,7 @@
                 'enabled' => (bool) ($isMultimodalEnabled ?? false),
                 'asyncEnabled' => (bool) config('ai_multimodal.async.enabled', false),
                 'conversationEnabled' => (bool) config('erp_ai.conversation_enabled', false),
+                'guidedDialogue' => \App\Ai\Planning\BatchIntake::enabled((int) $context->companyId),
                 'allowDirectPurchaseBill' => (bool) config('ai_multimodal.allow_direct_purchase_bill', false),
                 'allowDirectSalesInvoice' => (bool) config('ai_multimodal.allow_direct_sales_invoice', false),
                 'mediaBaseUrl' => url('ai'),

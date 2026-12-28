@@ -17,19 +17,19 @@ class InventoryWorkspaceTest extends OperationsTestCase
         request()->setUserResolver(fn () => auth()->user());
     }
 
-    public function test_inventory_has_three_destinations_and_preserves_restricted_permission_paths(): void
+    public function test_inventory_has_four_destinations_and_preserves_restricted_permission_paths(): void
     {
         $this->openInventory();
         $navigation = app(InventoryNavigation::class);
         $sections = $navigation->sections(new NavigationAccess());
-        $this->assertSame(['stock', 'corrections', 'transfers'], array_keys($sections));
+        $this->assertSame(['stock', 'lifecycle', 'corrections', 'transfers'], array_keys($sections));
         $this->assertSame(route('inventory-reports.stock-by-lot'), $sections['stock']['url']);
         $this->assertSame(route('stock-count.index'), $sections['corrections']['url']);
         $this->assertSame('/inventory-reports/stock-by-lot', collect(app(WorkspaceNavigation::class)->items($this->context(), 1))->firstWhere('label', 'Inventory')['url']);
         $sidebar = view('backend.layout.sidebar')->render();
         $document = new \DOMDocument(); @$document->loadHTML($sidebar);
         $xpath = new \DOMXPath($document);
-        $this->assertSame(3, $xpath->query('//ul[@id="inventory"]/li')->length);
+        $this->assertSame(4, $xpath->query('//ul[@id="inventory"]/li')->length);
         $this->assertStringNotContainsString('Import Transfers</a>', $sidebar);
 
         DB::table('company_user')->where('company_id', $this->company->id)->where('user_id', 1)->update(['role_id_override' => 4]);

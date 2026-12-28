@@ -158,11 +158,40 @@
             (rowSummary ? 'Lines: ' + rowSummary : '');
     }
 
+    var headerToggleBtn = document.getElementById('btn-toggle-optical-desk');
+    if (headerToggleBtn) {
+        headerToggleBtn.addEventListener('click', function () {
+            var isHidden = panel.hasAttribute('hidden');
+            if (isHidden) {
+                panel.removeAttribute('hidden');
+                if (bodyEl) {
+                    bodyEl.classList.remove('d-none');
+                }
+                if (toggleBtn) {
+                    toggleBtn.setAttribute('aria-expanded', 'true');
+                    toggleBtn.textContent = 'Close lens grid';
+                }
+                headerToggleBtn.setAttribute('aria-expanded', 'true');
+                headerToggleBtn.classList.add('is-active');
+            } else {
+                panel.setAttribute('hidden', '');
+                headerToggleBtn.setAttribute('aria-expanded', 'false');
+                headerToggleBtn.classList.remove('is-active');
+            }
+        });
+    }
+
     if (toggleBtn && bodyEl) {
         toggleBtn.addEventListener('click', function () {
             var hidden = bodyEl.classList.contains('d-none');
             bodyEl.classList.toggle('d-none', !hidden);
             toggleBtn.setAttribute('aria-expanded', hidden ? 'true' : 'false');
+            toggleBtn.textContent = hidden ? 'Close lens grid' : 'Open lens grid';
+            if (!hidden && headerToggleBtn) {
+                panel.setAttribute('hidden', '');
+                headerToggleBtn.setAttribute('aria-expanded', 'false');
+                headerToggleBtn.classList.remove('is-active');
+            }
         });
     }
 

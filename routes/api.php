@@ -248,6 +248,17 @@ Route::prefix('v1')->group(function () {
             Route::get('settings', [\App\Http\Controllers\Api\V1\AiChatController::class, 'settings'])->name('api.v1.ai.settings');
             Route::get('capabilities', [\App\Http\Controllers\Api\V1\AiCapabilityDiscoveryController::class, 'index'])->name('api.v1.ai.capabilities.index');
             Route::get('monitoring', [\App\Http\Controllers\Api\V1\AiChatController::class, 'monitoring'])->name('api.v1.ai.monitoring');
+            Route::post('feedback', [\App\Http\Controllers\Api\V1\AiObservabilityController::class, 'submitFeedback'])->name('api.v1.ai.feedback.store');
+            Route::prefix('observability')->controller(\App\Http\Controllers\Api\V1\AiObservabilityController::class)->group(function () {
+                Route::get('summary', 'summary')->name('api.v1.ai.observability.summary');
+                Route::get('traces', 'traces')->name('api.v1.ai.observability.traces');
+                Route::get('traces/{runId}', 'traceDetail')->name('api.v1.ai.observability.traces.show');
+                Route::get('evals', 'evals')->name('api.v1.ai.observability.evals');
+                Route::post('evals/run', 'runEvals')->name('api.v1.ai.observability.evals.run');
+                Route::get('feedback', 'feedback')->name('api.v1.ai.observability.feedback');
+                Route::post('feedback/{id}/review', 'reviewFeedback')->whereUuid('id')->name('api.v1.ai.observability.feedback.review');
+                Route::post('rules/{id}/revoke', 'revokeRule')->whereUuid('id')->name('api.v1.ai.observability.rules.revoke');
+            });
             Route::get('threads', [\App\Http\Controllers\Api\V1\AiChatController::class, 'threads'])->name('api.v1.ai.threads.index');
             Route::post('threads', [\App\Http\Controllers\Api\V1\AiChatController::class, 'createThread'])->name('api.v1.ai.threads.store');
             Route::get('threads/{id}', [\App\Http\Controllers\Api\V1\AiChatController::class, 'showThread'])->whereUuid('id')->name('api.v1.ai.threads.show');
@@ -314,6 +325,9 @@ Route::prefix('v1')->group(function () {
                 Route::get('processing-tasks', 'listProcessingTasks')->name('api.v1.ai.media.processing-tasks.index');
                 Route::post('processing-tasks', 'createProcessingTask')->name('api.v1.ai.media.processing-tasks.store');
                 Route::get('processing-tasks/{taskId}', 'showProcessingTask')->whereUuid('taskId')->name('api.v1.ai.media.processing-tasks.show');
+                Route::post('processing-tasks/{taskId}/conversation', 'batchTurn')->whereUuid('taskId')->name('api.v1.ai.media.batch-turn');
+                Route::post('processing-tasks/{taskId}/orders/{index}', 'opticalOrder')->whereUuid('taskId')->whereNumber('index')->name('api.v1.ai.media.optical-order');
+                Route::post('register-aliases/{matchId}/revoke', 'revokeRegisterAlias')->whereNumber('matchId')->name('api.v1.ai.media.register-alias.revoke');
                 Route::post('processing-tasks/{taskId}/retry', 'retryProcessingTask')->whereUuid('taskId')->name('api.v1.ai.media.processing-tasks.retry');
                 Route::post('processing-tasks/{taskId}/cancel', 'cancelProcessingTask')->whereUuid('taskId')->name('api.v1.ai.media.processing-tasks.cancel');
                 Route::post('/', 'store')->name('api.v1.ai.media.store');

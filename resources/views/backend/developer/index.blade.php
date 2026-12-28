@@ -1281,6 +1281,89 @@
                 <span class="comm-title-badge">{{ count($moduleCatalog) }} Capabilities</span>
             </div>
         </div>
+        @php
+            $aiCfg = $aiEngine ?? [];
+            $aiKeys = $aiCfg['keys_configured'] ?? [];
+            $aiOv = $aiCfg['overrides'] ?? [];
+            $curR = !empty($aiOv['reasoning_provider']) && !empty($aiOv['reasoning_model'])
+                ? $aiOv['reasoning_provider'].'|'.$aiOv['reasoning_model']
+                : '';
+            $curP = !empty($aiOv['perception_provider']) && !empty($aiOv['perception_model'])
+                ? $aiOv['perception_provider'].'|'.$aiOv['perception_model']
+                : '';
+            $envR = ($aiCfg['env_reasoning']['provider'] ?? '').'/'.($aiCfg['env_reasoning']['model'] ?? '');
+            $envP = ($aiCfg['env_perception']['provider'] ?? '').'/'.($aiCfg['env_perception']['model'] ?? '');
+            $effR = ($aiCfg['effective_reasoning']['provider'] ?? '').'/'.($aiCfg['effective_reasoning']['model'] ?? '');
+            $effP = ($aiCfg['effective_perception']['provider'] ?? '').'/'.($aiCfg['effective_perception']['model'] ?? '');
+            $perceptionLabels = [
+                'gemini|gemini-4-hydrogen' => 'Gemini 4 Hydrogen — Recommended (OCR & Vision)',
+                'gemini|gemini-3.5-flash-lite' => 'Gemini 3.5 Flash-Lite — Economy / High Throughput',
+                'gemini|gemini-4-neon' => 'Gemini 4 Neon — High Accuracy',
+                'gemini|gemini-4-carbon' => 'Gemini 4 Carbon — Frontier Heavy Reasoning',
+                'nvidia|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' => 'NVIDIA Nemotron 3 Nano Omni — Vision & Audio',
+            ];
+            $reasoningLabels = [
+                'gemini|gemini-4-hydrogen' => 'Gemini 4 Hydrogen — Recommended (Google AI Studio)',
+                'gemini|gemini-3.5-flash-lite' => 'Gemini 3.5 Flash-Lite — Economy',
+                'gemini|gemini-4-neon' => 'Gemini 4 Neon — High Accuracy',
+                'gemini|gemini-4-carbon' => 'Gemini 4 Carbon — Frontier Reasoning',
+                'nvidia|nvidia/nemotron-3.5-lightning-30b-a3b' => 'NVIDIA Nemotron 3.5 Lightning',
+                'nvidia|deepseek-ai/deepseek-v4.1-flash' => 'NVIDIA DeepSeek V4.1 Flash',
+                'nvidia|nvidia/nemotron-3.5-bolt-e4b' => 'NVIDIA Nemotron 3.5 Bolt E4B',
+                'nvidia|nvidia/nemotron-3.5-super-vl-120b-a12b' => 'NVIDIA Nemotron 3.5 Super VL 120B',
+            ];
+        @endphp
+        <div class="dev-card mb-3">
+            <div class="dev-card-head">
+                <div>
+                    <h2><i class="dripicons-gear" aria-hidden="true"></i> Platform AI Engine &amp; Provider Switch</h2>
+                    <p class="dev-muted">Overrides <code>.env</code> defaults across web and queue workers without exposing API keys. Keep <code>GEMINI_API_KEY</code> and <code>NVIDIA_API_KEY</code> in <code>.env</code>.</p>
+                </div>
+                <div class="dev-inline">
+                    @foreach(['gemini' => 'Gemini', 'nvidia' => 'NVIDIA', 'openai' => 'OpenAI'] as $kProv => $kLabel)
+                        @php $isReady = !empty($aiKeys[$kProv]); @endphp
+                        <span class="dev-badge {{ $isReady ? 'dev-badge-active' : 'dev-badge-neutral' }}">
+                            {{ $kLabel }} Key: {{ $isReady ? 'Configured' : 'Missing' }}
+                        </span>
+                    @endforeach
+                </div>
+            </div>
+            <form method="POST" action="{{ route('developer.ai-engine.update') }}" id="dev-ai-engine-form">
+                @csrf
+                <div class="dev-form-grid">
+                    <div class="dev-field">
+                        <label for="dev-reasoning-engine">Chat / Reasoning Engine</label>
+                        <select name="reasoning_engine" id="dev-reasoning-engine" class="form-control form-control-sm">
+                            <option value="" @selected($curR === '')>Use .env default ({{ $envR }})</option>
+                            @foreach($aiCfg['allowed_reasoning'] ?? [] as $prov => $models)
+                                @foreach($models as $mod)
+                                    @php $optVal = $prov.'|'.$mod; @endphp
+                                    <option value="{{ $optVal }}" @selected($curR === $optVal)>{{ $reasoningLabels[$optVal] ?? ($prov.' / '.$mod) }}</option>
+                                @endforeach
+                            @endforeach
+                        </select>
+                        <span class="dev-muted">Active: <code>{{ $effR }}</code> ({{ ($aiCfg['reasoning_source'] ?? 'env') === 'portal' ? 'Developer Portal override' : '.env default' }})</span>
+                    </div>
+                    <div class="dev-field">
+                        <label for="dev-perception-engine">Document OCR &amp; Vision Perception Engine</label>
+                        <select name="perception_engine" id="dev-perception-engine" class="form-control form-control-sm">
+                            <option value="" @selected($curP === '')>Use .env default ({{ $envP }})</option>
+                            @foreach($aiCfg['allowed_perception'] ?? [] as $prov => $models)
+                                @foreach($models as $mod)
+                                    @php $optVal = $prov.'|'.$mod; @endphp
+                                    <option value="{{ $optVal }}" @selected($curP === $optVal)>{{ $perceptionLabels[$optVal] ?? ($prov.' / '.$mod) }}</option>
+                                @endforeach
+                            @endforeach
+                        </select>
+                        <span class="dev-muted">Active: <code>{{ $effP }}</code> ({{ ($aiCfg['perception_source'] ?? 'env') === 'portal' ? 'Developer Portal override' : '.env default' }})</span>
+                    </div>
+                </div>
+                <div class="dev-inline mt-3">
+                    <button type="submit" name="action" value="save" class="btn btn-primary btn-sm"><i class="dripicons-checkmark"></i> Save AI Engine</button>
+                    <button type="submit" name="action" value="reset" class="btn btn-secondary btn-sm">Reset to .env Defaults</button>
+                </div>
+            </form>
+        </div>
         <div class="dev-card">
             <div class="dev-card-head">
                 <h2><i class="dripicons-view-thumb" aria-hidden="true"></i> Complete ERP &amp; AI Module Catalog ({{ count($moduleCatalog) }} Capabilities)</h2>

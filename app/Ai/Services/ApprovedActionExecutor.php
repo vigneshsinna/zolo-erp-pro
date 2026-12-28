@@ -75,6 +75,9 @@ final class ApprovedActionExecutor
                 throw ValidationException::withMessages(['proposal' => 'Proposal is not an approved current version.']);
             }
 
+            if (($proposal->source_channel ?? null) === 'guided') {
+                app(\App\Ai\Planning\BatchDependencies::class)->assertCurrent($principal, $proposal);
+            }
             $this->approvals->assertApproved($proposal);
             // Re-read the exact approved command to rule out hash tampering.
             $payload = json_decode($proposal->payload_json, true, flags: JSON_THROW_ON_ERROR);
@@ -129,6 +132,13 @@ final class ApprovedActionExecutor
         if (isset($claimed['existing'])) {
             $existing = $claimed['existing'];
             if ($existing->status === 'completed') {
+                if (function_exists('app') && app()->bound(\App\Ai\Telemetry\TelemetryDispatcher::class)) {
+                    app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordIdempotentRecovery(
+                        'action_execution',
+                        (string) $claimed['key'],
+                        $principal,
+                    );
+                }
                 return [
                     'status' => 'completed',
                     'proposal_id' => $proposalId,
@@ -179,6 +189,40 @@ final class ApprovedActionExecutor
                     ->where('version', $claimed['proposal']->version)
                     ->update(['status' => 'completed', 'updated_at' => now()]);
             });
+
+            // A continuation error cannot turn an already committed receipt into an uncertain posting.
+            if (in_array($result->resourceType, ['customer', 'supplier', 'product'], true)
+                && \App\Ai\Planning\BatchIntake::enabled($principal->companyId)) {
+                try {
+                    app(\App\Ai\Planning\BatchDependencies::class)->afterExecution($principal, $proposalId);
+                } catch (Throwable $error) {
+                    logger()->warning('AI intake continuation pending', ['execution_id' => $claimed['execution_id'], 'error' => $error::class]);
+                }
+            }
+
+            $execDurationMs = min(PHP_INT_MAX, (int) ((hrtime(true) - $start) / 1_000_000));
+            if (function_exists('app') && app()->bound(\App\Ai\Telemetry\TelemetryDispatcher::class)) {
+                app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordApprovalDecision(
+                    (string) $claimed['proposal']->action_key,
+                    $proposalId,
+                    'executed',
+                    $principal,
+                );
+            }
+            if (function_exists('app') && app()->bound(\App\Ai\Observability\AiTraceRecorder::class)) {
+                app(\App\Ai\Observability\AiTraceRecorder::class)->recordSpan(
+                    principal: $principal,
+                    spanKind: 'execution',
+                    name: (string) $claimed['proposal']->action_key,
+                    durationMs: $execDurationMs,
+                    status: 'completed',
+                    attributes: [
+                        'proposal_id' => $proposalId,
+                        'execution_id' => $claimed['execution_id'],
+                        'resource_type' => $result->resourceType,
+                    ],
+                );
+            }
 
             return ['status' => 'completed', 'execution_id' => $claimed['execution_id'], 'receipt' => $receipt];
         } catch (Throwable $e) {

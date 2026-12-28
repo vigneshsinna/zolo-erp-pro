@@ -439,12 +439,12 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
           </li>
           @endif
           <li class="nav-item">
-            <button type="button" class="topbar-shortcuts topbar-guided-tour-btn" id="btn-open-guided-tour" title="Interactive Setup Guided Tour">
+            <button type="button" class="topbar-shortcuts topbar-guided-tour-btn" id="btn-open-guided-tour" aria-label="Guided Tour" title="Interactive Setup Guided Tour">
               <i class="dripicons-lightbulb" aria-hidden="true"></i>
               <span>Guided Tour</span>
             </button>
           </li>
-          <li class="nav-item"><button type="button" class="topbar-shortcuts" data-shortcut-help title="Keyboard shortcuts (?)"><i class="dripicons-information" aria-hidden="true"></i><span>Shortcuts</span><kbd>?</kbd></button></li>
+          <li class="nav-item"><button type="button" class="topbar-shortcuts" data-shortcut-help aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><i class="dripicons-information" aria-hidden="true"></i><span>Shortcuts</span><kbd>?</kbd></button></li>
           <li class="nav-item d-none d-lg-block"><a id="switch-theme" data-toggle="tooltip" title="{{ __('Switch Theme') }}"><i class="dripicons-brightness-max"></i></a></li>
           @if(config('database.connections.zoloerp_landlord'))
           <li class="nav-item"><a target="_blank" href="{{'https://'.env('CENTRAL_DOMAIN').'/contact-for-renewal?id='.$subdomain}}" data-toggle="tooltip" title="{{ __('Renew Subscription') }}"><i class="dripicons-clockwise"></i></a></li>

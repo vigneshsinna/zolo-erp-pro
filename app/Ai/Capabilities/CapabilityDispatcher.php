@@ -47,6 +47,7 @@ final class CapabilityDispatcher
         array $arguments,
         ?McpClientGrant $grant = null,
         ?string $runId = null,
+        bool $requireTurnScope = false,
     ): array {
         $start = hrtime(true);
         $effectiveRunId = $runId ?: ($principal->requestId !== '' ? $principal->requestId : (string) Str::uuid());
@@ -54,6 +55,21 @@ final class CapabilityDispatcher
         if (!in_array($operation, CapabilityIntegrityValidator::VALID_OPERATIONS, true)) {
             $this->recordAudit($effectiveRunId, $capabilityKey, $channel, $operation, 'denied', 'CAPABILITY_OPERATION_FORBIDDEN', $start);
             throw new AuthorizationException('Requested capability operation is not permitted.');
+        }
+
+        if ($requireTurnScope && $principal->turnScope === null) {
+            $this->recordAudit($effectiveRunId, $capabilityKey, $channel, $operation, 'denied', 'AI_TURN_SCOPE_REQUIRED', $start);
+            throw new AuthorizationException('A trusted turn operation scope is required.');
+        }
+
+        if (!$principal->allowsOperation($operation)) {
+            $this->recordAudit($effectiveRunId, $capabilityKey, $channel, $operation, 'denied', 'AI_READ_ONLY_TURN_FORBIDDEN', $start);
+            throw new AuthorizationException('Requested capability operation is restricted by the active turn scope.');
+        }
+
+        if ($principal->turnScope !== null && $principal->turnScope->channel !== '' && $principal->turnScope->channel !== $channel) {
+            $this->recordAudit($effectiveRunId, $capabilityKey, $channel, $operation, 'denied', 'AI_CHANNEL_SCOPE_MISMATCH', $start);
+            throw new AuthorizationException('Requested channel does not match the active turn scope.');
         }
 
         $descriptor = $this->catalog->find($capabilityKey, $operation);

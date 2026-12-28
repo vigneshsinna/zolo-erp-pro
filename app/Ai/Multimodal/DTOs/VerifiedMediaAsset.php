@@ -25,5 +25,17 @@ final readonly class VerifiedMediaAsset
         public ?int $pageCount = null,
         public ?float $durationSeconds = null,
     ) {}
+
+    /** Fields shared by synchronous ingest and the asynchronous preprocessing worker. */
+    public function processedAttributes(): array
+    {
+        return [
+            'canonical_mime' => $this->canonicalMime,
+            'private_key' => $this->privateKey,
+            'derivatives_json' => $this->derivatives,
+            'page_count' => $this->pageCount,
+            'duration_seconds' => $this->durationSeconds,
+        ];
+    }
 }
 

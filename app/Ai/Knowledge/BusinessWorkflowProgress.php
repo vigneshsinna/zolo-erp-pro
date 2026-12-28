@@ -27,6 +27,101 @@ final class BusinessWorkflowProgress
         private readonly BusinessWorkflowPlanner $planner,
     ) {}
 
+    /** Recover a committed parent after a pause or an interrupted continuation. */
+    public function recoverShared(AiPrincipal $actor, object $workflow): array
+    {
+        $shared = json_decode($workflow->facts_json ?: '{}', true, flags: JSON_THROW_ON_ERROR)['shared'] ?? null;
+        if (!$shared || isset($shared['applied']) || !\App\Ai\Planning\BatchIntake::enabled($actor->companyId)) {
+            return [];
+        }
+        $source = $workflow->workflow_task_id;
+        $parent = app(\App\Ai\Services\WorkflowTaskStateService::class)->getTask($actor, $source, true);
+        $field = $shared['field'];
+        $binding = json_decode($parent['dependent_masters_json'] ?: '{}', true)[$field] ?? [];
+        if (($binding['status'] ?? null) !== 'completed' || empty($binding['proposal_id'])) {
+            return [];
+        }
+        $proposal = $this->proposals->getOwned($actor, $binding['proposal_id']);
+        return $this->resumeSiblings($actor, $source, $field, $proposal['id'], (int) $proposal['version']);
+    }
+
+    /** Called after the parent has been rebound to its verified master receipt. */
+    public function resumeSiblings(AiPrincipal $actor, string $source, string $field, string $proposalId, int $version): array
+    {
+        if (!\App\Ai\Planning\BatchIntake::enabled($actor->companyId) || !config('ai_business_knowledge.planner_enabled')
+            || !config('ai_business_knowledge.enabled')) {
+            return [];
+        }
+        return DB::transaction(function () use ($actor, $source, $field, $proposalId, $version) {
+            $workflow = DB::table('ai_business_workflows')->where([
+                'workflow_task_id' => $source, 'actor_id' => $actor->actorId, 'company_id' => $actor->companyId,
+                'branch_id' => $actor->branchId, 'financial_year_id' => $actor->financialYearId,
+                'status' => 'planned', 'facts_json->shared->field' => $field,
+            ])->where('expires_at', '>', now('UTC'))->lockForUpdate()->first();
+            if (!$workflow) {
+                return [];
+            }
+            $this->planner->assertWorkflowDefinitionCurrent($actor, $workflow);
+            $facts = json_decode($workflow->facts_json, true, flags: JSON_THROW_ON_ERROR);
+            $group = $facts['shared'];
+            if (isset($group['applied'])) {
+                return $group['proposal_id'] === $proposalId ? $group['applied'] : [];
+            }
+            $proposal = $this->proposals->getOwned($actor, $proposalId);
+            $entity = substr($field, 0, -3);
+            $receipt = DB::table('ai_action_executions')->where([
+                'proposal_id' => $proposalId, 'version' => $version, 'company_id' => $actor->companyId,
+                'status' => 'completed', 'erp_resource_type' => $entity,
+            ])->value('erp_resource_id');
+            $tasks = app(\App\Ai\Services\WorkflowTaskStateService::class);
+            $parent = $tasks->getTask($actor, $source, true);
+            $binding = json_decode($parent['dependent_masters_json'] ?: '{}', true)[$field] ?? [];
+            $payload = json_decode($proposal['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+            if (!$receipt || ($binding['proposal_id'] ?? null) !== $proposalId || ($binding['status'] ?? '') !== 'completed'
+                || (int) ($binding['created_resource_id'] ?? 0) !== (int) $receipt
+                || ($binding['created_resource_type'] ?? '') !== $entity
+                || (int) $parent['revision'] !== $group['members'][$source] + 1
+                || $proposal['status'] !== 'completed' || (int) $proposal['version'] !== $version
+                || $proposal['action_key'] !== "setup.{$entity}.create.v1"
+                || !hash_equals($group['query_hash'], hash('sha256', trim((string) ($payload['name'] ?? ''))))) {
+                return [];
+            }
+            $outcomes = [];
+            foreach ($group['members'] as $id => $revision) {
+                if ($id === $source) {
+                    continue;
+                }
+                $child = $tasks->getTask($actor, $id, true);
+                $slots = json_decode($child['slots_json'], true, flags: JSON_THROW_ON_ERROR);
+                $query = trim((string) ($slots[$entity.'_query'] ?? ''));
+                if ($child['thread_id'] !== $parent['thread_id'] || $child['linked_proposal_id']
+                    || (int) $child['revision'] !== $revision || $child['expires_at'] <= now('UTC')->toDateTimeString()
+                    || !in_array($child['status'], ['collecting', 'ready'], true) || !empty($slots[$field])
+                    || !hash_equals($group['query_hash'], hash('sha256', $query))
+                    || isset(json_decode($child['dependent_masters_json'] ?: '{}', true)[$field])) {
+                    $outcomes[$id] = 'needs_review';
+                    continue;
+                }
+                try {
+                    $result = app(\App\Ai\Services\TaskCorrectionService::class)->applyCorrections(
+                        $actor, $id, $revision, [['field' => $field, 'value' => (int) $receipt, 'confirmation' => 'user_selected']],
+                        'shared-'.$proposalId.'-'.$version
+                    );
+                    $outcomes[$id] = $result['evaluation']->isReady() ? 'ready' : 'collecting';
+                } catch (AuthorizationException|ValidationException|ConflictHttpException) {
+                    $outcomes[$id] = 'needs_review';
+                }
+            }
+            $facts['shared']['applied'] = $outcomes;
+            $facts['shared']['proposal_id'] = $proposalId;
+            DB::table('ai_business_workflows')->where('id', $workflow->id)
+                ->update(['facts_json' => json_encode($facts, JSON_THROW_ON_ERROR)]);
+            $this->bump($actor, $workflow->id, (int) $workflow->revision, 'dependency_resumed',
+                ['proposal_id' => $proposalId, 'field' => $field, 'outcomes' => $outcomes]);
+            return $outcomes;
+        });
+    }
+
     public function linkProposal(
         AiPrincipal $principal, string $workflowId, int $revision,
         string $stepKey, string $proposalId,
@@ -109,10 +204,69 @@ final class BusinessWorkflowProgress
                 throw ValidationException::withMessages(['step' => 'Step does not accept read-only validation results.']);
             }
             $this->assertDependencies($workflow->id, $step);
-            if (empty($validationEvidence['validator']) || empty($validationEvidence['source_hash'])) {
+
+            $validator = (string) ($validationEvidence['validator'] ?? '');
+            $context = $this->security->context($principal);
+
+            // Domain-critical validations MUST derive evidence from live ERP database state,
+            // never from a client-supplied hash or assertion.
+            if ($validator === 'optical_rx_qc_release' || $stepKey === 'qc_release') {
+                $jobId = (string) ($validationEvidence['job_id'] ?? '');
+                if ($jobId === '') {
+                    throw ValidationException::withMessages(['job_id' => 'QC release validation requires an authoritative Rx job ID.']);
+                }
+                $job = DB::table('optical_rx_jobs')
+                    ->where('id', $jobId)
+                    ->where('company_id', $context->companyId)
+                    ->where('branch_id', $context->branchId)
+                    ->where('financial_year_id', $context->financialYearId)
+                    ->first(['id', 'status', 'revision', 'qty_accepted']);
+                if (! $job || ! in_array($job->status, ['released', 'packed', 'dispatched', 'delivered', 'reconciled'], true) || (float) $job->qty_accepted <= 0) {
+                    throw ValidationException::withMessages(['qc' => 'Rx job has not passed QC release with accepted quantity in the current scope.']);
+                }
+                $hash = hash('sha256', $workflow->id.':qc_release:'.$job->id.':'.$job->revision.':'.$job->qty_accepted);
+                return [
+                    'status' => 'completed',
+                    'evidence_hash' => $hash,
+                ];
+            }
+
+            if ($validator === 'stock_availability' || $stepKey === 'check_authorized_stores') {
+                $warehouseId = (int) ($validationEvidence['warehouse_id'] ?? 0);
+                $productId = (int) ($validationEvidence['product_id'] ?? 0);
+                $requiredQty = (float) ($validationEvidence['required_qty'] ?? 0);
+                if ($warehouseId <= 0 || $productId <= 0 || $requiredQty <= 0) {
+                    throw ValidationException::withMessages(['stock' => 'Stock availability validation requires warehouse_id, product_id, and positive required_qty.']);
+                }
+                $whOk = DB::table('warehouses')
+                    ->where('id', $warehouseId)
+                    ->where('company_id', $context->companyId)
+                    ->where('branch_id', $context->branchId)
+                    ->where('is_active', true)
+                    ->exists();
+                $prodOk = DB::table('products')
+                    ->where('id', $productId)
+                    ->where('company_id', $context->companyId)
+                    ->where('is_active', true)
+                    ->exists();
+                if (! $whOk || ! $prodOk) {
+                    throw ValidationException::withMessages(['stock' => 'Warehouse or product is not accessible in the current scope.']);
+                }
+                $balance = app(\App\Services\Inventory\InventoryAvailabilityService::class)->forProduct($productId, $warehouseId);
+                if (($balance['available'] ?? 0) + 0.00005 < $requiredQty) {
+                    throw ValidationException::withMessages(['stock' => 'Insufficient available stock in the authorized warehouse.']);
+                }
+                $hash = hash('sha256', $workflow->id.':stock_availability:'.$warehouseId.':'.$productId.':'.$balance['available'].':'.$requiredQty);
+                return [
+                    'status' => 'completed',
+                    'evidence_hash' => $hash,
+                ];
+            }
+
+            if ($validator === '' || empty($validationEvidence['source_hash'])) {
                 throw ValidationException::withMessages(['validation' => 'Read-only validation requires a named validator and source state hash.']);
             }
-            $hash = hash('sha256', $workflow->id.':'.$stepKey.':'.$validationEvidence['validator'].':'.$validationEvidence['source_hash'].':'.$principal->actorId);
+            $hash = hash('sha256', $workflow->id.':'.$stepKey.':'.$validator.':'.$validationEvidence['source_hash'].':'.$principal->actorId);
             return [
                 'status' => 'completed',
                 'evidence_hash' => $hash,
@@ -272,6 +426,10 @@ final class BusinessWorkflowProgress
             $this->assertProcessEnabled($workflow, $principal);
             if ($workflow->status !== 'planned') {
                 throw ValidationException::withMessages(['workflow' => 'Pause/cancelled workflows cannot progress.']);
+            }
+            if ($this->recoverShared($principal, $workflow)) {
+                // The dependency event advanced the plan revision under this same lock.
+                $revision++;
             }
             $steps = DB::table('ai_business_workflow_steps')->where('workflow_id', $workflowId)->orderBy('created_at')->get();
             // Refresh linked actions from the exact current proposal version.

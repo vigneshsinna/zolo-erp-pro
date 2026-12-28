@@ -27,7 +27,8 @@ final class SupplierSetupRequirementsProvider implements ActionRequirementsProvi
         $requirements = [];
         foreach (array_keys((new CreateSupplierInputSchema())->rules()) as $field) {
             $label = $field === 'vat_number' ? 'GSTIN' : ucfirst(str_replace('_', ' ', $field));
-            $requirements[] = new ActionFieldRequirement($field, $label, requiredWhen: fn (): bool => $field === 'name');
+            $requirements[] = new ActionFieldRequirement($field, $label, requiredWhen: fn (): bool => $field === 'name'
+                || ($field === 'phone_number' && \App\Ai\Planning\BatchIntake::enabled((int) $context->companyId())));
         }
         return $requirements;
     }

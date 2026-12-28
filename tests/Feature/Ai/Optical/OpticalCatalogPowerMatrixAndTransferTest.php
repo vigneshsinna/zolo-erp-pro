@@ -272,6 +272,20 @@ final class OpticalCatalogPowerMatrixAndTransferTest extends TestCase
         $this->assertTrue($triggers['enabled']);
         $this->assertSame(0, $triggers['model_calls']);
         $this->assertNotEmpty($triggers['triggers']['low_exact_power_stock']);
+        $reader = new \App\Ai\DTOs\AiPrincipal(...array_replace(get_object_vars($batchPrincipal), [
+            'permittedToolNames' => ['optical.power_matrix.v1'],
+        ]));
+        $handler = app(\App\Ai\Handlers\OpticalPowerMatrixHandler::class);
+        $this->assertTrue($handler->authorize($reader, []));
+        $this->assertFalse($handler->authorize($batchPrincipal, []));
+        $result = $handler->execute($reader, ['include_authorized_stores' => true]);
+        $alerts = $result->data['low_exact_power_stock'];
+        $this->assertSame([$this->whA->id], array_unique(array_column($alerts, 'warehouse_id')));
+        $this->assertSame([$pPlus2->id], array_column($alerts, 'product_id'));
+        $this->assertSame([], $handler->execute($reader, ['sph' => '-2.00'])->data['low_exact_power_stock']);
+        $cell = $result->data['cells'][0];
+        $cell['stores'] = [['branch_id' => $this->branchA->id, 'available' => 0, 'unreconciled' => true]];
+        $this->assertSame([], OpticalDeterministicTriggers::lowStockInMatrix([$cell], $this->branchA->id));
     }
 
     public function test_same_gstin_transfer_allowed_and_cross_gstin_internal_transfer_blocked(): void

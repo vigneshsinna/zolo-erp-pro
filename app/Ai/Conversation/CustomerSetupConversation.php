@@ -9,6 +9,7 @@ use App\Ai\Requirements\CustomerSetupRequirementsProvider;
 use App\Ai\Services\ActionProposalService;
 use App\Ai\Services\TaskCorrectionService;
 use App\Ai\Services\WorkflowTaskStateService;
+use App\Ai\Skills\CustomerMasterSkill;
 use Illuminate\Support\Facades\DB;
 
 final class CustomerSetupConversation
@@ -34,22 +35,26 @@ final class CustomerSetupConversation
         $slots = json_decode($task['slots_json'], true, flags: JSON_THROW_ON_ERROR);
         $cancel = (bool) preg_match('/^cancel(?: (?:this |the )?customer(?: draft)?)?[.!]?$/i', $message);
         $preview = (bool) preg_match('/^(?:show |prepare )?preview(?: (?:the )?customer(?: proposal)?)?[.!]?$/i', $message);
-        $planner = app(ConversationQuestionPlanner::class);
+        $skill = app(CustomerMasterSkill::class);
         $guided = config('ai_business_knowledge.enabled', false)
             && config('ai_business_knowledge.semantic_enabled', false);
-        $skipGroups = $guided ? $planner->skipGroups($message) : [];
+        $skipGroups = $guided ? $skill->skipGroups($message) : [];
         $gstStatus = $guided ? ($semanticFacts['_gst_status'] ?? null) : null;
-        $allowedFields = ['name', 'company_name', 'phone_number', 'tax_no', 'state', 'city', 'address', 'email', 'customer_group_id'];
+        $allowedFields = $skill->allowedFields();
 
         if (isset($semanticFacts['vat_number']) && !isset($semanticFacts['tax_no'])) {
             $semanticFacts['tax_no'] = $semanticFacts['vat_number'];
         }
 
+        if ($photo) {
+            $protected = json_decode($task['provenance_json'] ?? '{}', true)['dialogue_fields'] ?? [];
+            $photo = array_diff_key($photo, $protected);
+        }
         $changes = array_replace($photo, array_intersect_key($semanticFacts, array_flip($allowedFields)));
         if ($start !== null && $start !== '') {
             $changes['name'] = $start;
         } elseif (!$cancel && !$preview && $start === null && $photo === [] && $changes === []) {
-            $changes = $this->parseDetails($message, empty($slots['name']));
+            $changes = $skill->parseDetails($message, empty($slots['name']));
             if ($changes === [] && $skipGroups === []
                 && !preg_match('/\b(?:unregistered|not registered|registered|no gstin|no tax no)\b/i', $message)
                 && !preg_match('/^(?:resume|continue|edit)(?: (?:the )?customer(?: draft)?)?[.!]?$/i', $message)) {
@@ -97,6 +102,11 @@ final class CustomerSetupConversation
                     ['skipped_groups' => $skipGroups, 'gst_status' => $gstStatus]]]);
         }
         $issue = $applied['evaluation']->firstBlockingIssue();
+        if ($issue && \App\Ai\Planning\BatchIntake::enabled($principal->companyId)) {
+            $check = app(\App\Ai\Services\ActionReadinessService::class)->inspect($principal, self::KEY, $currentSlots, $task['thread_id']);
+            $message = $check['ready_to_stage'] ? $issue->reason : $check['next_action'];
+            return $this->result($task, 'needs_input', $message) + ['readiness' => $check];
+        }
         if ($issue) {
             $message = $issue->field === 'name' && empty($slots['name']) && empty($changes['name'])
                 ? 'What is the customer’s name? You can type, dictate, record, or attach a document.'
@@ -109,10 +119,18 @@ final class CustomerSetupConversation
                 return $this->result($task, 'needs_input',
                     'You marked this customer as GST registered. Please share their GSTIN or correct the registration status.');
             }
-            return array_replace($corrections->prepareProposal($principal, $task, $applied['evaluation']),
-                ['message' => 'Review the customer details before approving creation.']);
+            $missing = $skill->missingDetails($currentSlots)['summary'];
+            $previewMessage = $missing !== ''
+                ? "Review the customer details before approving creation. Still blank: {$missing}."
+                : 'Review the customer details before approving creation.';
+
+            return array_replace($corrections->prepareProposal($principal, $task, $applied['evaluation']), [
+                'message' => $previewMessage,
+                'skill' => $skill->auditMetadata(),
+                'missing_details' => $missing,
+            ]);
         }
-        $question = $guided ? $planner->next(self::KEY, $currentSlots) : null;
+        $question = $guided ? $skill->nextQuestion($currentSlots, 'create') : null;
         if ($question !== null) return $this->result($task, 'needs_input', $question);
         $name = $currentSlots['name'] ?? '';
         return $this->result($task, 'needs_input', $guided
@@ -127,38 +145,8 @@ final class CustomerSetupConversation
             'task_id' => $task['id'],
             'task_revision' => (int) $task['revision'],
             'action_key' => self::KEY,
+            'skill' => app(CustomerMasterSkill::class)->auditMetadata(),
             'message' => $message,
         ];
-    }
-
-    private function parseDetails(string $message, bool $needsName): array
-    {
-        $fields = [
-            'customer name' => 'name', 'name' => 'name', 'company name' => 'company_name',
-            'phone number' => 'phone_number', 'phone' => 'phone_number', 'mobile' => 'phone_number',
-            'e-mail' => 'email', 'email' => 'email',
-            'gstin' => 'tax_no', 'gst number' => 'tax_no', 'gst' => 'tax_no', 'tax no' => 'tax_no',
-            'state' => 'state', 'city' => 'city', 'address' => 'address',
-        ];
-        $labels = implode('|', array_keys($fields));
-        $pattern = '/(?:^|[.;,\n]\s*|\s+and\s+|\s+)(?:and\s+)?(?:change\s+(?:the\s+)?|set\s+)?('.$labels.')\b(?:\s*[:=]\s*|\s+(?:is|to)\s+|\s+)/iu';
-        preg_match_all($pattern, $message, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
-        $changes = [];
-        foreach ($matches as $index => [$match, $label]) {
-            $start = $match[1] + strlen($match[0]);
-            $end = $matches[$index + 1][0][1] ?? strlen($message);
-            $value = trim(substr($message, $start, $end - $start), " \t\n\r.;,");
-            if ($value !== '') {
-                $changes[$fields[strtolower($label[0])]] = $value;
-            }
-        }
-        if (preg_match('/\b(?:no\s+gstin|skip\s+gstin|remove\s+gstin|no\s+tax\s+no)\b/i', $message)) {
-            $changes['tax_no'] = null;
-        }
-        if ($changes === [] && $needsName && preg_match('/^[\p{L}\p{N}][\p{L}\p{N} &.,\x27()-]{1,180}$/uD', $message)
-            && !preg_match('/^(?:resume|continue|edit|calculate|create|add)\b/i', $message)) {
-            $changes['name'] = trim($message);
-        }
-        return $changes;
     }
 }

@@ -4,12 +4,52 @@ declare(strict_types=1);
 
 namespace App\Ai\Services;
 
+use App\Ai\Evidence\VerifiedFact;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+
 /**
  * Deterministic builder that formats authoritative ERP facts into human-readable summaries.
  * Uses ONLY verified fields from tool payloads without hallucinating or inferring unverified data.
  */
 class VerifiedSummaryBuilder
 {
+    /**
+     * Build a status-aware verified response covering verified, unreconciled,
+     * partial, no_data, and tool_error outcomes without inventing figures.
+     *
+     * @param array<int, array{tool: string, as_of: ?string, data: array, reconciled: bool}> $facts
+     * @param string[] $warnings
+     * @param list<VerifiedFact> $verifiedFacts
+     */
+    public function buildForStatus(string $answerStatus, array $facts, array $warnings = [], array $verifiedFacts = []): string
+    {
+        if ($answerStatus === 'no_data') {
+            $lines = ['The ERP found no matching records for this request. No amounts are reported because no records matched the requested criteria.'];
+            if (!empty($warnings)) {
+                $lines[] = '> **Notice:** ' . implode(' ', array_values(array_unique($warnings)));
+            }
+
+            return implode("\n\n", $lines);
+        }
+
+        if ($answerStatus === 'tool_error') {
+            $lines = ['The ERP could not complete this check, so no financial figures can be confirmed.'];
+            if (!empty($warnings)) {
+                $lines[] = '> **Notice:** ' . implode(' ', array_values(array_unique($warnings)));
+            }
+
+            return implode("\n\n", $lines);
+        }
+
+        $body = $this->build($facts, $warnings);
+        if ($answerStatus === 'partial') {
+            $body .= "\n\n> **Incomplete Result:** One or more ERP checks could not complete, so combined totals and cross-report conclusions are omitted.";
+        }
+
+        return $body;
+    }
+
     /**
      * Build a deterministic markdown summary from verified facts and optional warnings.
      *
@@ -73,6 +113,40 @@ class VerifiedSummaryBuilder
         return $code === 'INR' ? '₹' : ($code . ' ');
     }
 
+    /**
+     * Format decimal amounts without floating-point precision loss.
+     * Preserves significant decimals beyond 2 places and places negative signs before currency symbols.
+     */
+    protected function formatAmount(string|int|float|null $value, string $currencySymbol, int $minScale = 2): string
+    {
+        if ($value === null || $value === '') {
+            return 'unavailable';
+        }
+
+        $dec = BigDecimal::of((string) $value)->strippedOfTrailingZeros();
+        $scale = max($minScale, $dec->getScale());
+        $rounded = $dec->toScale($scale, RoundingMode::HalfUp);
+        $isNegative = $rounded->isNegative();
+        $absStr = (string) $rounded->abs();
+
+        $parts = explode('.', $absStr, 2);
+        $intPart = $parts[0];
+        $fracPart = $parts[1] ?? '';
+
+        $formattedInt = '';
+        $len = strlen($intPart);
+        for ($i = 0; $i < $len; $i++) {
+            if ($i > 0 && ($len - $i) % 3 === 0) {
+                $formattedInt .= ',';
+            }
+            $formattedInt .= $intPart[$i];
+        }
+
+        $num = $fracPart !== '' ? $formattedInt . '.' . $fracPart : $formattedInt;
+
+        return ($isNegative ? '-' : '') . $currencySymbol . $num;
+    }
+
     protected function formatDate(?string $asOf): string
     {
         if (empty($asOf)) {
@@ -104,15 +178,15 @@ class VerifiedSummaryBuilder
     {
         $currency = $this->formatCurrency($data['currency'] ?? 'INR');
         $dateFormatted = $this->formatDate($asOf);
-        $totalNum = (float) ($data['total_outstanding'] ?? 0);
-        $total = number_format($totalNum, 2);
+        $totalDec = BigDecimal::of((string) ($data['total_outstanding'] ?? '0'));
+        $totalFormatted = $this->formatAmount($data['total_outstanding'] ?? '0', $currency);
         $top = $data['top_customers'] ?? [];
         $count = (int) ($data['total_customers_with_dues'] ?? $data['customers_with_dues'] ?? count($top));
 
         $lines = [];
         $lines[] = "### Customer Outstanding Summary";
         $lines[] = "**As of {$dateFormatted}**";
-        $lines[] = "- **Total Outstanding:** {$currency}{$total}";
+        $lines[] = "- **Total Outstanding:** {$totalFormatted}";
         $lines[] = "- **Customers with Dues:** {$count}";
 
         if ($count === 1 && !empty($top)) {
@@ -128,11 +202,20 @@ class VerifiedSummaryBuilder
         } elseif ($count > 1 && !empty($top)) {
             $cust = $top[0];
             $name = $cust['customer_name'] ?? $cust['name'] ?? 'Top Customer';
-            $bal = number_format((float) ($cust['outstanding_amount'] ?? $cust['open_balance'] ?? 0), 2);
+            $balFormatted = $this->formatAmount($cust['outstanding_amount'] ?? $cust['open_balance'] ?? '0', $currency);
             $invCount = (int) ($cust['invoice_count'] ?? 1);
             $maxOverdue = (int) ($cust['max_days_overdue'] ?? 0);
             $overdueSentence = $maxOverdue > 0 ? " (oldest {$maxOverdue} days overdue)" : "";
-            $lines[] = "Receivables are distributed across {$count} customers. The largest balance is {$name} with {$currency}{$bal} across {$invCount} invoice(s){$overdueSentence}.";
+            $lines[] = "Receivables are distributed across {$count} customers. The largest balance is {$name} with {$balFormatted} across {$invCount} invoice(s){$overdueSentence}.";
+
+            $partyLines = [];
+            foreach (array_slice($top, 0, 10) as $party) {
+                $pName = $party['customer_name'] ?? $party['name'] ?? 'Customer';
+                $pAmt = $this->formatAmount($party['outstanding_amount'] ?? $party['open_balance'] ?? '0', $currency);
+                $pInv = (int) ($party['invoice_count'] ?? 0);
+                $partyLines[] = "- **{$pName}**: {$pAmt} ({$pInv} invoice(s))";
+            }
+            $lines[] = "**Party Breakdown:**\n" . implode("\n", $partyLines);
         } elseif ($count === 0) {
             $lines[] = "There are currently no customer dues outstanding.";
         }
@@ -143,9 +226,9 @@ class VerifiedSummaryBuilder
             $lines[] = "Variance Reported: Control-account reconciliation difference detected.";
         }
 
-        if ($count === 1 && $totalNum > 0) {
+        if ($count === 1 && $totalDec->isPositive()) {
             $lines[] = "Key takeaway: The receivables are concentrated in a single customer. Prioritising follow-up on the overdue invoices could improve collections.";
-        } elseif ($count > 1 && $totalNum > 0) {
+        } elseif ($count > 1 && $totalDec->isPositive()) {
             $lines[] = "Key takeaway: Prioritising collection on top overdue accounts will reduce aging risk and accelerate cash flow.";
         }
 
@@ -158,24 +241,24 @@ class VerifiedSummaryBuilder
         $customer = $data['customer']['name'] ?? 'Customer';
         $count = (int) ($data['invoice_count'] ?? 0);
         $totals = $data['totals'] ?? [];
-        $totalOutstanding = number_format((float) ($totals['outstanding_amount'] ?? 0), 2);
-        $overdue = number_format((float) ($totals['overdue_amount'] ?? 0), 2);
-        $notYetDue = number_format((float) ($totals['not_yet_due_amount'] ?? 0), 2);
+        $totalOutstanding = $this->formatAmount($totals['outstanding_amount'] ?? '0', $currency);
+        $overdue = $this->formatAmount($totals['overdue_amount'] ?? '0', $currency);
+        $notYetDue = $this->formatAmount($totals['not_yet_due_amount'] ?? '0', $currency);
 
         $lines = [];
         $lines[] = "### Customer Invoice Breakdown";
-        $lines[] = "For **{$customer}**, found **{$count} open invoice(s)** totaling **{$currency}{$totalOutstanding}**.";
-        $lines[] = "- **Overdue Amount:** {$currency}{$overdue}\n- **Not Yet Due:** {$currency}{$notYetDue}";
+        $lines[] = "For **{$customer}**, found **{$count} open invoice(s)** totaling **{$totalOutstanding}**.";
+        $lines[] = "- **Overdue Amount:** {$overdue}\n- **Not Yet Due:** {$notYetDue}";
 
         $invoices = $data['invoices'] ?? [];
         if (!empty($invoices)) {
             $invLines = [];
             foreach (array_slice($invoices, 0, 5) as $inv) {
                 $num = $inv['invoice_number'] ?? '-';
-                $amt = number_format((float) ($inv['open_amount'] ?? 0), 2);
+                $amt = $this->formatAmount($inv['open_amount'] ?? $inv['outstanding_amount'] ?? '0', $currency);
                 $due = $inv['due_date'] ?? '-';
                 $status = ($inv['is_overdue'] ?? false) ? 'Overdue' : 'Current';
-                $invLines[] = "- **{$num}**: {$currency}{$amt} (Due: {$due}, Status: {$status})";
+                $invLines[] = "- **{$num}**: {$amt} (Due: {$due}, Status: {$status})";
             }
             $lines[] = "**Invoices:**\n" . implode("\n", $invLines);
         }
@@ -188,23 +271,23 @@ class VerifiedSummaryBuilder
         $currency = $this->formatCurrency($data['currency'] ?? 'INR');
         $inv = $data['invoice'] ?? [];
         $invNum = $inv['invoice_number'] ?? '-';
-        $orig = number_format((float) ($inv['original_amount'] ?? 0), 2);
-        $alloc = number_format((float) ($inv['total_allocated'] ?? 0), 2);
-        $rem = number_format((float) ($inv['remaining_balance'] ?? 0), 2);
+        $orig = $this->formatAmount($inv['original_amount'] ?? '0', $currency);
+        $alloc = $this->formatAmount($inv['total_allocated'] ?? '0', $currency);
+        $rem = $this->formatAmount($inv['remaining_balance'] ?? '0', $currency);
         $status = ucfirst(str_replace('_', ' ', (string) ($inv['status'] ?? 'open')));
         $allocCount = count($data['allocations'] ?? []);
 
         $lines = [];
         $lines[] = "### Invoice Payment Allocations";
-        $lines[] = "Invoice **{$invNum}**: Original amount **{$currency}{$orig}**, total allocated **{$currency}{$alloc}**, remaining open balance **{$currency}{$rem}** ({$status}).";
+        $lines[] = "Invoice **{$invNum}**: Original amount **{$orig}**, total allocated **{$alloc}**, remaining open balance **{$rem}** ({$status}).";
 
         if ($allocCount > 0) {
             $allocLines = [];
             foreach (array_slice($data['allocations'], 0, 5) as $a) {
                 $doc = $a['contra_document_no'] ?? 'Receipt';
-                $amt = number_format((float) ($a['allocated_amount'] ?? 0), 2);
+                $amt = $this->formatAmount($a['allocated_amount'] ?? '0', $currency);
                 $dt = $a['allocation_date'] ?? '';
-                $allocLines[] = "- Applied {$currency}{$amt} via {$doc}" . ($dt ? " on {$dt}" : '');
+                $allocLines[] = "- Applied {$amt} via {$doc}" . ($dt ? " on {$dt}" : '');
             }
             $lines[] = "**Allocation History ({$allocCount} applied):**\n" . implode("\n", $allocLines);
         } else {
@@ -240,7 +323,7 @@ class VerifiedSummaryBuilder
         $tracked = (int) ($data['total_products_tracked'] ?? 0);
         $inStock = (int) ($data['in_stock_count'] ?? 0);
         $outOfStock = (int) ($data['out_of_stock_count'] ?? 0);
-        $stockVal = $data['total_stock_value'] !== null ? number_format((float) $data['total_stock_value'], 2) : null;
+        $stockVal = $data['total_stock_value'] !== null ? $this->formatAmount($data['total_stock_value'], $currency) : null;
 
         $lines = [];
         $lines[] = "### Warehouse Stock Summary";
@@ -248,7 +331,7 @@ class VerifiedSummaryBuilder
         $lines[] = "- **Tracked Products:** {$tracked}\n- **In Stock:** {$inStock} | **Out of Stock:** {$outOfStock}";
 
         if ($stockVal !== null) {
-            $lines[] = "- **Total Stock Valuation:** {$currency}{$stockVal}";
+            $lines[] = "- **Total Stock Valuation:** {$stockVal}";
         }
 
         $units = $data['units_summary'] ?? [];
@@ -275,22 +358,22 @@ class VerifiedSummaryBuilder
         $currency = $this->formatCurrency($data['currency'] ?? 'INR');
         $totals = $data['totals'] ?? [];
         $salesCount = (int) ($totals['sales_count'] ?? 0);
-        $gross = number_format((float) ($totals['gross_sales'] ?? 0), 2);
-        $net = number_format((float) ($totals['net_sales'] ?? 0), 2);
-        $tax = number_format((float) ($totals['total_tax'] ?? 0), 2);
-        $dues = number_format((float) ($totals['due_amount'] ?? 0), 2);
+        $gross = $this->formatAmount($totals['gross_sales'] ?? '0', $currency);
+        $net = $this->formatAmount($totals['net_sales'] ?? '0', $currency);
+        $tax = $this->formatAmount($totals['total_tax'] ?? '0', $currency);
+        $dues = $this->formatAmount($totals['due_amount'] ?? '0', $currency);
 
         $lines = [];
         $lines[] = "### Sales Analytics Summary";
-        $lines[] = "- **Completed Sales Count:** {$salesCount}\n- **Gross Sales:** {$currency}{$gross}\n- **Net Sales:** {$currency}{$net}\n- **Total Tax:** {$currency}{$tax}\n- **Outstanding Balance:** {$currency}{$dues}";
+        $lines[] = "- **Completed Sales Count:** {$salesCount}\n- **Gross Sales:** {$gross}\n- **Net Sales:** {$net}\n- **Total Tax:** {$tax}\n- **Outstanding Balance:** {$dues}";
 
         $top = $data['top_products'] ?? [];
         if (!empty($top)) {
             $p = $top[0];
             $pName = $p['name'] ?? $p['code'] ?? 'Top Product';
-            $pQty = number_format((float) ($p['total_qty'] ?? 0), 2);
-            $pRev = number_format((float) ($p['total_revenue'] ?? 0), 2);
-            $lines[] = "Top selling product: **{$pName}** with {$pQty} units sold ({$currency}{$pRev}).";
+            $pQty = $this->formatAmount($p['total_qty'] ?? '0', '');
+            $pRev = $this->formatAmount($p['total_revenue'] ?? '0', $currency);
+            $lines[] = "Top selling product: **{$pName}** with {$pQty} units sold ({$pRev}).";
         }
 
         return implode("\n\n", $lines);
@@ -300,22 +383,22 @@ class VerifiedSummaryBuilder
     {
         $currency = $this->formatCurrency($data['currency'] ?? 'INR');
         $dateFormatted = $this->formatDate($asOf);
-        $total = number_format((float) ($data['total_outstanding'] ?? 0), 2);
+        $total = $this->formatAmount($data['total_outstanding'] ?? '0', $currency);
         $count = (int) ($data['supplier_count_with_dues'] ?? 0);
         $top = $data['top_suppliers'] ?? [];
 
         $lines = [];
         $lines[] = "### Accounts Payable Summary";
         $lines[] = "**As of {$dateFormatted}**";
-        $lines[] = "- **Total Accounts Payable:** {$currency}{$total}\n- **Suppliers with Dues:** {$count}";
+        $lines[] = "- **Total Accounts Payable:** {$total}\n- **Suppliers with Dues:** {$count}";
 
         if ($count > 0 && !empty($top)) {
             $sup = $top[0];
             $name = $sup['name'] ?? 'Supplier';
-            $bal = number_format((float) ($sup['open_balance'] ?? 0), 2);
+            $bal = $this->formatAmount($sup['open_balance'] ?? '0', $currency);
             $invCount = (int) ($sup['invoice_count'] ?? 0);
             $overdue = (int) ($sup['max_days_overdue'] ?? 0);
-            $lines[] = "Largest balance owed to **{$name}**: {$currency}{$bal} across {$invCount} bill(s) (oldest {$overdue} days overdue).";
+            $lines[] = "Largest balance owed to **{$name}**: {$bal} across {$invCount} bill(s) (oldest {$overdue} days overdue).";
         }
 
         $lines[] = $reconciled ? "Reconciled: Control account verified." : "Variance reported in payables ledger.";
@@ -332,21 +415,21 @@ class VerifiedSummaryBuilder
         $lines = [];
         if ($type === 'profit_and_loss') {
             $lines[] = "### Profit & Loss Statement";
-            $rev = number_format((float) ($summary['total_revenue'] ?? 0), 2);
-            $gp = number_format((float) ($summary['gross_profit'] ?? 0), 2);
-            $net = number_format((float) ($summary['net_income'] ?? 0), 2);
-            $lines[] = "- **Total Revenue:** {$currency}{$rev}\n- **Gross Profit:** {$currency}{$gp}\n- **Net Income:** {$currency}{$net}";
+            $rev = $this->formatAmount($summary['total_revenue'] ?? '0', $currency);
+            $gp = $this->formatAmount($summary['gross_profit'] ?? '0', $currency);
+            $net = $this->formatAmount($summary['net_income'] ?? '0', $currency);
+            $lines[] = "- **Total Revenue:** {$rev}\n- **Gross Profit:** {$gp}\n- **Net Income:** {$net}";
         } elseif ($type === 'balance_sheet') {
             $lines[] = "### Balance Sheet";
-            $assets = number_format((float) ($summary['total_assets'] ?? 0), 2);
-            $liab = number_format((float) ($summary['total_liabilities'] ?? 0), 2);
-            $eq = number_format((float) ($summary['total_equity'] ?? 0), 2);
-            $lines[] = "- **Total Assets:** {$currency}{$assets}\n- **Total Liabilities:** {$currency}{$liab}\n- **Total Equity:** {$currency}{$eq}";
+            $assets = $this->formatAmount($summary['total_assets'] ?? '0', $currency);
+            $liab = $this->formatAmount($summary['total_liabilities'] ?? '0', $currency);
+            $eq = $this->formatAmount($summary['total_equity'] ?? '0', $currency);
+            $lines[] = "- **Total Assets:** {$assets}\n- **Total Liabilities:** {$liab}\n- **Total Equity:** {$eq}";
         } else {
             $lines[] = "### Trial Balance";
-            $dr = number_format((float) ($summary['total_debit'] ?? 0), 2);
-            $cr = number_format((float) ($summary['total_credit'] ?? 0), 2);
-            $lines[] = "- **Total Debit:** {$currency}{$dr}\n- **Total Credit:** {$currency}{$cr}";
+            $dr = $this->formatAmount($summary['total_debit'] ?? '0', $currency);
+            $cr = $this->formatAmount($summary['total_credit'] ?? '0', $currency);
+            $lines[] = "- **Total Debit:** {$dr}\n- **Total Credit:** {$cr}";
         }
 
         return implode("\n\n", $lines);
@@ -355,14 +438,20 @@ class VerifiedSummaryBuilder
     protected function summarizeGst(array $data): string
     {
         $currency = $this->formatCurrency($data['currency'] ?? 'INR');
-        $taxable = number_format((float) ($data['total_taxable_value'] ?? 0), 2);
-        $cgst = number_format((float) ($data['total_cgst'] ?? 0), 2);
-        $sgst = number_format((float) ($data['total_sgst'] ?? 0), 2);
-        $liability = number_format((float) ($data['total_tax_liability'] ?? 0), 2);
+        $taxable = $this->formatAmount($data['total_taxable_value'] ?? '0', $currency);
+        $cgst = $this->formatAmount($data['total_cgst'] ?? '0', $currency);
+        $sgst = $this->formatAmount($data['total_sgst'] ?? '0', $currency);
+        $liability = $this->formatAmount($data['total_tax_liability'] ?? '0', $currency);
 
         $lines = [];
         $lines[] = "### Statutory GST Breakdown";
-        $lines[] = "- **Total Taxable Value:** {$currency}{$taxable}\n- **CGST:** {$currency}{$cgst}\n- **SGST:** {$currency}{$sgst}\n- **Total Tax Liability:** {$currency}{$liability}";
+        $lines[] = "- **Total Taxable Value:** {$taxable}\n- **CGST:** {$cgst}\n- **SGST:** {$sgst}";
+        foreach (['total_igst' => 'IGST', 'total_cess' => 'Cess'] as $field => $label) {
+            if (isset($data[$field])) {
+                $lines[1] .= "\n- **{$label}:** " . $this->formatAmount($data[$field], $currency);
+            }
+        }
+        $lines[1] .= "\n- **Total Tax Liability:** {$liability}";
 
         return implode("\n\n", $lines);
     }
@@ -372,17 +461,17 @@ class VerifiedSummaryBuilder
         $currency = $this->formatCurrency($data['currency'] ?? 'INR');
         $summary = $data['summary'] ?? [];
         $openCount = (int) ($summary['total_open_orders'] ?? 0);
-        $salesVal = $summary['total_sales_value'] !== null ? number_format((float) $summary['total_sales_value'], 2) : null;
-        $purchVal = $summary['total_purchase_value'] !== null ? number_format((float) $summary['total_purchase_value'], 2) : null;
+        $salesVal = $summary['total_sales_value'] !== null ? $this->formatAmount($summary['total_sales_value'], $currency) : null;
+        $purchVal = $summary['total_purchase_value'] !== null ? $this->formatAmount($summary['total_purchase_value'], $currency) : null;
 
         $lines = [];
         $lines[] = "### Open Orders & Fulfilment";
         $lines[] = "- **Total Open Orders:** {$openCount}";
         if ($salesVal !== null) {
-            $lines[] = "- **Open Sales Order Value:** {$currency}{$salesVal}";
+            $lines[] = "- **Open Sales Order Value:** {$salesVal}";
         }
         if ($purchVal !== null) {
-            $lines[] = "- **Open Purchase Order Value:** {$currency}{$purchVal}";
+            $lines[] = "- **Open Purchase Order Value:** {$purchVal}";
         }
 
         return implode("\n\n", $lines);
@@ -415,11 +504,11 @@ class VerifiedSummaryBuilder
         $summary = $data['summary'] ?? [];
         $pending = (int) ($summary['total_orders_pending'] ?? 0);
         $overdue = (int) ($summary['overdue_count'] ?? 0);
-        $val = number_format((float) ($summary['total_pending_value'] ?? 0), 2);
+        $val = $this->formatAmount($summary['total_pending_value'] ?? '0', $currency);
 
         $lines = [];
         $lines[] = "### Job Work Processing Status";
-        $lines[] = "- **Orders Pending:** {$pending}\n- **Overdue Orders:** {$overdue}\n- **Estimated Pending Value:** {$currency}{$val}";
+        $lines[] = "- **Orders Pending:** {$pending}\n- **Overdue Orders:** {$overdue}\n- **Estimated Pending Value:** {$val}";
 
         return implode("\n\n", $lines);
     }
@@ -430,13 +519,13 @@ class VerifiedSummaryBuilder
         $ref = $data['reference_no'] ?? '-';
         $party = $data['party']['name'] ?? 'Party';
         $date = $data['date'] ?? '-';
-        $total = number_format((float) ($data['grand_total'] ?? 0), 2);
+        $total = $this->formatAmount($data['grand_total'] ?? '0', $currency);
         $status = ucfirst($data['status'] ?? 'Active');
         $docType = ucwords(str_replace('_', ' ', $data['document_type'] ?? 'Document'));
 
         $lines = [];
         $lines[] = "### {$docType} Receipt: {$ref}";
-        $lines[] = "- **Status:** {$status}\n- **Party:** {$party}\n- **Document Date:** {$date}\n- **Grand Total:** {$currency}{$total}";
+        $lines[] = "- **Status:** {$status}\n- **Party:** {$party}\n- **Document Date:** {$date}\n- **Grand Total:** {$total}";
         if (!empty($data['pdf_url'])) {
             $lines[] = "*Official printable PDF is ready. Use the View PDF or Download buttons below to review directly in chat.*";
         }
@@ -452,9 +541,11 @@ class VerifiedSummaryBuilder
 
         $lines = [];
         $lines[] = "### Company Knowledge Profile";
-        $lines[] = "**Company:** {$companyName} ({$branchCount} active branch(es)).";
-        if (!empty($kw['return_policy']['approval_window_days'])) {
-            $lines[] = "Sales return window: {$kw['return_policy']['approval_window_days']} days.";
+        if (isset($kw['company'])) {
+            $lines[] = "**Company:** {$companyName} ({$branchCount} active branch(es) in scope).";
+        }
+        if (isset($kw['return_policy']['approval_window_days'])) {
+            $lines[] = "The return approval threshold is {$kw['return_policy']['approval_window_days']} days. Later returns require approval. The amount limit can also require approval within that period.";
         }
 
         return implode("\n\n", $lines);

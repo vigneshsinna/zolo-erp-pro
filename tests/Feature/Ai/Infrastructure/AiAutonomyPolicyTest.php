@@ -48,6 +48,7 @@ final class AiAutonomyPolicyTest extends TestCase
     {
         $service = app(AutonomyPolicyService::class);
         $default = $service->evaluate($this->context, 'purchase_order.create.v1');
+        $this->assertTrue($default['requires_signed_human_approval']);
         $this->assertSame('draft', $default['requested_level']);
         $this->assertFalse($default['automatic_execution_allowed']);
         $saved = $service->save($this->context, $this->actor->id, 'purchase_order.create.v1', [

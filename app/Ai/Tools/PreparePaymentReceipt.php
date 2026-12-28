@@ -83,6 +83,12 @@ final class PreparePaymentReceipt implements Tool
 
     public function handle(Request $request): string
     {
+        try {
+            app(\App\Ai\Services\PrepareOperationGuard::class)->assertAllowed($this->principal, 'payment_receipt.create.v1', 'sdk');
+        } catch (\Illuminate\Auth\Access\AuthorizationException) {
+            return json_encode(\App\Ai\Services\PrepareOperationGuard::deniedToolResponse(), JSON_THROW_ON_ERROR);
+        }
+
         $args = $request->all();
 
         $context = new CompanyContext(

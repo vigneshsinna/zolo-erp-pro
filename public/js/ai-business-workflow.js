@@ -3,15 +3,38 @@
     if (!window.zoloAiBusinessWorkflowConfig?.enabled || !window.zoloAiWorkspace) return;
 
     const ws = window.zoloAiWorkspace;
-    const panel = $('<section class="card mb-3 ai-business-knowledge-panel" aria-label="Business workflow timeline"></section>')
+    const panel = $('<section id="ai-business-workflow-panel" class="ai-business-knowledge-panel" aria-label="Business workflow timeline" hidden></section>')
         .insertBefore('#chat-messages');
-    const head = $('<div class="card-header d-flex align-items-center justify-content-between"></div>').appendTo(panel);
+    const head = $('<div class="ai-workflow-drawer-head d-flex align-items-center justify-content-between"></div>').appendTo(panel);
     head.append($('<strong></strong>').text('Business workflow plans'));
-    const refresh = $('<button type="button" class="btn btn-sm btn-outline-secondary">Refresh</button>').appendTo(head);
-    const content = $('<div class="card-body small"></div>').appendTo(panel);
-    const error = $('<div class="text-danger small" role="alert" hidden></div>').appendTo(panel);
+    const headActions = $('<div class="d-flex align-items-center"></div>').appendTo(head);
+    const refresh = $('<button type="button" class="btn btn-sm btn-outline-secondary mr-2">Refresh</button>').appendTo(headActions);
+    const closeBtn = $('<button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Close business workflow plans">Close</button>').appendTo(headActions);
+    const content = $('<div class="card-body small px-0 pb-0 pt-2"></div>').appendTo(panel);
+    const error = $('<div class="text-danger small mt-2" role="alert" hidden></div>').appendTo(panel);
     let current = null;
     let working = false;
+    let loaded = false;
+
+    const toggleBtn = $('<button type="button" id="btn-toggle-workflows" class="btn btn-sm ai-header-pill-btn" aria-controls="ai-business-workflow-panel" aria-expanded="false"></button>')
+        .append($('<i class="dripicons-checklist" aria-hidden="true"></i>'))
+        .append(' Plans');
+    const headerActions = $('.ai-header-actions');
+    if (headerActions.length) {
+        headerActions.prepend(toggleBtn);
+    }
+
+    function setPanelOpen(open) {
+        panel.prop('hidden', !open);
+        toggleBtn.attr('aria-expanded', String(open));
+        toggleBtn.toggleClass('is-active', open);
+        if (open && !loaded) {
+            loaded = true;
+            perform(showList);
+        }
+    }
+    toggleBtn.on('click', () => setPanelOpen(panel.prop('hidden')));
+    closeBtn.on('click', () => setPanelOpen(false));
 
     const processes = [
         {key: 'process.purchase_to_pay.v1', label: 'Purchase to pay'},
@@ -133,6 +156,9 @@
             item.append($('<strong></strong>').text(step.step_key.replaceAll('_', ' ')));
             item.append($('<div class="small text-muted"></div>')
                 .text(step.status + (step.action_key ? ' · ' + step.action_key : '')));
+            if (step.next_action && step.status !== 'completed') {
+                $('<p class="small mb-1"></p>').text(step.next_action).appendTo(item);
+            }
             if (step.kind === 'reviewed_action') {
                 item.append($('<p class="mb-1 small"></p>')
                     .text(step.proposal_id
@@ -217,8 +243,11 @@
 
     refresh.on('click', () => perform(showList));
     $(document).on('click', '#btn-new-thread, .thread-item', () => {
-        // Changing a chat does not grant access to another plan; refresh the actor-scoped list.
-        perform(showList);
+        // Changing a chat does not grant access to another plan; refresh only when drawer is open.
+        loaded = false;
+        if (!panel.prop('hidden')) {
+            loaded = true;
+            perform(showList);
+        }
     });
-    perform(showList);
 })(jQuery);

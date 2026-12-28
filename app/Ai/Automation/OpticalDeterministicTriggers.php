@@ -53,7 +53,10 @@ final class OpticalDeterministicTriggers
             'branch_id' => $branchId,
             'model_calls' => 0,
             'triggers' => [
-                'low_exact_power_stock' => $this->lowExactPowerStock($context->companyId, $branchId),
+                'low_exact_power_stock' => self::lowStockInMatrix(
+                    app(\App\Services\Optical\OpticalPowerMatrixService::class)->powerMatrix($context, $actorId)['cells'],
+                    $branchId,
+                ),
                 'unfilled_dealer_orders' => $this->unfilledDealerOrders($context->companyId, $branchId),
                 'grn_awaiting_bill' => $this->grnAwaitingBill($context->companyId, $branchId),
                 'dispatched_unbilled_lenses' => $this->dispatchedUnbilledLenses($context->companyId, $branchId),
@@ -65,56 +68,41 @@ final class OpticalDeterministicTriggers
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * Only consume reconciled quantities from the caller's authorized matrix.
+     * Never substitute the company product total for a store balance.
      */
-    private function lowExactPowerStock(int $companyId, ?int $branchId): array
+    public static function lowStockInMatrix(array $cells, int $branchId): array
     {
-        if (!Schema::hasTable('optical_lens_identities') || !Schema::hasTable('products')) {
-            return [];
+        $alerts = [];
+        foreach ($cells as $cell) {
+            $limit = (float) $cell['alert_quantity'];
+            if ($limit <= 0) {
+                continue;
+            }
+            foreach ($cell['stores'] as $store) {
+                if ((int) $store['branch_id'] !== $branchId || ($store['unreconciled'] ?? true)
+                    || !is_numeric($store['available'] ?? null) || (float) $store['available'] > $limit) {
+                    continue;
+                }
+                $alerts[] = [
+                    'optical_lens_identity_id' => $cell['identity_id'],
+                    'product_id' => $cell['product_id'],
+                    'warehouse_id' => $store['warehouse_id'],
+                    'product_name' => $cell['name'],
+                    'lens_family' => $cell['optical_spec']['lens_family'],
+                    'sph' => $cell['optical_spec']['sph'],
+                    'cyl' => $cell['optical_spec']['cyl'],
+                    'lr' => $cell['optical_spec']['lr'],
+                    'qty' => (float) $store['available'],
+                    'alert_quantity' => $limit,
+                ];
+                if (count($alerts) >= 25) {
+                    return $alerts;
+                }
+            }
         }
 
-        $query = DB::table('optical_lens_identities as oli')
-            ->join('products as p', 'p.id', '=', 'oli.product_id')
-            ->where('oli.company_id', $companyId)
-            ->where('p.company_id', $companyId)
-            ->where('p.is_active', true)
-            ->where('p.alert_quantity', '>', 0)
-            ->whereColumn('p.qty', '<=', 'p.alert_quantity');
-
-        if ($branchId !== null && Schema::hasTable('product_warehouse')) {
-            $query->leftJoin('product_warehouse as pw', 'pw.product_id', '=', 'p.id')
-                ->leftJoin('warehouses as w', 'w.id', '=', 'pw.warehouse_id')
-                ->where(function ($q) use ($branchId): void {
-                    $q->where('w.branch_id', $branchId)->orWhereNull('pw.id');
-                });
-        }
-
-        return $query->select([
-            'oli.id as optical_lens_identity_id',
-            'oli.product_id',
-            'p.name as product_name',
-            'oli.lens_family',
-            'oli.sph',
-            'oli.cyl',
-            'oli.lr',
-            'p.qty',
-            'p.alert_quantity',
-        ])
-            ->limit(25)
-            ->get()
-            ->map(static fn (object $row): array => [
-                'optical_lens_identity_id' => (int) $row->optical_lens_identity_id,
-                'product_id' => (int) $row->product_id,
-                'product_name' => (string) $row->product_name,
-                'lens_family' => $row->lens_family,
-                'sph' => $row->sph,
-                'cyl' => $row->cyl,
-                'lr' => $row->lr,
-                'qty' => (float) $row->qty,
-                'alert_quantity' => (float) $row->alert_quantity,
-                'suggested_action' => 'purchase_order.create.v1',
-            ])
-            ->all();
+        return $alerts;
     }
 
     /**

@@ -269,7 +269,11 @@ final class TaskCorrectionService
             $old = $service->getOwned($principal, $task['linked_proposal_id']);
             $proposal = $service->applyChangeRequest($principal, $old['id'], $evaluation->validatedSlots, (int) $old['version'], reuseUnchanged: true, allowSuperseded: true);
         } else {
-            $proposal = $service->create($principal, $task['action_key'], $evaluation->validatedSlots, $task['thread_id']);
+            $handoff = $task['action_key'] === PurchasePreparationHandoffService::ACTION_KEY
+                && (json_decode($current['provenance_json'] ?? '{}', true)['skill']['id'] ?? null) === 'po-prepare';
+            $proposal = $handoff
+                ? app(PurchasePreparationHandoffService::class)->prepareWorkflowProposal($principal, $current, $evaluation->validatedSlots)
+                : $service->create($principal, $task['action_key'], $evaluation->validatedSlots, $task['thread_id']);
             $this->taskState->linkProposal($task['id'], $proposal['id']);
         }
         return ['status' => 'proposal_created', 'task_id' => $task['id'], 'task_revision' => (int) $task['revision'],

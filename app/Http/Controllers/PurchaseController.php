@@ -1275,6 +1275,10 @@ class PurchaseController extends Controller
     {
         $role = Role::find($this->effectiveRoleId());
         if($role->hasPermissionTo('purchases-edit')){
+            $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class);
+            abort_unless($context, 403);
+            Purchase::visibleIn($context)->findOrFail($id);
+
             return redirect()->route('purchases.index', ['edit' => $id]);
         }
         else

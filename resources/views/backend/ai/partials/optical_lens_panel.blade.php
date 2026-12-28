@@ -4,7 +4,8 @@
 @endphp
 
 <section id="ai-optical-lens-panel"
-         class="desk-card-wrapper ai-optical-panel d-print-none"
+         class="ai-optical-panel d-print-none"
+         hidden
          data-optical-profile="{{ $opticalContext['profile'] ?? 'opticals_lens_supplier' }}"
          data-optical-subtype="{{ $profileSubtype }}"
          data-optical-lab="{{ $isLabCompany ? '1' : '0' }}">
@@ -24,7 +25,7 @@
                     id="ai-optical-toggle-btn"
                     aria-expanded="false"
                     aria-controls="ai-optical-panel-body">
-                Toggle Optical Grid
+                Open lens grid
             </button>
         </div>
     </div>

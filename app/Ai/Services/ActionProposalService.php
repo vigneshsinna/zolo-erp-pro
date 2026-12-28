@@ -26,8 +26,12 @@ final class ActionProposalService
         ?string $threadId = null,
         string $sourceChannel = 'internal',
         ?string $sourceClientBindingId = null,
+        bool $minimal = false,
     ): array {
+        $guardChannel = $principal->turnScope?->channel ?? $sourceChannel;
+        $principal = app(PrepareOperationGuard::class)->assertAllowed($principal, $key, $guardChannel, requireToolAllowlist: false);
         $definition = $this->security->definition($key, $principal);
+        app(ActionReadinessService::class)->enforce($principal, $key, $slots, $threadId, $minimal);
         $validated = $this->security->validate($definition, $slots);
         $preview = $this->preview($definition, $validated, $this->security->context($principal));
         $now = now('UTC');
@@ -88,18 +92,37 @@ final class ActionProposalService
     ): array {
         $allowedStatuses = $allowSuperseded ? ['pending', 'approved', 'superseded'] : ['pending', 'approved'];
         $old = $this->getOwned($principal, $id);
+        if (($old['source_channel'] ?? null) === 'guided') {
+            throw ValidationException::withMessages(['proposal' => 'Reject and revise this proposal from its original task.']);
+        }
+        if (($old['source_channel'] ?? null) === 'handoff') {
+            if (!config('erp_ai.preparation_handoff_enabled') || app(AiFeatureGate::class)->isReadOnly($principal->companyId)) {
+                throw new AuthorizationException('Purchase preparation is disabled.');
+            }
+            $principal = app(PrepareOperationGuard::class)->assertAllowed(
+                $principal, $old['action_key'], $principal->turnScope?->channel ?? 'handoff',
+            );
+        }
         if ((int) $old['version'] !== $expectedVersion || !in_array($old['status'], $allowedStatuses, true)) {
             throw ValidationException::withMessages(['proposal' => 'The proposal changed or cannot be edited.']);
         }
 
         $definition = $this->security->definition($old['action_key'], $principal);
         $base = json_decode($old['payload_json'], true, flags: JSON_THROW_ON_ERROR);
+        if ($old['action_key'] === 'setup.customer.update.v1') {
+            if (isset($changes['customer_id']) && (int) $changes['customer_id'] !== (int) $base['customer_id']) {
+                throw ValidationException::withMessages(['customer_id' => 'Start a separate draft for another customer.']);
+            }
+            // The command stores normalized updates inside a nested payload. Input validation expects flat fields.
+            $base = ['customer_id' => $base['customer_id']] + $base['updates'];
+        }
         $input = array_replace($base, $changes);
         if ($old['action_key'] === 'purchase_order.create.v1'
             && array_intersect(array_keys($changes), ['payment_terms_type', 'credit_days', 'date']) !== []
             && !array_key_exists('due_date', $changes)) {
             unset($input['due_date']);
         }
+        app(ActionReadinessService::class)->enforce($principal, $old['action_key'], $input, $old['thread_id']);
         $validated = $this->security->validate($definition, $input);
         $preview = $this->preview($definition, $validated, $this->security->context($principal));
         if ($reuseUnchanged && $old['status'] !== 'superseded' && $old['expires_at'] > now('UTC')->toDateTimeString()

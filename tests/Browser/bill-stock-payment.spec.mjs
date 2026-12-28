@@ -133,13 +133,20 @@ try {
         const view = page.locator('.btn-side-view').first();
         if (await view.count()) {
             await view.click();
-            const dialog = page.locator(kind === 'sales' ? '#sale-details' : '#purchase-details');
-            await dialog.waitFor({state: 'visible'});
-            assert.equal(await dialog.locator('.command-center-detail-actions .bill-payment-action').isVisible(), true);
-            assert.equal(await dialog.locator(kind === 'sales' ? '#sale-content .bill-payment-action' : '#purchase-content .bill-payment-action').count(), 0);
-            await page.waitForFunction(selector => !window.jQuery(selector).data('bs.modal')?._isTransitioning, kind === 'sales' ? '#sale-details' : '#purchase-details');
-            await dialog.evaluate(node => window.jQuery(node).modal('hide'));
-            await dialog.waitFor({state: 'hidden'});
+            const desk = page.locator('#comm-entry-workspace.is-view-mode');
+            await desk.waitFor({state: 'visible'});
+            assert.equal(await page.locator('#entry-form-method').inputValue(), 'GET');
+            assert.equal(await page.locator('#btn-form-save').isVisible(), false);
+            assert.equal(await page.locator('#btn-view-to-edit').isVisible(), true);
+            assert.equal(await page.locator('#btn-form-save').evaluate(button => {
+                let reachedHandler = false;
+                const probe = () => { reachedHandler = true; };
+                button.form.addEventListener('submit', probe);
+                const allowed = button.form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
+                button.form.removeEventListener('submit', probe);
+                return !allowed && !reachedHandler;
+            }), true);
+            await page.goto(base + '/' + kind + '?new=1', {waitUntil: 'networkidle'});
         }
         const result = await page.evaluate(() => {
             const grid = window.commandCenterGrid, [first, second] = grid.products;

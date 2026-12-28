@@ -16,7 +16,7 @@ try {
     const fixturePages = [];
     if (process.env.DOCUMENT_LAYOUT_FIXTURES) {
         for (const [kind, form, save] of [['return','form.sale-return-form','#submit-button'],
-            ['return_purchase','form.payment-form','#submit-button'], ['compliance-return','#return-form','#return-form > button[type=submit]'],
+            ['return_purchase','form.payment-form','#submit-button'], ['compliance-return','#return-entry-form','#btn-return-save'],
             ['sale-edit','#payment-form','#submit-button'], ['purchase-edit','#purchase-form','#submit-button'],
             ['quotation-edit','#payment-form','#submit-button'], ['transfer-edit','#transfer-form','#submit-button'],
             ['adjustment-edit','#adjustment-form','#submit-button'], ['return-edit','#payment-form','#submit-button'],
@@ -39,7 +39,7 @@ try {
             ['quotation','/quotations/create','#quotation-form','#submit-button'],
             ['transfer','/transfers/create','#transfer-form','#submit-button'],
             ['adjustment','/qty_adjustment/create','#adjustment-form','#submit-button'],
-            ['purchase-existing-edit','/purchases/1/edit','#purchase-form','#submit-button'],
+            ['purchase-existing-edit','/purchases/1/edit','#purchase-entry-form','#btn-form-save'],
             ['voucher','/accounting/voucher/entry','#voucherEntryForm','#btnSaveVoucher'],
             ['voucher-hub','/accounting/vouchers','#accounting-voucher-form','#post-voucher'],
             ...fixturePages,
@@ -47,6 +47,13 @@ try {
             if (process.env.DOCUMENT_KIND && process.env.DOCUMENT_KIND !== kind) continue;
             const response = await page.goto(BASE + route, {waitUntil:'domcontentloaded',timeout:60000});
             assert.equal(response.status(), 200, route);
+            const entryUrl = page.url().split('?')[0];
+            if (kind === 'purchase-existing-edit') {
+                assert.equal(entryUrl, BASE + '/purchases');
+                assert.equal(new URL(page.url()).searchParams.get('edit'), '1');
+            } else {
+                assert.equal(entryUrl, BASE + route.split('?')[0]);
+            }
             await page.locator('#loader').waitFor({state:'hidden'});
             await page.waitForFunction(() => [...document.querySelectorAll('link[rel=stylesheet],link[as=style]')]
                 .filter(link=>link.href.startsWith(location.origin+'/')).every(link=>link.disabled||link.sheet),null,{timeout:60000});
@@ -56,11 +63,15 @@ try {
             assert(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), kind+' page scroll');
             if (kind==='voucher') {
                 assert(await onScreen('#btnAddRow'), 'voucher Add Line stays visible');
-                for (const hint of await page.locator('.optech-shortcut-banner > span').all()) {
+                await page.locator('.voucher-shortcuts summary').click();
+                const hints = await page.locator('.voucher-shortcuts li').all();
+                assert(hints.length > 0);
+                for (const hint of hints) {
                     assert(await hint.evaluate(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}), 'voucher shortcut hint stays visible');
                 }
+                await page.locator('.voucher-shortcuts summary').click();
                 const add=await page.locator('#btnAddRow').boundingBox();
-                const footer=await page.locator('.optech-footer-card').boundingBox();
+                const footer=await page.locator('.voucher-review').boundingBox();
                 assert(add.y+add.height<=footer.y, 'voucher Add Line does not overlap remarks');
             }
             for (const details of await page.locator(form+' details.document-secondary-fields').all()) {
@@ -78,7 +89,7 @@ try {
             const after = await page.evaluate(() => document.activeElement.id || document.activeElement.name);
             if (await first.evaluate(e=>e.tagName==='TEXTAREA')) assert.equal(after, before, kind+' notes retain native Enter');
             else if (!(await first.evaluate(e=>e.classList.contains('date')))) assert.notEqual(after, before, kind+' Enter advances '+JSON.stringify(await page.locator(':focus').evaluate(e=>({element:e.outerHTML.slice(0,180),keyboard:!!document.querySelector('script[src*="document-keyboard"]'),modal:!!document.querySelector('dialog[open],.modal.show,[data-owns-keys]')}))));
-            assert.equal(page.url().split('?')[0], BASE+route.split('?')[0], kind+' Enter never posts');
+            assert.equal(page.url().split('?')[0], entryUrl, kind+' Enter never posts');
             const focused = await page.locator(':focus').elementHandle();
             await page.keyboard.press('Tab');
             await page.keyboard.press('Shift+Tab');

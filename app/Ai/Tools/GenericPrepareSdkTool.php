@@ -7,6 +7,8 @@ namespace App\Ai\Tools;
 use App\Ai\Capabilities\CapabilityDescriptor;
 use App\Ai\Capabilities\CapabilityDispatcher;
 use App\Ai\DTOs\AiPrincipal;
+use App\Ai\Services\PrepareOperationGuard;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Contracts\Tool;
@@ -54,15 +56,24 @@ final readonly class GenericPrepareSdkTool implements Tool
     public function handle(Request $request): string
     {
         try {
-            $result = $this->dispatcher->dispatch(
+            $guardedPrincipal = app(PrepareOperationGuard::class)->assertAllowed(
                 principal: $this->principal,
+                capabilityKey: $this->descriptor->capabilityKey,
+                channel: 'sdk',
+                requireTurnScope: $this->principal->turnScope !== null,
+            );
+            $result = $this->dispatcher->dispatch(
+                principal: $guardedPrincipal,
                 channel: 'sdk',
                 capabilityKey: $this->descriptor->capabilityKey,
                 operation: 'prepare',
                 arguments: $request->all(),
+                requireTurnScope: $this->principal->turnScope !== null,
             );
 
             return json_encode($result, JSON_THROW_ON_ERROR);
+        } catch (AuthorizationException) {
+            return json_encode(PrepareOperationGuard::deniedToolResponse(), JSON_THROW_ON_ERROR);
         } catch (ValidationException $e) {
             return json_encode([
                 'status' => 'needs_input',

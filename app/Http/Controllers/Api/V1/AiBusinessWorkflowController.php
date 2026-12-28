@@ -52,10 +52,11 @@ final class AiBusinessWorkflowController extends Controller
         $inputs = $request->validate([
             'process_id' => 'required|string|max:150',
             'thread_id' => 'nullable|uuid', 'task_id' => 'nullable|uuid',
+            'shared_dependency' => 'sometimes|array:confirmed,field,tasks',
         ]);
         return response()->json($this->planner->start(
             $this->principal($request), $inputs['process_id'],
-            $inputs['thread_id'] ?? null, $inputs['task_id'] ?? null,
+            $inputs['thread_id'] ?? null, $inputs['task_id'] ?? null, $inputs['shared_dependency'] ?? null,
         ), 201);
     }
 

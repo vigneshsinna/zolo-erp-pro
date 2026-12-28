@@ -164,6 +164,30 @@ return [
                 ],
             ],
             'gemini' => [
+                'gemini-4-hydrogen' => [
+                    'input_token' => '0.00000150',
+                    'output_token' => '0.00000750',
+                    'image' => '0.00000000',
+                    'audio_second' => '0.00000000',
+                ],
+                'gemini-3.5-flash-lite' => [
+                    'input_token' => '0.00000030',
+                    'output_token' => '0.00000250',
+                    'image' => '0.00000000',
+                    'audio_second' => '0.00000000',
+                ],
+                'gemini-4-neon' => [
+                    'input_token' => '0.00000300',
+                    'output_token' => '0.00001500',
+                    'image' => '0.00000000',
+                    'audio_second' => '0.00000000',
+                ],
+                'gemini-4-carbon' => [
+                    'input_token' => '0.00000400',
+                    'output_token' => '0.00002000',
+                    'image' => '0.00000000',
+                    'audio_second' => '0.00000000',
+                ],
                 'gemini-1.5-flash' => [
                     'input_token' => '0.000000075',
                     'output_token' => '0.00000030',

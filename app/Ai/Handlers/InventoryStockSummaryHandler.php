@@ -25,7 +25,7 @@ class InventoryStockSummaryHandler implements ErpToolHandlerInterface
 
     public function description(): string
     {
-        return 'Get authorised stock availability summary, on-hand, reserved, and available quantities by unit for the active company and warehouse.';
+        return 'Get on-hand, reserved and available stock by unit. For a branch total or all warehouses, use only {"limit":10} without product or warehouse filters. Never invent IDs, pass nulls or use a branch ID as warehouse_id.';
     }
 
     public function risk(): string
@@ -50,7 +50,7 @@ class InventoryStockSummaryHandler implements ErpToolHandlerInterface
                 'warehouse_id' => [
                     'type' => 'integer',
                     'minimum' => 1,
-                    'description' => 'Optional warehouse ID to scope stock availability to a specific warehouse.',
+                    'description' => 'Only for an explicitly identified single warehouse. Omit for totals across warehouses.',
                 ],
                 'below_reorder_only' => [
                     'type' => 'boolean',

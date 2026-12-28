@@ -131,6 +131,19 @@
     padding-top: 8px;
 }
 
+@media screen and (min-width: 992px) {
+    #voucherEntryForm .voucher-entry-lines {
+        max-height: max(110px, calc(100dvh - 615px));
+        overflow-y: auto;
+    }
+}
+
+@media screen and (min-width: 992px) and (max-height: 760px) {
+    #voucherEntryForm .desk-card-wrapper { padding-block: 6px !important; margin-bottom: 5px !important; }
+    #voucherEntryForm .voucher-review textarea { min-height: 40px; height: 40px; }
+    #voucherEntryForm .voucher-entry-actions { margin-top: 3px; padding-top: 4px; }
+}
+
 @media (max-width: 767px) {
     .voucher-review { grid-template-columns: minmax(0, 1fr); }
     .voucher-entry-actions .btn { flex: 1; }

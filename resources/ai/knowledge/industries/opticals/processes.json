@@ -13,12 +13,24 @@
       "profiles": ["opticals"],
       "subtypes": ["wholesale_distributor", "lens_manufacturing", "optical_retail"],
       "requires_capabilities": ["purchase_bill.create.v1"],
-      "summary": "Direct optical stock lens purchase bill with exact power identity and confirmed physical receipt",
-      "source_refs": ["app/Ai/Adapters/PurchaseBillPreviewAdapter.php"],
+      "summary": "Confirm the supplier, exact stock lens and physical receipt before preparing a direct goods bill. No purchase order is required.",
+      "source_refs": ["app/Ai/Adapters/PurchaseBillPreviewAdapter.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php", "app/Ai/Adapters/ProductSetupPreviewAdapter.php"],
       "steps": [
-        {"id": "resolve_lens_and_supplier", "kind": "read_or_clarify", "depends_on": []},
-        {"id": "purchase_bill", "kind": "reviewed_action", "action_key": "purchase_bill.create.v1", "depends_on": ["resolve_lens_and_supplier"]}
-      ]
+        {
+          "id": "resolve_lens_and_supplier",
+          "kind": "read_or_clarify",
+          "depends_on": []
+        },
+        {
+          "id": "purchase_bill",
+          "kind": "reviewed_action",
+          "action_key": "purchase_bill.create.v1",
+          "depends_on": ["resolve_lens_and_supplier"]
+        }
+      ],
+      "policy_refs": ["policy.tax_determination.v1", "policy.direct_commercial_routes.v1", "policy.opticals.exact_power_identity.v1", "policy.opticals.uom_conversion.v1"],
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.opticals.direct_stock_sale.v1",
@@ -32,12 +44,24 @@
       "profiles": ["opticals"],
       "subtypes": ["wholesale_distributor", "lens_manufacturing", "optical_retail"],
       "requires_capabilities": ["sales_invoice.create.v1"],
-      "summary": "Direct optical wholesale dealer invoice without mandatory SO or Rx lab job",
-      "source_refs": ["app/Services/Commercial/CommercialApplicationService.php"],
+      "summary": "Resolve the dealer and exact lens identity for a direct stock invoice. A sales order or Rx lab job is not a prerequisite.",
+      "source_refs": ["app/Services/Commercial/CommercialApplicationService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php", "app/Ai/Adapters/ProductSetupPreviewAdapter.php"],
       "steps": [
-        {"id": "resolve_lens_and_dealer", "kind": "read_or_clarify", "depends_on": []},
-        {"id": "sales_invoice", "kind": "reviewed_action", "action_key": "sales_invoice.create.v1", "depends_on": ["resolve_lens_and_dealer"]}
-      ]
+        {
+          "id": "resolve_lens_and_dealer",
+          "kind": "read_or_clarify",
+          "depends_on": []
+        },
+        {
+          "id": "sales_invoice",
+          "kind": "reviewed_action",
+          "action_key": "sales_invoice.create.v1",
+          "depends_on": ["resolve_lens_and_dealer"]
+        }
+      ],
+      "policy_refs": ["policy.tax_determination.v1", "policy.credit_control.v1", "policy.direct_commercial_routes.v1", "policy.opticals.exact_power_identity.v1", "policy.opticals.uom_conversion.v1", "policy.opticals.register_review.v1"],
+      "impacted_workflows": ["process.opticals.direct_stock_sale.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.opticals.multistore_replenishment.v1",
@@ -51,12 +75,24 @@
       "profiles": ["opticals"],
       "subtypes": ["wholesale_distributor", "lens_manufacturing"],
       "requires_capabilities": ["stock_transfer.create.v1"],
-      "summary": "Authorized multi-store power-wise stock check followed by same-GST transfer or purchase replenishment",
-      "source_refs": ["app/Services/Inventory/InventoryAvailabilityService.php"],
+      "summary": "Check authorized stores and exact lens availability before an eligible internal transfer. Purchase replenishment is outside this step sequence.",
+      "source_refs": ["app/Services/Inventory/InventoryAvailabilityService.php", "app/Ai/Adapters/ExtendedActionAdapter.php", "app/Ai/Knowledge/BusinessWorkflowProgress.php", "app/Services/Optical/OpticalTransferPolicyService.php", "app/Services/Optical/OpticalPowerMatrixService.php"],
       "steps": [
-        {"id": "check_authorized_stores", "kind": "read_only_validation", "depends_on": []},
-        {"id": "stock_transfer", "kind": "reviewed_action", "action_key": "stock_transfer.create.v1", "depends_on": ["check_authorized_stores"]}
-      ]
+        {
+          "id": "check_authorized_stores",
+          "kind": "read_only_validation",
+          "depends_on": []
+        },
+        {
+          "id": "stock_transfer",
+          "kind": "reviewed_action",
+          "action_key": "stock_transfer.create.v1",
+          "depends_on": ["check_authorized_stores"]
+        }
+      ],
+      "policy_refs": ["policy.stock_transfer_authorization.v1", "policy.opticals.exact_power_identity.v1", "policy.opticals.uom_conversion.v1", "policy.opticals.cross_store_tax.v1"],
+      "impacted_workflows": ["process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.opticals.rx_lab_job.v1",
@@ -70,15 +106,41 @@
       "profiles": ["opticals"],
       "subtypes": ["lens_manufacturing"],
       "requires_capabilities": ["sales_order.create.v1", "delivery_challan.create.v1", "sales_invoice.create.v1"],
-      "summary": "Optional custom Rx lab processing: dealer order, verified Rx spec, production/job-work QC, dispatch, and invoice",
-      "source_refs": ["app/Services/Industry/IndustryCatalog.php", "app/Services/Commercial/OrderLifecycleService.php"],
+      "summary": "The proposed route links a sales order, QC checkpoint, challan and invoice. Actual Rx job creation, processing and QC evidence must be verified separately.",
+      "source_refs": ["app/Services/Industry/IndustryCatalog.php", "app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Knowledge/BusinessWorkflowProgress.php", "app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Services/Optical/OpticalRxJobService.php", "app/Models/OpticalRxJob.php"],
       "steps": [
-        {"id": "verify_rx_spec", "kind": "read_or_clarify", "depends_on": []},
-        {"id": "sales_order", "kind": "reviewed_action", "action_key": "sales_order.create.v1", "depends_on": ["verify_rx_spec"]},
-        {"id": "qc_release", "kind": "read_only_validation", "depends_on": ["sales_order"]},
-        {"id": "dispatch", "kind": "reviewed_action", "action_key": "delivery_challan.create.v1", "depends_on": ["qc_release"]},
-        {"id": "invoice", "kind": "reviewed_action", "action_key": "sales_invoice.create.v1", "depends_on": ["dispatch"]}
-      ]
+        {
+          "id": "verify_rx_spec",
+          "kind": "read_or_clarify",
+          "depends_on": []
+        },
+        {
+          "id": "sales_order",
+          "kind": "reviewed_action",
+          "action_key": "sales_order.create.v1",
+          "depends_on": ["verify_rx_spec"]
+        },
+        {
+          "id": "qc_release",
+          "kind": "read_only_validation",
+          "depends_on": ["sales_order"]
+        },
+        {
+          "id": "dispatch",
+          "kind": "reviewed_action",
+          "action_key": "delivery_challan.create.v1",
+          "depends_on": ["qc_release"]
+        },
+        {
+          "id": "invoice",
+          "kind": "reviewed_action",
+          "action_key": "sales_invoice.create.v1",
+          "depends_on": ["dispatch"]
+        }
+      ],
+      "policy_refs": ["policy.opticals.exact_power_identity.v1", "policy.opticals.wearer_privacy.v1", "policy.opticals.no_clinical_inference.v1"],
+      "impacted_workflows": ["process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

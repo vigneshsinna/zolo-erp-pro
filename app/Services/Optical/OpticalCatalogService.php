@@ -20,6 +20,75 @@ use Illuminate\Validation\ValidationException;
  */
 final class OpticalCatalogService
 {
+    /** Stock lenses only. Never infer a missing power, eye, coating or alternate SKU. */
+    public function saleCandidates(CompanyContext $context, string $query, string $eye, array $spec, ?int $customerId = null): array
+    {
+        if ($query === '' || !Schema::hasTable('optical_lens_identities')) {
+            return [];
+        }
+        $company = $context->companyId;
+        $like = '%'.addcslashes($query, '\\%_').'%';
+        $lenses = DB::table('optical_lens_identities as lens')
+            ->join('products as p', 'p.id', '=', 'lens.product_id')
+            ->join('units as u', 'u.id', '=', DB::raw('COALESCE(p.sale_unit_id, p.unit_id)'))
+            ->where('lens.company_id', $company)->where('p.company_id', $company)->where('u.company_id', $company)
+            ->where('lens.is_active', true)->where('p.is_active', true)->where('u.is_active', true)
+            ->where('lens.lens_form', 'finished_stock')->whereNull('lens.variant_id')
+            ->where('p.type', 'standard')
+            ->where(fn ($q) => $q->whereNull('p.is_variant')->orWhere('p.is_variant', false))
+            ->where(fn ($q) => $q->whereNull('p.is_batch')->orWhere('p.is_batch', false))
+            ->where(fn ($q) => $q->whereNull('p.is_imei')->orWhere('p.is_imei', false))
+            ->where(fn ($q) => $q->where('lens.lr', $eye)->orWhereNull('lens.lr'));
+        $hasTypes = Schema::hasColumn('products', 'product_type_id') && Schema::hasTable('product_types');
+        $lenses->where(function ($q) use ($company, $like, $query, $hasTypes, $context, $customerId) {
+            $q->where('p.name', 'like', $like)->orWhere('p.code', $query)
+                ->orWhere('lens.lens_family', 'like', $like)->orWhere('lens.coating', 'like', $like);
+            if ($hasTypes) {
+                $q->orWhereIn('p.product_type_id', DB::table('product_types')->where('company_id', $company)
+                    ->where('is_active', true)->where('name', 'like', $like)->select('id'));
+            }
+            if ($customerId && OpticalRegisterRules::key($query) !== '') {
+                $q->orWhereIn('p.id', app(OpticalRegisterRules::class)->approved($context)
+                    ->where('m.customer_id', $customerId)->where('m.type_key', OpticalRegisterRules::key($query))->select('m.product_id'));
+            }
+            // Handwritten TYPE often spans family, treatment and coating columns.
+            // All tokens must occur on the same SKU. Powers are filtered separately below.
+            $parts = array_slice(array_filter(explode(' ', OpticalRegisterRules::key($query))), 0, 6);
+            if (count($parts) > 1) {
+                $q->orWhere(function ($q) use ($parts) {
+                    foreach ($parts as $part) {
+                        $q->where(fn ($token) => $token->where('p.name', 'like', "%$part%")
+                            ->orWhere('p.code', 'like', "%$part%")->orWhere('lens.lens_family', 'like', "%$part%")
+                            ->orWhere('lens.coating', 'like', "%$part%")->orWhere('lens.lens_material', 'like', "%$part%"));
+                    }
+                });
+            }
+            if (preg_match('/^prog$/i', $query)) {
+                $q->orWhere('lens.lens_family', 'like', 'progressive%');
+            }
+            $alias = ProductAliasService::normalize($query);
+            if ($alias !== '' && Schema::hasTable('product_aliases')) {
+                $q->orWhereIn('p.id', app(ProductAliasService::class)->visible($context, 'customer', $customerId)
+                    ->where('normalized_name', $alias)->select('product_id'));
+            }
+        });
+        foreach (['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve'] as $field) {
+            if ($spec[$field] !== null) {
+                $lenses->where('lens.'.$field, $spec[$field]);
+            } elseif (in_array($field, ['cyl', 'axis', 'addition'], true)) {
+                $lenses->whereNull('lens.'.$field);
+            }
+        }
+        return $lenses->orderBy('lens.id')->limit(30)
+            ->get(['lens.*', 'p.name', 'p.code', 'p.price', 'p.is_diffPrice', 'u.id as sale_uom', 'u.unit_name'])
+            ->map(static fn ($lens) => [
+                'id' => $lens->id, 'product_id' => $lens->product_id,
+                'name' => $lens->name, 'code' => $lens->code, 'price' => $lens->price, 'unit' => $lens->unit_name, 'unit_id' => $lens->sale_uom,
+                'warehouse_pricing' => (bool) $lens->is_diffPrice,
+                'spec' => OpticalSpecNormalizer::normalizeSpec((array) $lens)['canonical'],
+            ])->all();
+    }
+
     public function registerIdentity(CompanyContext $context, Product $product, array $spec, ?int $variantId = null): object
     {
         if ((int) $product->company_id !== $context->companyId) {

@@ -282,6 +282,10 @@ final class BootstrapCompanyCreationTest extends TestCase
         $this->assertTrue($readiness['checklist']['main_branch']['passed']);
         $this->assertTrue($readiness['checklist']['chart_of_accounts']['passed']);
 
+        $args = ['company' => $companyId, 'branch' => $branch->id, 'year' => $fy->id, 'actor' => $this->adminUser->id];
+        $this->artisan('ai:setup-readiness', $args)->expectsOutputToContain('"is_ready_for_billing":true')->assertSuccessful();
+        $this->artisan('ai:setup-readiness', ['actor' => $this->regularUser->id] + $args)->assertFailed();
+
         // Mode B: Create additional Branch and Warehouse
         $branchPreviewAdapter = app(BranchSetupPreviewAdapter::class);
         $branchCommandAdapter = app(BranchSetupCommandAdapter::class);

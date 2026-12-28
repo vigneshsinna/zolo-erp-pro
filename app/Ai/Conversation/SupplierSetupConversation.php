@@ -87,6 +87,12 @@ final class SupplierSetupConversation
                     ['skipped_groups' => $skipGroups, 'gst_status' => $gstStatus]]]);
         }
         $issue = $applied['evaluation']->firstBlockingIssue();
+        if ($issue && \App\Ai\Planning\BatchIntake::enabled($principal->companyId)) {
+            $check = app(\App\Ai\Services\ActionReadinessService::class)->inspect($principal, self::KEY,
+                json_decode($task['slots_json'], true, flags: JSON_THROW_ON_ERROR), $task['thread_id']);
+            return $this->result($task, 'needs_input', $check['ready_to_stage'] ? $issue->reason : $check['next_action'])
+                + ['readiness' => $check];
+        }
         if ($issue) {
             $message = $issue->field === 'name' && empty($slots['name']) && empty($changes['name'])
                 ? 'What is the supplier’s name? You can type, dictate, record, or attach a photo.'

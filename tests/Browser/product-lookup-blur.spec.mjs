@@ -28,7 +28,10 @@ try {
         assert.ok(start >= 0, `${kind} change handler exists`);
         const end = source.indexOf("        $input.on('keydown'", start);
         assert.ok(end > start);
-        const binding = source.slice(start, end);
+        const cache = source.indexOf('    function ensureProductCached(');
+        const cacheEnd = source.indexOf('    window.ensureProductCached =', cache);
+        assert.ok(cache >= 0 && cacheEnd > cache);
+        const binding = source.slice(cache, cacheEnd) + source.slice(start, end);
         for (const scenario of ['local', 'alias', 'unknown', 'error', 'changed-input', 'changed-party']) {
             responseMode = scenario.startsWith('changed-') ? 'delayed' : scenario;
             const before = calls, alertCount = alerts.length;

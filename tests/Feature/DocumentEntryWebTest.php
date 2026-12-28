@@ -64,6 +64,12 @@ class DocumentEntryWebTest extends TestCase
         config(['compliance.enabled' => true]);
         foreach (['', '?orders=1', '?returns=1'] as $query) {
             $html = $this->get($path . $query)->assertOk()->getContent();
+            // Compliance returns now render in the sales workspace, not the redirect endpoint.
+            if ($kind === 'sale' && $query === '?returns=1' && getenv('ERP_EXPORT_DOCUMENT_LAYOUT') === '1') {
+                if (!is_dir(base_path('scratch'))) mkdir(base_path('scratch'), 0777, true);
+                $this->assertStringContainsString('id="return-entry-form"', $html);
+                file_put_contents(base_path('scratch/document-compliance-return-fixture.html'), $html);
+            }
             $grid = strpos($html, 'window.commandCenterGrid = {');
             $this->assertNotFalse($grid, $path . $query);
             $this->assertGreaterThan($grid, strpos($html, 'js/command-center-form.js'), $path . $query);
@@ -71,7 +77,7 @@ class DocumentEntryWebTest extends TestCase
         }
     }
 
-    private function ensureSamplePurchase(): void
+    private function createSamplePurchase(): int
     {
         $supplier = DB::table('suppliers')->where('company_id', 1)->first();
         if (!$supplier) {
@@ -92,65 +98,65 @@ class DocumentEntryWebTest extends TestCase
             $supplierId = $supplier->id;
         }
 
-        if (!DB::table('purchases')->where('company_id', 1)->whereNull('deleted_at')->where('status', '!=', 4)->exists()) {
-            $purchaseId = DB::table('purchases')->insertGetId([
-                'reference_no' => 'pr-test-' . uniqid(),
-                'user_id' => User::first()?->id ?? 1,
+        $purchaseId = DB::table('purchases')->insertGetId([
+            'reference_no' => 'pr-test-' . uniqid(),
+            'user_id' => User::first()?->id ?? 1,
+            'company_id' => 1,
+            'branch_id' => 1,
+            'warehouse_id' => 1,
+            'supplier_id' => $supplierId,
+            'currency_id' => 1,
+            'item' => 1,
+            'total_qty' => 10,
+            'total_discount' => 0,
+            'total_tax' => 0,
+            'total_cost' => 100,
+            'grand_total' => 100,
+            'paid_amount' => 0,
+            'status' => 1,
+            'payment_status' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $product = DB::table('products')->where('company_id', 1)->first();
+        if ($product) {
+            DB::table('product_purchases')->insert([
+                'purchase_id' => $purchaseId,
+                'product_id' => $product->id,
+                'qty' => 10,
+                'recieved' => 10,
+                'purchase_unit_id' => $product->unit_id ?? 1,
+                'net_unit_cost' => 10,
+                'discount' => 0,
+                'tax_rate' => 0,
+                'tax' => 0,
+                'total' => 100,
                 'company_id' => 1,
-                'branch_id' => 1,
-                'warehouse_id' => 1,
-                'supplier_id' => $supplierId,
-                'currency_id' => 1,
-                'item' => 1,
-                'total_qty' => 10,
-                'total_discount' => 0,
-                'total_tax' => 0,
-                'total_cost' => 100,
-                'grand_total' => 100,
-                'paid_amount' => 0,
-                'status' => 1,
-                'payment_status' => 1,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-
-            $product = DB::table('products')->where('company_id', 1)->first();
-            if ($product) {
-                DB::table('product_purchases')->insert([
-                    'purchase_id' => $purchaseId,
-                    'product_id' => $product->id,
-                    'qty' => 10,
-                    'recieved' => 10,
-                    'purchase_unit_id' => $product->unit_id ?? 1,
-                    'net_unit_cost' => 10,
-                    'discount' => 0,
-                    'tax_rate' => 0,
-                    'tax' => 0,
-                    'total' => 100,
-                    'company_id' => 1,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
         }
+
+        return $purchaseId;
     }
 
     public function test_purchase_orders_stay_out_of_the_bill_list(): void
     {
         config(['compliance.enabled' => true]);
-        $this->ensureSamplePurchase();
-        $this->assertSame(1, preg_match('/data-bill-id="(\d+)"/', $this->get('/purchases')->assertOk()->getContent(), $first));
-        DB::table('purchases')->where('id', $first[1])->update(['status' => 4]);
-        $this->assertStringNotContainsString('data-bill-id="' . $first[1] . '"', $this->get('/purchases')->getContent());
+        $purchaseId = $this->createSamplePurchase();
+        $this->assertStringContainsString('data-bill-id="' . $purchaseId . '"', $this->get('/purchases')->assertOk()->getContent());
+        DB::table('purchases')->where('id', $purchaseId)->update(['status' => 4]);
+        $this->assertStringNotContainsString('data-bill-id="' . $purchaseId . '"', $this->get('/purchases')->getContent());
     }
 
     public function test_a_purchase_order_prints_on_the_a4_bill_layout(): void
     {
         config(['compliance.enabled' => true]);
-        $this->ensureSamplePurchase();
-        $this->assertSame(1, preg_match('/data-bill-id="(\d+)"/', $this->get('/purchases')->assertOk()->getContent(), $first));
-        DB::table('purchases')->where('id', $first[1])->update(['status' => 4, 'posted_at' => null, 'supplier_invoice_date' => '2026-11-05']);
-        $html = $this->get('/compliance/documents/purchase/' . $first[1] . '/print?format=a4')->assertOk()->getContent();
+        $purchaseId = $this->createSamplePurchase();
+        $this->assertStringContainsString('data-bill-id="' . $purchaseId . '"', $this->get('/purchases')->assertOk()->getContent());
+        DB::table('purchases')->where('id', $purchaseId)->update(['status' => 4, 'posted_at' => null, 'supplier_invoice_date' => '2026-11-05']);
+        $html = $this->get('/compliance/documents/purchase/' . $purchaseId . '/print?format=a4')->assertOk()->getContent();
         $this->assertStringContainsString('Purchase order', $html);
         $this->assertStringContainsString('PO No.', $html);
         $this->assertStringContainsString('05-11-2026', $html, 'the expected delivery date prints');

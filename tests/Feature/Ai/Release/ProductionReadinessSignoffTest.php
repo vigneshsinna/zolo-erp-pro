@@ -119,14 +119,22 @@ final class ProductionReadinessSignoffTest extends TestCase
      */
     public function test_feature_flags_default_off_and_fail_closed(): void
     {
-        // Load default config values as defined in config/ai_business_knowledge.php without overrides
-        $defaultConfig = require base_path('config/ai_business_knowledge.php');
-
-        $this->assertFalse((bool) env('AI_BUSINESS_KNOWLEDGE_ENABLED', false), 'AI_BUSINESS_KNOWLEDGE_ENABLED must default to false in environment.');
-        $this->assertFalse((bool) env('AI_BUSINESS_SEMANTIC_ENABLED', false), 'AI_BUSINESS_SEMANTIC_ENABLED must default to false in environment.');
-        $this->assertFalse((bool) env('AI_BUSINESS_WORKFLOW_PLANNER_ENABLED', false), 'AI_BUSINESS_WORKFLOW_PLANNER_ENABLED must default to false in environment.');
-        $this->assertFalse((bool) env('AI_BUSINESS_SERVICE_BILL_ENABLED', false), 'AI_BUSINESS_SERVICE_BILL_ENABLED must default to false in environment.');
-        $this->assertFalse((bool) env('AI_BUSINESS_JOB_WORK_ENABLED', false), 'AI_BUSINESS_JOB_WORK_ENABLED must default to false in environment.');
+        // Exercise the shipped defaults without booting Laravel's local .env loader.
+        // Symfony removes inherited variables whose value is false in the child environment.
+        $process = new \Symfony\Component\Process\Process([
+            PHP_BINARY, '-r',
+            "require 'vendor/autoload.php'; echo json_encode(require 'config/ai_business_knowledge.php', JSON_THROW_ON_ERROR);",
+        ], base_path(), [
+            'AI_BUSINESS_KNOWLEDGE_ENABLED' => false,
+            'AI_BUSINESS_SEMANTIC_ENABLED' => false,
+            'AI_BUSINESS_WORKFLOW_PLANNER_ENABLED' => false,
+            'AI_BUSINESS_SERVICE_BILL_ENABLED' => false,
+            'AI_BUSINESS_JOB_WORK_ENABLED' => false,
+        ]);
+        $defaults = json_decode($process->mustRun()->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+        foreach (['enabled', 'semantic_enabled', 'planner_enabled', 'service_bill_enabled', 'job_work_enabled'] as $key) {
+            $this->assertFalse($defaults[$key], "Business knowledge flag {$key} must default to false.");
+        }
 
         // Verify fail-closed behavior when planner flag is disabled
         config()->set('ai_business_knowledge.planner_enabled', false);

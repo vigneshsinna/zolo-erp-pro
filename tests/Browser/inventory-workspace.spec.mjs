@@ -35,8 +35,8 @@ try{
  await page.setViewportSize({width:1440,height:1000});
  await page.goto(base+'/transfers',{waitUntil:'networkidle'});
  await page.waitForSelector('#transfer-table tbody tr.transfer-link');
- assert.equal(await page.locator('#inventory > li').count(),3);
- assert.deepEqual(await page.locator('.inventory-command-bar .comm-nav-pills a').allTextContents(),['Stock','Stock Corrections','Transfers']);
+ assert.equal(await page.locator('#inventory > li').count(),4);
+ assert.deepEqual(await page.locator('.inventory-command-bar .comm-nav-pills a').allTextContents(),['Stock','Product Lifecycle','Stock Corrections','Transfers']);
  assert.equal(await page.locator('#transfer-table tfoot th').count(),10);
  assert.match(await page.locator('#transfer-table tbody').innerText(),/TRF-00001/);
  assert.match(await page.locator('#transfer-table tfoot').innerText(),/2500.00/);
@@ -85,5 +85,5 @@ try{
  await page.screenshot({path:'scratch/inventory-transfers-390.png',fullPage:true});
  assert.deepEqual(dialogs,[]);
  assert.deepEqual(errors,[]);
- console.log('PASS three inventory sections; transfer filters, totals, details, create/import navigation; correction tabs; combined/lot stock; empty state; desktop/mobile; no script errors');
+ console.log('PASS four inventory sections; transfer filters, totals, details, create/import navigation; correction tabs; combined/lot stock; empty state; desktop/mobile; no script errors');
 }catch(error){console.error('Browser state:',page.url(),JSON.stringify(errors),await page.locator('.inventory-command-bar').innerText());await page.screenshot({path:'scratch/inventory-browser-failure.png'});throw error;}finally{await browser.close();}

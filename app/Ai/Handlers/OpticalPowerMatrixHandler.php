@@ -73,6 +73,11 @@ final class OpticalPowerMatrixHandler implements ErpToolHandlerInterface
             $data = !empty($validatedInput['include_reorder_suggestions'])
                 ? $this->matrixService->suggestReplenishment($context, $principal->actorId, $validatedInput)
                 : $this->matrixService->powerMatrix($context, $principal->actorId, $validatedInput);
+            if (isset($data['cells'])) {
+                $data['low_exact_power_stock'] = \App\Ai\Automation\OpticalDeterministicTriggers::lowStockInMatrix(
+                    $data['cells'], $context->branchId,
+                );
+            }
         } catch (Throwable $e) {
             return ErpToolResult::denied($this->key(), $e->getMessage());
         }

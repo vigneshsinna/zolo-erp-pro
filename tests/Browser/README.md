@@ -57,8 +57,7 @@ HTTP failures, and input/party changes during lookup. It requires no database or
    Set `HEADED=1` to watch, `BROWSER_CHANNEL=msedge` for Edge.
 
 For layout verification, run `node tests/Browser/document-layout.spec.mjs` against the same disposable server.
-Set `ERP_EXPORT_DOCUMENT_LAYOUT=1` when running `DocumentEntryWebTest` and `DocumentLayoutFixtureTest` with `phpunit.documents-web.xml`
-and `ComplianceBrowserFixtureTest` with the default PHPUnit configuration to export source-bound returns, edit forms,
+Set `ERP_EXPORT_DOCUMENT_LAYOUT=1` when running `DocumentEntryWebTest` and `DocumentLayoutFixtureTest` with `phpunit.documents-web.xml` to export source-bound returns, edit forms,
 quotation conversions, packing challan creation, and exchange pages
 under `scratch`. Then set `DOCUMENT_LAYOUT_FIXTURES` to that absolute directory when running the layout spec.
 The browser serves these rendered Blade pages through intercepted local routes; it does not post their source records.

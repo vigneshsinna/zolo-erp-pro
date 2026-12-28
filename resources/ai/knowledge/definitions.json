@@ -10,14 +10,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Company supplier of goods or services",
-      "source_refs": [
-        "app/Models/Supplier.php"
-      ],
-      "aliases": [
-        "vendor",
-        "seller"
-      ]
+      "summary": "An active company supplier supplies goods or services. Purchase previews recheck supplier ownership and active status.",
+      "source_refs": ["app/Models/Supplier.php", "app/Ai/Adapters/SupplierSetupPreviewAdapter.php"],
+      "aliases": ["vendor", "seller"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.job_work_outward.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.expense_payable.v1", "process.opticals.direct_stock_purchase.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.customer.v1",
@@ -28,14 +25,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "sales",
-      "summary": "Company customer purchasing goods or services",
-      "source_refs": [
-        "app/Models/Customer.php"
-      ],
-      "aliases": [
-        "buyer",
-        "client"
-      ]
+      "summary": "A company customer is the billing party for sales. Check active status and company scope before document preparation.",
+      "source_refs": ["app/Models/Customer.php", "app/Ai/Adapters/CustomerSetupPreviewAdapter.php"],
+      "aliases": ["buyer", "client"],
+      "impacted_workflows": ["process.job_work_inward.v1", "process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.product.v1",
@@ -46,15 +40,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "catalog",
-      "summary": "Company stock product or service item",
-      "source_refs": [
-        "app/Models/Product.php"
-      ],
-      "aliases": [
-        "item",
-        "stock",
-        "service"
-      ]
+      "summary": "A company catalogue item can represent goods or a service. Use the correct item type, company unit and tax category.",
+      "source_refs": ["app/Models/Product.php", "app/Ai/Adapters/ProductSetupPreviewAdapter.php"],
+      "aliases": ["item", "stock", "service"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.job_work_outward.v1", "process.job_work_inward.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.stock_transfer.v1", "process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.warehouse.v1",
@@ -65,13 +55,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "inventory",
-      "summary": "Company or branch stock location",
-      "source_refs": [
-        "app/Models/Warehouse.php"
-      ],
-      "aliases": [
-        "godown"
-      ]
+      "summary": "A warehouse holds stock within company and branch scope. Check access and active status before using it in a transaction.",
+      "source_refs": ["app/Models/Warehouse.php", "app/Ai/Adapters/WarehouseSetupPreviewAdapter.php"],
+      "aliases": ["godown"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.job_work_outward.v1", "process.job_work_inward.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.stock_transfer.v1", "process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.purchase_order.v1",
@@ -82,13 +70,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Order commitment before fulfillment",
-      "source_refs": [
-        "app/Models/Purchase.php"
-      ],
-      "aliases": [
-        "PO"
-      ]
+      "summary": "A purchase order is a Purchase in Ordered status (4). It records supplier, destination and line commitments before fulfilment.",
+      "source_refs": ["app/Models/Purchase.php", "app/Ai/Adapters/PurchaseOrderPreviewAdapter.php", "app/Services/Commercial/OrderLifecycleService.php"],
+      "aliases": ["PO"],
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.grn.v1",
@@ -99,13 +85,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Goods receipt evidence",
-      "source_refs": [
-        "app/Models/GoodsReceivedNote.php"
-      ],
-      "aliases": [
-        "GRN"
-      ]
+      "summary": "A goods received note records receipt at a warehouse. It can reference a purchase order and retain an unbilled balance.",
+      "source_refs": ["app/Models/GoodsReceivedNote.php", "app/Ai/Adapters/GoodsReceivedNotePreviewAdapter.php"],
+      "aliases": ["GRN"],
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.purchase_bill.v1",
@@ -116,13 +100,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "accounting",
-      "summary": "Supplier goods or services invoice",
-      "source_refs": [
-        "app/Models/Purchase.php"
-      ],
-      "aliases": [
-        "supplier bill"
-      ]
+      "summary": "A supplier bill records a purchase. Goods can be direct or linked to eligible receipts or orders. Service-only bills use a separate route.",
+      "source_refs": ["app/Models/Purchase.php", "app/Ai/Adapters/PurchaseBillPreviewAdapter.php", "app/Ai/Adapters/ServicePurchaseBillAdapter.php"],
+      "aliases": ["supplier bill"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.expense_payable.v1", "process.opticals.direct_stock_purchase.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.job_work_order.v1",
@@ -133,13 +115,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Own-material subcontracting order",
-      "source_refs": [
-        "app/Models/Operations/JobWorkOrder.php"
-      ],
-      "aliases": [
-        "job order"
-      ]
+      "summary": "An outward job order assigns company material processing to a job worker. Customer-owned processing uses a principal job instead.",
+      "source_refs": ["app/Models/Operations/JobWorkOrder.php", "app/Services/JobWork/JobWorkService.php"],
+      "aliases": ["job order"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.job_work_dispatch.v1",
@@ -150,13 +130,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Own-material dispatch to job worker",
-      "source_refs": [
-        "app/Models/Operations/JobWorkDispatch.php"
-      ],
-      "aliases": [
-        "job challan"
-      ]
+      "summary": "A job-work dispatch records the actual material movement to a processor against a job order.",
+      "source_refs": ["app/Models/Operations/JobWorkDispatch.php", "app/Services/JobWork/JobWorkService.php"],
+      "aliases": ["job challan"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.job_work_receipt.v1",
@@ -167,13 +145,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Processed-material receipt and reconciliation",
-      "source_refs": [
-        "app/Models/Operations/JobWorkReceipt.php"
-      ],
-      "aliases": [
-        "job receipt"
-      ]
+      "summary": "A receipt settles dispatched material as processed output or unprocessed return. Only eligible processed receipts support processing charges.",
+      "source_refs": ["app/Models/Operations/JobWorkReceipt.php", "app/Services/JobWork/JobWorkService.php"],
+      "aliases": ["job receipt"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.processing_service_bill.v1",
@@ -184,13 +160,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Service bill linked to a processed job-work receipt",
-      "source_refs": [
-        "app/Services/JobWork/JobWorkService.php"
-      ],
-      "aliases": [
-        "dyeing charge"
-      ]
+      "summary": "A processing service bill is a supplier purchase linked to a processed job-work receipt. Its charge mode determines costing.",
+      "source_refs": ["app/Services/JobWork/JobWorkService.php", "app/Ai/Adapters/JobWorkServiceBillActionAdapter.php"],
+      "aliases": ["dyeing charge"],
+      "policy_refs": ["policy.job_work_costing.v1"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.po_supplier.v1",
@@ -201,12 +176,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "purchase_order relates to supplier",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "The purchase order references a company supplier. A linked receipt must use the same supplier.",
+      "source_refs": ["app/Ai/Adapters/PurchaseOrderPreviewAdapter.php", "app/Services/Commercial/OrderLifecycleService.php"],
       "from": "entity.purchase_order.v1",
-      "to": "entity.supplier.v1"
+      "to": "entity.supplier.v1",
+      "policy_refs": ["policy.supplier_active.v1"],
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.po_product.v1",
@@ -217,12 +193,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "purchase_order relates to product",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "Purchase order lines reference company products. Match product identity and remaining line quantities when consuming an order.",
+      "source_refs": ["app/Ai/Adapters/PurchaseOrderPreviewAdapter.php", "app/Services/Commercial/OrderLifecycleService.php"],
       "from": "entity.purchase_order.v1",
-      "to": "entity.product.v1"
+      "to": "entity.product.v1",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.po_warehouse.v1",
@@ -233,12 +209,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "purchase_order relates to warehouse",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "The PO destination warehouse must agree with the receiving warehouse on linked documents.",
+      "source_refs": ["app/Ai/Adapters/PurchaseOrderPreviewAdapter.php", "app/Services/Commercial/OrderLifecycleService.php"],
       "from": "entity.purchase_order.v1",
-      "to": "entity.warehouse.v1"
+      "to": "entity.warehouse.v1",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.grn_order.v1",
@@ -249,12 +225,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "grn relates to purchase_order",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "A GRN can be direct. When linked, its supplier and warehouse must match the open purchase order.",
+      "source_refs": ["app/Ai/Adapters/GoodsReceivedNotePreviewAdapter.php", "app/Models/GoodsReceivedNote.php"],
       "from": "entity.grn.v1",
-      "to": "entity.purchase_order.v1"
+      "to": "entity.purchase_order.v1",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.bill_supplier.v1",
@@ -265,12 +241,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "purchase_bill relates to supplier",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "The bill identifies the supplier. A linked order must belong to that same supplier.",
+      "source_refs": ["app/Ai/Adapters/PurchaseBillPreviewAdapter.php"],
       "from": "entity.purchase_bill.v1",
-      "to": "entity.supplier.v1"
+      "to": "entity.supplier.v1",
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.opticals.direct_stock_purchase.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.bill_order.v1",
@@ -281,12 +257,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "purchase_bill relates to purchase_order",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "A goods bill can consume an open purchase order. A direct bill needs no order, and the service-only route rejects inventory links.",
+      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/PurchaseBillPreviewAdapter.php"],
       "from": "entity.purchase_bill.v1",
-      "to": "entity.purchase_order.v1"
+      "to": "entity.purchase_order.v1",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.dispatch_order.v1",
@@ -297,12 +273,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "job_work_dispatch relates to job_work_order",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "A job-work dispatch references the outward order whose material is being sent for processing.",
+      "source_refs": ["app/Services/JobWork/JobWorkService.php", "app/Ai/Adapters/ExtendedActionAdapter.php"],
       "from": "entity.job_work_dispatch.v1",
-      "to": "entity.job_work_order.v1"
+      "to": "entity.job_work_order.v1",
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.receipt_dispatch.v1",
@@ -313,12 +289,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "job_work_receipt relates to job_work_dispatch",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "The receipt references its dispatch. Physical return evidence must match the executed dispatch and remain posted and unreversed.",
+      "source_refs": ["app/Services/JobWork/JobWorkService.php", "app/Ai/Adapters/ExtendedActionAdapter.php"],
       "from": "entity.job_work_receipt.v1",
-      "to": "entity.job_work_dispatch.v1"
+      "to": "entity.job_work_dispatch.v1",
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.processing_bill_receipt.v1",
@@ -329,12 +305,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "erp-platform",
-      "summary": "processing_service_bill relates to job_work_receipt",
-      "source_refs": [
-        "app/Ai/Registries/ActionRequirementsRegistry.php"
-      ],
+      "summary": "The processing bill identifies the posted processed receipt. Reject unprocessed, reversed or already billed receipts.",
+      "source_refs": ["app/Services/JobWork/JobWorkService.php", "app/Ai/Adapters/JobWorkServiceBillActionAdapter.php"],
       "from": "entity.processing_service_bill.v1",
-      "to": "entity.job_work_receipt.v1"
+      "to": "entity.job_work_receipt.v1",
+      "policy_refs": ["policy.job_work_costing.v1"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.setup.supplier.create.v1",
@@ -345,12 +322,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Registered AI capability setup.supplier.create.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Requirements/SupplierSetupRequirementsProvider.php"
-      ],
+      "summary": "Create a company supplier from a confirmed name and validated business details. Recheck the supplier preview before approval.",
+      "source_refs": ["app/Ai/Requirements/SupplierSetupRequirementsProvider.php", "app/Ai/Adapters/SupplierSetupPreviewAdapter.php", "app/Ai/Adapters/SupplierSetupCommandAdapter.php", "app/Ai/Schemas/CreateSupplierInputSchema.php"],
       "action_key": "setup.supplier.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.setup.customer.create.v1",
@@ -361,12 +338,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "sales",
-      "summary": "Registered AI capability setup.customer.create.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Registries/ActionCapabilityRegistry.php"
-      ],
+      "summary": "Create a named customer. If a customer group is selected, it must belong to the same company.",
+      "source_refs": ["app/Ai/Registries/ActionCapabilityRegistry.php", "app/Ai/Adapters/CustomerSetupPreviewAdapter.php", "app/Ai/Adapters/CustomerSetupCommandAdapter.php", "app/Ai/Schemas/CreateCustomerInputSchema.php"],
       "action_key": "setup.customer.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.purchase_order.create.v1",
@@ -377,12 +354,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Registered AI capability purchase_order.create.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Requirements/PurchaseOrderRequirementsProvider.php"
-      ],
+      "summary": "Prepare an order for an active supplier, warehouse and products. Recheck prices, taxes and source state before execution.",
+      "source_refs": ["app/Ai/Requirements/PurchaseOrderRequirementsProvider.php", "app/Ai/Adapters/PurchaseOrderPreviewAdapter.php", "app/Ai/Adapters/PurchaseOrderCommandAdapter.php", "app/Ai/Schemas/CreatePurchaseOrderInputSchema.php"],
       "action_key": "purchase_order.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "policy_refs": ["policy.supplier_active.v1"],
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.grn.create.v1",
@@ -393,12 +371,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Registered AI capability grn.create.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Requirements/GoodsReceivedNoteRequirementsProvider.php"
-      ],
+      "summary": "Record goods received for an active supplier and warehouse. A supplied PO must be open and match both.",
+      "source_refs": ["app/Ai/Requirements/GoodsReceivedNoteRequirementsProvider.php", "app/Ai/Adapters/GoodsReceivedNotePreviewAdapter.php", "app/Ai/Adapters/GoodsReceivedNoteCommandAdapter.php", "app/Ai/Schemas/CreateGoodsReceivedNoteInputSchema.php", "app/Models/GoodsReceivedNote.php"],
       "action_key": "grn.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.purchase_bill.create.v1",
@@ -409,12 +387,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "accounting",
-      "summary": "Registered AI capability purchase_bill.create.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Requirements/PurchaseBillRequirementsProvider.php"
-      ],
+      "summary": "Prepare a goods bill against eligible lines or as a direct purchase. Hold unreceived goods without a GRN and reject ledger-only expenses.",
+      "source_refs": ["app/Ai/Requirements/PurchaseBillRequirementsProvider.php", "app/Ai/Adapters/PurchaseBillPreviewAdapter.php", "app/Ai/Adapters/PurchaseBillCommandAdapter.php", "app/Ai/Schemas/CreatePurchaseBillInputSchema.php"],
       "action_key": "purchase_bill.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "policy_refs": ["policy.tax_determination.v1"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.direct_goods_bill.v1", "process.opticals.direct_stock_purchase.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.job_work.outward.v1",
@@ -425,12 +404,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Registered AI capability job_work.outward.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Registries/ExtendedActionCatalog.php"
-      ],
+      "summary": "Dispatch company material against a job-work order. Record the actual stock movement under the dispatch permission.",
+      "source_refs": ["app/Ai/Registries/ExtendedActionCatalog.php", "app/Ai/Adapters/ExtendedActionAdapter.php", "app/Ai/Schemas/ExtendedJobWorkInputSchema.php", "app/Services/JobWork/JobWorkService.php"],
       "action_key": "job_work.outward.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.job_work.inward.v1",
@@ -441,12 +420,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Registered AI capability job_work.inward.v1; this descriptor is not execution permission",
-      "source_refs": [
-        "app/Ai/Registries/ExtendedActionCatalog.php"
-      ],
+      "summary": "Receive processed company material against its dispatch. This action does not receive customer-owned material.",
+      "source_refs": ["app/Ai/Registries/ExtendedActionCatalog.php", "app/Ai/Adapters/ExtendedActionAdapter.php", "app/Ai/Schemas/ExtendedJobWorkInputSchema.php", "app/Services/JobWork/JobWorkService.php"],
       "action_key": "job_work.inward.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "kind": "process",
@@ -457,10 +436,8 @@
       "effective_from": "2026-11-20",
       "id": "process.purchase_to_pay.v1",
       "owner": "purchasing",
-      "source_refs": [
-        "app/Services/Commercial/OrderLifecycleService.php"
-      ],
-      "summary": "Purchase order, receipt and vendor bill; direct-purchase flows may differ",
+      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/GoodsReceivedNotePreviewAdapter.php", "app/Models/GoodsReceivedNote.php", "app/Ai/Adapters/PurchaseBillPreviewAdapter.php", "app/Ai/Knowledge/BusinessWorkflowProgress.php"],
+      "summary": "Follow the linked PO, GRN and supplier bill path. An ordered PO proves commitment only. Record physical receipt separately. Payment is outside this plan.",
       "steps": [
         {
           "id": "identify_supplier",
@@ -471,34 +448,30 @@
           "id": "prepare_po",
           "kind": "reviewed_action",
           "action_key": "purchase_order.create.v1",
-          "depends_on": [
-            "identify_supplier"
-          ]
+          "depends_on": ["identify_supplier"]
         },
         {
           "id": "await_delivery",
           "kind": "external_event",
-          "depends_on": [
-            "prepare_po"
-          ]
+          "depends_on": ["prepare_po"]
         },
         {
           "id": "receipt",
           "kind": "reviewed_action",
           "action_key": "grn.create.v1",
-          "depends_on": [
-            "await_delivery"
-          ]
+          "depends_on": ["await_delivery"]
         },
         {
           "id": "bill",
           "kind": "reviewed_action",
           "action_key": "purchase_bill.create.v1",
-          "depends_on": [
-            "receipt"
-          ]
+          "depends_on": ["receipt"]
         }
-      ]
+      ],
+      "requires_capabilities": ["purchase_order.create.v1", "grn.create.v1", "purchase_bill.create.v1"],
+      "policy_refs": ["policy.supplier_active.v1", "policy.tax_determination.v1"],
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "kind": "process",
@@ -509,10 +482,8 @@
       "effective_from": "2026-11-20",
       "id": "process.job_work_outward.v1",
       "owner": "operations",
-      "source_refs": [
-        "app/Services/JobWork/JobWorkService.php"
-      ],
-      "summary": "Our-material processing: job order, dispatch, actual approved GRN, verified receipt evidence, supplier processing bill, reconciliation; unreviewed owner signoff required",
+      "source_refs": ["app/Services/JobWork/JobWorkService.php", "app/Ai/Adapters/JobWorkServiceBillActionAdapter.php", "app/Ai/Knowledge/BusinessWorkflowProgress.php"],
+      "summary": "Create the job order, dispatch company material, record a job-work receipt, verify physical return evidence, then bill processing and reconcile.",
       "steps": [
         {
           "id": "job_order",
@@ -523,42 +494,36 @@
         {
           "id": "dispatch",
           "kind": "reviewed_action",
-          "depends_on": [
-            "job_order"
-          ],
+          "depends_on": ["job_order"],
           "action_key": "job_work.outward.v1"
         },
         {
           "id": "receipt",
           "kind": "reviewed_action",
-          "depends_on": [
-            "dispatch"
-          ],
+          "depends_on": ["dispatch"],
           "action_key": "job_work.inward.v1"
         },
         {
           "id": "physical_return",
           "kind": "external_event",
-          "depends_on": [
-            "receipt"
-          ]
+          "depends_on": ["receipt"]
         },
         {
           "id": "service_bill",
           "kind": "reviewed_action",
-          "depends_on": [
-            "physical_return"
-          ],
+          "depends_on": ["physical_return"],
           "action_key": "job_work.service_bill.create.v1"
         },
         {
           "id": "reconcile",
           "kind": "read_only_validation",
-          "depends_on": [
-            "service_bill"
-          ]
+          "depends_on": ["service_bill"]
         }
-      ]
+      ],
+      "requires_capabilities": ["job_work.order.create.v1", "job_work.outward.v1", "job_work.inward.v1", "job_work.service_bill.create.v1"],
+      "policy_refs": ["policy.job_work_costing.v1"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "kind": "process",
@@ -569,10 +534,8 @@
       "effective_from": "2026-11-20",
       "id": "process.job_work_inward.v1",
       "owner": "operations",
-      "source_refs": [
-        "app/Services/JobWork/PrincipalJobService.php"
-      ],
-      "summary": "Customer-owned processing: principal order, physical receipt, return challan and service invoice",
+      "source_refs": ["app/Services/JobWork/PrincipalJobService.php"],
+      "summary": "For customer-owned material, record the principal job and receipt, return goods within quantity and loss limits, then invoice eligible service quantities.",
       "steps": [
         {
           "id": "principal_job_order",
@@ -583,28 +546,25 @@
         {
           "id": "customer_material_received",
           "kind": "reviewed_action",
-          "depends_on": [
-            "principal_job_order"
-          ],
+          "depends_on": ["principal_job_order"],
           "action_key": "principal_job.receive.create.v1"
         },
         {
           "id": "customer_material_return",
           "kind": "reviewed_action",
-          "depends_on": [
-            "customer_material_received"
-          ],
+          "depends_on": ["customer_material_received"],
           "action_key": "principal_job.return.create.v1"
         },
         {
           "id": "service_invoice",
           "kind": "reviewed_action",
-          "depends_on": [
-            "customer_material_return"
-          ],
+          "depends_on": ["customer_material_return"],
           "action_key": "principal_job.service_invoice.create.v1"
         }
-      ]
+      ],
+      "requires_capabilities": ["principal_job.order.create.v1", "principal_job.receive.create.v1", "principal_job.return.create.v1", "principal_job.service_invoice.create.v1"],
+      "impacted_workflows": ["process.job_work_inward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.supplier_active.v1",
@@ -615,11 +575,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "finance-domain",
-      "summary": "Informational policy mapping: supplier_active",
-      "source_refs": [
-        "app/Ai/Requirements/PurchaseOrderRequirementsProvider.php"
-      ],
-      "enforcer_ref": "app/Ai/Requirements/PurchaseOrderRequirementsProvider.php"
+      "summary": "The purchase order preview rejects missing or inactive suppliers in the current company. Supplier defaults do not establish eligibility.",
+      "source_refs": ["app/Ai/Requirements/PurchaseOrderRequirementsProvider.php", "app/Ai/Adapters/PurchaseOrderPreviewAdapter.php"],
+      "enforcer_ref": "app/Ai/Adapters/PurchaseOrderPreviewAdapter.php",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.tax_determination.v1",
@@ -630,11 +590,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "finance-domain",
-      "summary": "Informational policy mapping: tax_determination",
-      "source_refs": [
-        "app/Services/Tax/TaxDeterminationService.php"
-      ],
-      "enforcer_ref": "app/Services/Tax/TaxDeterminationService.php"
+      "summary": "Use the ERP tax service with document kind, business date, company context, party and line products. Do not infer tax from a product label.",
+      "source_refs": ["app/Services/Tax/TaxDeterminationService.php"],
+      "enforcer_ref": "app/Services/Tax/TaxDeterminationService.php",
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.job_work_costing.v1",
@@ -645,11 +605,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "finance-domain",
-      "summary": "Informational policy mapping: job_work_costing",
-      "source_refs": [
-        "app/Services/JobWork/JobWorkCosting.php"
-      ],
-      "enforcer_ref": "app/Services/JobWork/JobWorkCosting.php"
+      "summary": "Allocate eligible capitalised processing charges to processed outputs. Keep expensed charges separate and exclude unprocessed material returns.",
+      "source_refs": ["app/Services/JobWork/JobWorkCosting.php", "app/Services/JobWork/JobWorkService.php"],
+      "enforcer_ref": "app/Services/JobWork/JobWorkCosting.php",
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.purchase_bill.service.create.v1",
@@ -660,12 +620,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "finance-domain",
-      "summary": "Distinct catalog-service payable using original tax and posting services; requires business signoff and feature flag",
-      "source_refs": [
-        "app/Ai/Adapters/ServicePurchaseBillAdapter.php"
-      ],
+      "summary": "Prepare a payable for active service catalogue lines only. Reject inventory order and GRN links. The service billing feature must be enabled.",
+      "source_refs": ["app/Ai/Adapters/ServicePurchaseBillAdapter.php", "app/Ai/Schemas/CreateServicePurchaseBillInputSchema.php"],
       "action_key": "purchase_bill.service.create.v1",
-      "approval": "explicit_per_bill"
+      "approval": "explicit_per_action",
+      "policy_refs": ["policy.tax_determination.v1"],
+      "impacted_workflows": ["process.service_payable.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.direct_goods_bill.v1",
@@ -676,10 +637,8 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "purchasing",
-      "summary": "Direct goods bill with verified supplier and available stock catalog; no PO required",
-      "source_refs": [
-        "app/Ai/Adapters/PurchaseBillPreviewAdapter.php"
-      ],
+      "summary": "Identify supplier, goods and receiving warehouse. A direct bill needs no PO. Hold pending physical receipts without a GRN.",
+      "source_refs": ["app/Ai/Adapters/PurchaseBillPreviewAdapter.php"],
       "steps": [
         {
           "id": "supplier_and_goods",
@@ -689,12 +648,14 @@
         {
           "id": "bill",
           "kind": "reviewed_action",
-          "depends_on": [
-            "supplier_and_goods"
-          ],
+          "depends_on": ["supplier_and_goods"],
           "action_key": "purchase_bill.create.v1"
         }
-      ]
+      ],
+      "requires_capabilities": ["purchase_bill.create.v1"],
+      "policy_refs": ["policy.tax_determination.v1"],
+      "impacted_workflows": ["process.direct_goods_bill.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.service_payable.v1",
@@ -705,10 +666,8 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "finance-domain",
-      "summary": "No-stock service catalog purchase bill with branch accounting location; pending business signoff",
-      "source_refs": [
-        "app/Ai/Adapters/ServicePurchaseBillAdapter.php"
-      ],
+      "summary": "Resolve the supplier, active service items and accounting location before a service-only bill. Do not settle stock orders or GRNs.",
+      "source_refs": ["app/Ai/Adapters/ServicePurchaseBillAdapter.php"],
       "steps": [
         {
           "id": "supplier_service_location",
@@ -718,12 +677,14 @@
         {
           "id": "bill",
           "kind": "reviewed_action",
-          "depends_on": [
-            "supplier_service_location"
-          ],
+          "depends_on": ["supplier_service_location"],
           "action_key": "purchase_bill.service.create.v1"
         }
-      ]
+      ],
+      "requires_capabilities": ["purchase_bill.service.create.v1"],
+      "policy_refs": ["policy.tax_determination.v1"],
+      "impacted_workflows": ["process.service_payable.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.expense_payable.v1",
@@ -734,10 +695,8 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "accounting",
-      "summary": "General ledger expense-only payable without service catalog remains unsupported by AI; no dummy product",
-      "source_refs": [
-        "app/Ai/Knowledge/PurchaseDocumentClassifier.php"
-      ],
+      "summary": "Ledger-only expense posting has no supported AI action. Use the manual accounting route without inventing a stock item.",
+      "source_refs": ["app/Ai/Knowledge/PurchaseDocumentClassifier.php", "app/Ai/Adapters/PurchaseBillPreviewAdapter.php"],
       "steps": [
         {
           "id": "identify_expense",
@@ -747,11 +706,12 @@
         {
           "id": "expense_posting",
           "kind": "unsupported_action",
-          "depends_on": [
-            "identify_expense"
-          ]
+          "depends_on": ["identify_expense"]
         }
-      ]
+      ],
+      "requires_capabilities": [],
+      "impacted_workflows": ["process.expense_payable.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.job_work.order.create.v1",
@@ -762,12 +722,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Opt-in explicit-approval job-work action job_work.order.create.v1; requires separate domain owner signoff",
-      "source_refs": [
-        "app/Ai/Adapters/JobWorkOrderActionAdapter.php"
-      ],
+      "summary": "Create an outward job-work order for an active processor and processing type. Expected return cannot precede the order date.",
+      "source_refs": ["app/Ai/Adapters/JobWorkOrderActionAdapter.php", "app/Ai/Schemas/CreateJobWorkOrderInputSchema.php", "app/Services/JobWork/JobWorkService.php"],
       "action_key": "job_work.order.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.job_work.service_bill.create.v1",
@@ -778,12 +738,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "finance-domain",
-      "summary": "Opt-in explicit-approval job-work action job_work.service_bill.create.v1; requires separate domain owner signoff",
-      "source_refs": [
-        "app/Ai/Adapters/JobWorkServiceBillActionAdapter.php"
-      ],
+      "summary": "Bill a posted unbilled processed receipt using active service items. Reject reversed evidence and a bill date before receipt.",
+      "source_refs": ["app/Ai/Adapters/JobWorkServiceBillActionAdapter.php", "app/Ai/Schemas/CreateJobWorkServiceBillInputSchema.php", "app/Services/JobWork/JobWorkService.php"],
       "action_key": "job_work.service_bill.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "policy_refs": ["policy.job_work_costing.v1"],
+      "impacted_workflows": ["process.job_work_outward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.principal_job.order.create.v1",
@@ -794,12 +755,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Customer-owned job-work order action principal_job.order.create.v1",
-      "source_refs": [
-        "app/Ai/Adapters/PrincipalJobOrderActionAdapter.php"
-      ],
+      "summary": "Create a principal job for customer-owned material and select the service item for processing charges.",
+      "source_refs": ["app/Ai/Adapters/PrincipalJobOrderActionAdapter.php", "app/Ai/Schemas/CreatePrincipalJobOrderInputSchema.php", "app/Services/JobWork/PrincipalJobService.php"],
       "action_key": "principal_job.order.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_inward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.principal_job.receive.create.v1",
@@ -810,12 +771,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Customer-owned material receipt action principal_job.receive.create.v1",
-      "source_refs": [
-        "app/Ai/Adapters/PrincipalJobReceiveActionAdapter.php"
-      ],
+      "summary": "Record customer-owned goods against the principal job. The receipt date cannot precede the order date.",
+      "source_refs": ["app/Ai/Adapters/PrincipalJobReceiveActionAdapter.php", "app/Ai/Schemas/CreatePrincipalJobReceiveInputSchema.php", "app/Services/JobWork/PrincipalJobService.php"],
       "action_key": "principal_job.receive.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_inward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.principal_job.return.create.v1",
@@ -826,12 +787,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Customer-owned material return action principal_job.return.create.v1",
-      "source_refs": [
-        "app/Ai/Adapters/PrincipalJobReturnActionAdapter.php"
-      ],
+      "summary": "Return customer-owned material against its job. Return plus loss cannot exceed custody balance and loss must respect the agreed limit.",
+      "source_refs": ["app/Ai/Adapters/PrincipalJobReturnActionAdapter.php", "app/Ai/Schemas/CreatePrincipalJobReturnInputSchema.php", "app/Services/JobWork/PrincipalJobService.php"],
       "action_key": "principal_job.return.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_inward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.principal_job.service_invoice.create.v1",
@@ -842,12 +803,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-20",
       "owner": "operations",
-      "summary": "Opt-in explicit-approval job-work action principal_job.service_invoice.create.v1; requires separate domain owner signoff",
-      "source_refs": [
-        "app/Ai/Adapters/PrincipalJobInvoiceActionAdapter.php"
-      ],
+      "summary": "Invoice only returned, unbilled processing quantity for the principal order in the selected branch and financial year.",
+      "source_refs": ["app/Ai/Adapters/PrincipalJobInvoiceActionAdapter.php", "app/Ai/Schemas/CreatePrincipalJobServiceInvoiceInputSchema.php", "app/Services/JobWork/PrincipalJobService.php"],
       "action_key": "principal_job.service_invoice.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.job_work_inward.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

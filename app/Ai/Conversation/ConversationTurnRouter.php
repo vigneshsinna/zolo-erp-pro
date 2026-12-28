@@ -47,6 +47,15 @@ final class ConversationTurnRouter
             }
             return $metadata['result'] + ['replayed' => true];
         }
+        if (isset($interpretation['dialogue'])) {
+            $plan = $interpretation['dialogue'];
+            if (!empty($plan['read'])) return null;
+            $result = app(DialogueDraftDispatcher::class)->apply($principal, $threadId, $input, $plan);
+            if (isset($result['task_id'], $result['task_revision'], $input['client_turn_id'])) {
+                $this->saveReceipt($principal, ['id' => $result['task_id']], $input, $hash, $result);
+            }
+            return $result;
+        }
         $semantic = $interpretation['business_intent'] ?? null;
         if ($semantic !== null && $semantic['role'] === 'ambiguous') {
             app(PendingPartyIntentService::class)->ask($principal, $threadId);
@@ -81,6 +90,25 @@ final class ConversationTurnRouter
         }
         $requestedTask = ($supplierName === null && $customerName === null) ? ($input['active_task_id'] ?? null) : null;
         $tasks = $this->resolver->resolve($principal, $threadId, $requestedTask);
+        $customerUpdateTasks = array_values(array_filter($tasks, fn (array $task): bool => $task['action_key'] === CustomerUpdateConversation::KEY));
+        if ($customerUpdateTasks !== [] && ($requestedTask !== null || count($tasks) === 1)) {
+            if (app(ConversationDirectoryIntent::class)->isReadOnlyQuestion($message)) {
+                return null;
+            }
+            if (empty($input['client_turn_id'])) {
+                throw ValidationException::withMessages(['client_turn_id' => 'A conversation turn UUID is required.']);
+            }
+            app(ActionSecurity::class)->definition(CustomerUpdateConversation::KEY, $principal);
+            $task = $customerUpdateTasks[0];
+            if ($requestedTask !== null) {
+                $this->assertRevision($task, $input);
+            }
+            $result = app(CustomerUpdateConversation::class)->reply($principal, $task, $message);
+            if ($result !== null) {
+                $this->saveReceipt($principal, $task, $input, $hash, $result);
+            }
+            return $result;
+        }
         $customerTasks = array_values(array_filter($tasks, fn (array $task): bool => $task['action_key'] === CustomerSetupConversation::KEY));
         if ($customerName !== null || ($customerTasks !== [] && ($requestedTask !== null || count($tasks) === 1))) {
             if (app(ConversationDirectoryIntent::class)->isReadOnlyQuestion($message)) {
@@ -164,6 +192,47 @@ final class ConversationTurnRouter
             return $result;
         }
         if (!$this->startsPurchaseOrder($message) && $tasks === []) {
+            $customerCorrection = app(\App\Ai\Skills\CustomerMasterSkill::class)->parseCorrectionIntent($message);
+            if ($customerCorrection !== null) {
+                $batchTaskId = \App\Models\AiMediaProcessingTask::where([
+                    'actor_id' => $principal->actorId,
+                    'company_id' => $principal->companyId,
+                    'branch_id' => $principal->branchId,
+                    'financial_year_id' => $principal->financialYearId,
+                    'thread_id' => $threadId,
+                    'state' => 'review_ready',
+                ])->whereNull('cancel_requested_at')
+                    ->whereNotNull('result_ref_json->intake')
+                    ->orderByDesc('created_at')
+                    ->value('id');
+
+                if ($batchTaskId !== null && \App\Ai\Planning\BatchIntake::enabled($principal->companyId)) {
+                    $batchResult = app(BatchConversation::class)->applyNaturalCustomerCorrection(
+                        $principal,
+                        (string) $batchTaskId,
+                        $customerCorrection['target_name'],
+                        $customerCorrection['changes'],
+                    );
+                    if ($batchResult !== null) {
+                        return $batchResult;
+                    }
+                }
+
+                if (empty($input['client_turn_id'])) {
+                    throw ValidationException::withMessages(['client_turn_id' => 'A conversation turn UUID is required.']);
+                }
+
+                $updateResult = app(CustomerUpdateConversation::class)->startFromIntent(
+                    $principal,
+                    $threadId,
+                    $customerCorrection,
+                );
+                if (isset($updateResult['task_id'], $updateResult['task_revision'])) {
+                    $createdTask = $this->state->getTask($principal, $updateResult['task_id']);
+                    $this->saveReceipt($principal, $createdTask, $input, $hash, $updateResult);
+                }
+                return $updateResult;
+            }
             return null;
         }
         if (empty($input['client_turn_id'])) {
@@ -179,7 +248,7 @@ final class ConversationTurnRouter
                 principal: $principal,
                 context: new CompanyContext($principal->companyId, $principal->branchId, $principal->financialYearId),
                 threadId: $threadId,
-            ), 'purchase_order.create.v1');
+            ), 'purchase_order.create.v1', provenance: isset($input['handoff_skill']) ? ['skill' => $input['handoff_skill']] : []);
         } else {
             $task = $tasks[0];
             app(ActionSecurity::class)->definition($task['action_key'], $principal);
@@ -327,6 +396,13 @@ final class ConversationTurnRouter
                 }
             }
         }
+        $skill = json_decode($task['provenance_json'] ?? '{}', true)['skill'] ?? null;
+        if (($skill['id'] ?? null) === 'po-prepare') {
+            $result['skill'] = $skill;
+        }
+        if ($directoryTypes === []) {
+            $result = app(ConversationQuestionPlanner::class)->guide($task, $result);
+        }
         $result = app(ConversationChoices::class)->publish($principal, $task, $result);
         $this->saveReceipt($principal, $task, $input, $hash, $result);
         return $result;
@@ -346,8 +422,16 @@ final class ConversationTurnRouter
     // Provider billing must commit outside the draft transaction, including rejected or stale output.
     public function interpretTurn(AiPrincipal $principal, string $threadId, array $input): ?array
     {
+        $plan = app(WorkflowDialogue::class)->interpret($principal, $threadId, $input);
+        if ($plan !== null) return ['dialogue' => $plan];
+        // The controller already verified the photo scope, owner and revision.
+        // The UI confirmation label is not new party data.
+        if (!empty($input['supplier_photo'])) {
+            return null;
+        }
         if (app(SupplierSetupConversation::class)->start($input['message']) !== null
-            || app(CustomerSetupConversation::class)->start($input['message']) !== null) {
+            || app(CustomerSetupConversation::class)->start($input['message']) !== null
+            || app(\App\Ai\Skills\CustomerMasterSkill::class)->parseCorrectionIntent($input['message']) !== null) {
             return null;
         }
         if (DB::table('ai_workflow_task_events')->whereIn('task_id', $this->resolver->tasks($principal, $threadId)->select('id'))
@@ -399,7 +483,7 @@ final class ConversationTurnRouter
         $slots = json_decode($task['slots_json'], true, flags: JSON_THROW_ON_ERROR);
         $response = (new ConversationParseAgent($principal))->prompt(json_encode(['utterance' => $input['message'],
             'lines' => array_map(fn ($line) => array_intersect_key($line, array_flip(['client_line_id', 'product_query', 'qty'])), $slots['items'] ?? [])], JSON_THROW_ON_ERROR),
-            provider: $model['provider'], model: $model['model'], timeout: 20);
+            provider: $model['provider'], model: $model['model'], timeout: max(10, (int) config('erp_ai.dialogue_timeout_seconds', 45)));
         $raw = $response->toArray();
         foreach ($raw['corrections'] ?? [] as $index => $correction) {
             if (($correction['operation'] ?? '') === 'add_line' && is_string($correction['value'])) {

@@ -10,10 +10,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "sales_order relates to customer",
-      "source_refs": ["app/Models/SalesOrder.php"],
+      "summary": "A sales order identifies its customer. Linked consumers must match the order party and warehouse.",
+      "source_refs": ["app/Models/SalesOrder.php", "app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/SalesOrderPreviewAdapter.php"],
       "from": "entity.sales_order.v1",
-      "to": "entity.customer.v1"
+      "to": "entity.customer.v1",
+      "impacted_workflows": ["process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.so_product.v1",
@@ -24,10 +26,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "sales_order relates to product",
-      "source_refs": ["app/Models/SalesOrder.php"],
+      "summary": "Sales order lines reference company products. Consumption is limited by matching line identities and remaining quantities.",
+      "source_refs": ["app/Models/SalesOrder.php", "app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/SalesOrderPreviewAdapter.php"],
       "from": "entity.sales_order.v1",
-      "to": "entity.product.v1"
+      "to": "entity.product.v1",
+      "impacted_workflows": ["process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.dc_so.v1",
@@ -38,10 +42,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "delivery_challan optionally consumes sales_order",
-      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php"],
+      "summary": "A delivery challan can consume eligible sales order lines. It cannot settle a prior challan.",
+      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
       "from": "entity.delivery_challan.v1",
-      "to": "entity.sales_order.v1"
+      "to": "entity.sales_order.v1",
+      "impacted_workflows": ["process.order_to_cash.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.invoice_customer.v1",
@@ -52,10 +58,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "sales_invoice relates to customer",
-      "source_refs": ["app/Models/Sale.php"],
+      "summary": "The sales invoice identifies the billed customer. Linked orders must belong to the same party.",
+      "source_refs": ["app/Models/Sale.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
       "from": "entity.sales_invoice.v1",
-      "to": "entity.customer.v1"
+      "to": "entity.customer.v1",
+      "impacted_workflows": ["process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.invoice_dc.v1",
@@ -66,10 +74,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "sales_invoice settles delivery_challan without duplicate stock issue",
-      "source_refs": ["app/Services/Commercial/SalePostingService.php"],
+      "summary": "An invoice can settle eligible dispatched lines. Preserve the source challan link to avoid a duplicate physical issue.",
+      "source_refs": ["app/Services/Commercial/SalePostingService.php", "app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
       "from": "entity.sales_invoice.v1",
-      "to": "entity.delivery_challan.v1"
+      "to": "entity.delivery_challan.v1",
+      "impacted_workflows": ["process.order_to_cash.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.receipt_invoice.v1",
@@ -80,10 +90,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "payment_receipt settles open sales_invoice",
-      "source_refs": ["app/Models/Payment.php"],
+      "summary": "A receipt allocates against a selected open invoice up to its outstanding amount. It need not close the invoice.",
+      "source_refs": ["app/Ai/Adapters/CustomerCollectionAdapter.php"],
       "from": "entity.payment_receipt.v1",
-      "to": "entity.sales_invoice.v1"
+      "to": "entity.sales_invoice.v1",
+      "impacted_workflows": ["process.order_to_cash.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.transfer_warehouse.v1",
@@ -94,10 +106,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "stock_transfer moves stock between authorized warehouses",
-      "source_refs": ["app/Services/Inventory/InventoryMovementService.php"],
+      "summary": "The transfer identifies separate source and destination warehouses within authorized scope. Check branch access for both.",
+      "source_refs": ["app/Services/Inventory/InventoryMovementService.php", "app/Ai/Adapters/ExtendedActionAdapter.php", "app/Services/Optical/OpticalTransferPolicyService.php"],
       "from": "entity.stock_transfer.v1",
-      "to": "entity.warehouse.v1"
+      "to": "entity.warehouse.v1",
+      "policy_refs": ["policy.stock_transfer_authorization.v1"],
+      "impacted_workflows": ["process.stock_transfer.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.credit_note_invoice.v1",
@@ -108,10 +123,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "credit_note reverses eligible quantities from sales_invoice",
+      "summary": "A credit note refers to the original sale and adjusts only eligible remaining quantities.",
       "source_refs": ["app/Services/Commercial/ReturnService.php"],
       "from": "entity.credit_note.v1",
-      "to": "entity.sales_invoice.v1"
+      "to": "entity.sales_invoice.v1",
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

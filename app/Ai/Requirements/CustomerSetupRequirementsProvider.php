@@ -30,7 +30,11 @@ final class CustomerSetupRequirementsProvider implements ActionRequirementsProvi
             $requirements[] = new ActionFieldRequirement(
                 fieldPath: $field,
                 label: $label,
-                requiredWhen: fn (): bool => $field === 'name',
+                requiredWhen: static fn (array $slots): bool => $field === 'name'
+                    || ($field === 'tax_no' && ($slots['_conversation_gst_status'] ?? '') === 'registered')
+                    || (\App\Ai\Planning\BatchIntake::enabled((int) $context->companyId())
+                        && ($field === 'customer_group_id' || ($field === 'phone_number'
+                            && empty($context->metadata['quick_create'])))),
             );
         }
         return $requirements;

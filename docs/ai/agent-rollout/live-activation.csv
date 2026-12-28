@@ -1,0 +1,10 @@
+case_id,http_status,skill,metered_model_steps,tool,verified_value,unit,check
+holdout-en-sales,200,sales-analysis,3,sales.summary.v1,2021.00,INR,October 2026
+holdout-ta-sales,200,sales-analysis,3,sales.summary.v1,2021.00,INR,October 2026
+holdout-mix-stock,200,inventory-review,3,inventory.stock_summary.v1,73,PCS,variance and valuation withheld
+industry-en-sales,200,sales-analysis,3,sales.summary.v1,2021.00,INR,October 2026
+industry-ta-stock,200,inventory-review,3,inventory.stock_summary.v1,73,PCS,variance and valuation withheld
+industry-mix-sales,200,sales-analysis,3,sales.summary.v1,2021.00,INR,October 2026
+policy-en,200,report-review,2,knowledge.query.v1,17,days,threshold and amount caveat
+policy-ta,200,report-review,2,knowledge.query.v1,17,days,threshold and amount caveat
+policy-mix,200,report-review,2,knowledge.query.v1,17,days,threshold and amount caveat

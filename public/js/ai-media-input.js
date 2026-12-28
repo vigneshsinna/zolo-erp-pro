@@ -11,6 +11,17 @@
         return;
     }
 
+    function buildAssistantLabel() {
+        if (typeof window.zoloAiWorkspace?.buildMessageLabel === 'function') {
+            return window.zoloAiWorkspace.buildMessageLabel('assistant');
+        }
+        return $('<div class="ai-message-label ai-message-label-assistant"></div>')
+            .append($('<span class="ai-role-avatar ai-role-avatar-assistant" aria-hidden="true"></span>')
+                .append('<i class="dripicons-conversation" aria-hidden="true"></i>'))
+            .append($('<span class="ai-message-sender"></span>').text('zoloERP Copilot'))
+            .append($('<span class="ai-role-badge">AI</span>'));
+    }
+
     let mediaRecorder = null;
     let mediaStream = null;
     let recordedChunks = [];
@@ -467,7 +478,8 @@
 
         function prepareSyncInThread(effectiveThreadId) {
             const placeholderId = 'ai-media-loading-' + Date.now();
-            const loadingCard = $('<div class="d-flex mb-3 justify-content-start" id="' + placeholderId + '"></div>')
+            const loadingCard = $('<div class="ai-message ai-message-assistant" id="' + placeholderId + '"></div>')
+                .append(buildAssistantLabel())
                 .append($('<div class="chat-bubble chat-assistant shadow-sm small"></div>')
                     .append('<span class="spinner-border spinner-border-sm mr-2" role="status"></span>')
                     .append($('<span></span>').text('Processing attachment ' + (targetStaged.fileName || '') + '…')));
@@ -651,7 +663,8 @@
         }
 
         const placeholderId = 'ai-media-loading-' + Date.now();
-        const loadingCard = $('<div class="d-flex mb-3 justify-content-start" id="' + placeholderId + '"></div>')
+        const loadingCard = $('<div class="ai-message ai-message-assistant" id="' + placeholderId + '"></div>')
+            .append(buildAssistantLabel())
             .append('<div class="chat-bubble chat-assistant shadow-sm small"><span class="spinner-border spinner-border-sm mr-2" role="status"></span>Retrying document preparation…</div>');
         $('#chat-messages').append(loadingCard);
         $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
@@ -694,7 +707,8 @@
         }
 
         const placeholderId = 'ai-media-loading-' + Date.now();
-        const loadingCard = $('<div class="d-flex mb-3 justify-content-start" id="' + placeholderId + '"></div>')
+        const loadingCard = $('<div class="ai-message ai-message-assistant" id="' + placeholderId + '"></div>')
+            .append(buildAssistantLabel())
             .append('<div class="chat-bubble chat-assistant shadow-sm small"><span class="spinner-border spinner-border-sm mr-2" role="status"></span>Retrying document extraction…</div>');
         $('#chat-messages').append(loadingCard);
         $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
@@ -752,12 +766,774 @@
         return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     }
 
+    let guidedReply = null;
+
+    function bindQuestion(root, send, accepts) {
+        const binding = {root, send, accepts, epoch: activeScopeEpoch};
+        guidedReply = binding;
+        root.on('focusin click', () => {
+            if (binding.epoch === activeScopeEpoch && root[0].isConnected) guidedReply = binding;
+        });
+    }
+
+    function interceptGuidedReply(message) {
+        const pending = guidedReply;
+        if (!pending || pending.epoch !== activeScopeEpoch || !pending.root[0].isConnected ||
+            stagedAttachment || !message || !pending.accepts(message)) return false;
+        pending.send(message, () => {
+            if ($('#chat-input').val().trim() === message) $('#chat-input').val('').trigger('input');
+        });
+        return true;
+    }
+
+    function renderOrderSummary(review, preview) {
+        $('<strong></strong>').text([preview.customer_name, preview.warehouse?.name, preview.date].join(' · ')).appendTo(review);
+        if (preview.route) {
+            $('<p></p>').text('Lab · ' + preview.route.replaceAll('_', ' ') + ' · ' + (preview.reference || 'No reference')).appendTo(review);
+            preview.items.forEach(({eye, spec, qty}) => {
+                $('<p></p>').text([eye, spec.lens_family, spec.coating, qty + ' pcs', 'SPH ' + spec.sph, 'CYL ' + spec.cyl,
+                    'Axis ' + (spec.axis ?? '—'), 'Add ' + (spec.addition ?? '—'), 'Diameter ' + (spec.dia ?? '—'),
+                    'Base ' + (spec.base_curve ?? '—')].join(' · ')).appendTo(review);
+            });
+            return;
+        }
+        preview.items.forEach(item => {
+            $('<p class="mb-1 small"></p>').text([item.lr, item.product_name, item.product_code,
+                'SPH ' + item.sph, 'CYL ' + item.cyl, 'Axis ' + (item.axis ?? '—'), 'Add ' + (item.addition ?? '—'),
+                item.optical_spec?.lens_family, item.optical_spec?.coating, item.optical_spec?.lens_material,
+                'Diameter ' + (item.optical_spec?.dia ?? '—'), 'Base ' + (item.optical_spec?.base_curve ?? '—'),
+                item.note, item.qty + ' × ' + item.net_unit_price, 'Line total ' + item.line_total].filter(Boolean).join(' · ')).appendTo(review);
+        });
+        $('<p class="font-weight-bold"></p>').text('Tax ' + preview.totals.tax_total + ' · Total ' + preview.totals.grand_total).appendTo(review);
+    }
+
+    function guidedRegister(res, body) {
+        const epoch = activeScopeEpoch;
+        const url = (cfg.processingTasksUrl || mediaUrl('/processing-tasks')) + '/' +
+            encodeURIComponent(res.register_task_id) + '/conversation';
+        const history = $('<details class="mb-2 small"><summary>Previous replies</summary></details>').hide().appendTo(body);
+        const progress = $('<div aria-live="polite"></div>').appendTo(body);
+        const controls = $('<div class="mt-3"></div>').appendTo(body);
+        const error = $('<div role="alert" class="text-danger small mt-2"></div>').appendTo(body);
+        let view, busy = false;
+        const button = (parent, label, callback, primary = false) =>
+            $('<button type="button" class="btn btn-sm mr-2 mb-2"></button>')
+                .addClass(primary ? 'btn-primary' : 'btn-outline-primary').text(label).on('click', callback).appendTo(parent);
+        function request(endpoint, data, done) {
+            if (busy || epoch !== activeScopeEpoch) return;
+            busy = true;
+            error.empty();
+            body.attr('aria-busy', 'true').find('button').prop('disabled', true);
+            $.ajax({url: endpoint, method: 'POST', headers: baseHeaders(true), data: JSON.stringify(data)})
+                .always(() => {
+                    busy = false;
+                    body.attr('aria-busy', 'false').find('button').prop('disabled', false);
+                })
+                .done(result => { if (epoch === activeScopeEpoch) done(result); })
+                .fail(xhr => {
+                    const failure = xhr.responseJSON || {};
+                    error.text(Object.values(failure.errors || {}).flat()[0] || failure.message || 'Unable to refresh. Your reply is preserved.');
+                    if (xhr.status === 409 && data.answer) refresh();
+                    else button(error, 'Reload', () => refresh());
+                });
+        }
+        function refresh() { request(url, {}, draw); }
+        res.refreshGuided = refresh;
+        const onReconnect = () => {
+            if (epoch !== activeScopeEpoch || !body[0].isConnected) {
+                window.removeEventListener('online', onReconnect);
+                document.removeEventListener('visibilitychange', onVisibility);
+                $(document).off('zolo:ai:refresh-guided-batch', onBatchRefresh);
+                return;
+            }
+            if (view && !view.cancelled && (view.question || view.masters?.some(m => m.status === 'pending'))) {
+                refresh();
+            }
+        };
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') onReconnect();
+        };
+        const onBatchRefresh = (_evt, targetTaskId) => {
+            if (epoch !== activeScopeEpoch || !body[0].isConnected) {
+                $(document).off('zolo:ai:refresh-guided-batch', onBatchRefresh);
+                return;
+            }
+            if (!targetTaskId || targetTaskId === res.register_task_id) refresh();
+        };
+        window.addEventListener('online', onReconnect);
+        document.addEventListener('visibilitychange', onVisibility);
+        $(document).on('zolo:ai:refresh-guided-batch', onBatchRefresh);
+        function respond(answer, accepted) {
+            if (!view?.question) return;
+            const question = view.question;
+            request(url, {answer, revision: view.revision, question_id: question.id}, next => {
+                $('<p class="mb-1 mt-2"></p>').text(question.message).appendTo(history.show());
+                $('<p class="text-right bg-light p-2 mb-1"></p>').text(question.options?.[answer] || answer).appendTo(history);
+                accepted?.();
+                draw(next);
+            });
+        }
+        function draw(next) {
+            view = next;
+            res.guidedView = view;
+            if (guidedReply?.root.closest('.ai-decision-card')[0] === body.parent()[0]) guidedReply = null;
+            progress.empty();
+            controls.empty();
+            const all = Object.entries(view.checks || {});
+            const ready = all.filter(([, check]) => check.check);
+            const transactions = Object.entries(view.transactions || {});
+            if (res.resumable_batch_task_id) {
+                $('<div class="alert alert-warning py-2 px-3 small mb-2"></div>')
+                    .text('An active batch already exists for this sheet (' + res.resumable_batch_task_id.slice(0, 8) + '). Review it before creating duplicates.')
+                    .appendTo(progress);
+            }
+            const linked = (view.masters || []).filter(m => m.resource_id && m.orders?.length > 1);
+            const intro = linked.length
+                ? linked.map(m => 'I linked ' + m.preview.name + ' to orders ' + m.orders.join(', ') + '.').join(' ')
+                : 'I\'ve identified ' + view.total + ' orders and checked your company\'s customer and lens records.';
+            $('<p class="ai-guided-intro"></p>').text(intro).appendTo(progress);
+            const summary = view.summary || {};
+            if (summary.original_goal_status === 'waiting_for_fulfilment') {
+                $('<div class="alert alert-info py-2 px-3 small mb-3" role="status"></div>')
+                    .text('Original invoice goal is waiting for lab job fulfilment (QC and dispatch are separate milestones).')
+                    .appendTo(progress);
+            }
+            const extractedCount = summary.extracted ?? view.total;
+            const resolvedCount = summary.resolved ?? view.resolved;
+            const validatedCount = summary.validated ?? (ready.length + transactions.length);
+            const preparedCount = summary.proposals_prepared ?? transactions.filter(([, item]) => !item.receipt && (item.status === 'pending' || item.status === 'approved')).length;
+            const createdCount = summary.records_created ?? transactions.filter(([, item]) => item.receipt).length;
+
+            const completedMasters = view.masters.filter(item => item.status === 'completed' && item.resource_id).length;
+            const pendingMasters = view.masters.filter(item => item.status === 'pending').length;
+            const totalCreated = createdCount + completedMasters;
+            const totalPending = preparedCount + pendingMasters;
+
+            // 2x2 KPI summary grid matching clean conversation-first reference layout
+            const kpiGrid = $('<div class="ai-guided-kpi-grid"></div>').appendTo(progress);
+            const kpis = [
+                ['Orders extracted', extractedCount, extractedCount > 0],
+                ['Customer matches', resolvedCount, resolvedCount > 0],
+                ['Orders validated', validatedCount, validatedCount > 0],
+                [totalCreated > 0 ? 'Records created' : 'Proposals ready', totalCreated || totalPending, totalCreated + totalPending > 0],
+            ];
+            for (const [label, val, positive] of kpis) {
+                const tile = $('<div class="ai-guided-kpi-tile"></div>').appendTo(kpiGrid);
+                $('<div class="ai-guided-kpi-label"></div>').text(label).appendTo(tile);
+                $('<div class="ai-guided-kpi-value"></div>').toggleClass('is-positive', !!positive).text(String(val)).appendTo(tile);
+            }
+
+            if ((summary.deferred || 0) > 0 || (summary.exceptions || 0) > 0 || (summary.waiting || 0) > 0) {
+                const metaRow = $('<div class="d-flex flex-wrap mb-2"></div>').appendTo(progress);
+                if ((summary.waiting || 0) > 0) $('<span class="badge badge-light mr-2 mb-1"></span>').text('Waiting: ' + summary.waiting).appendTo(metaRow);
+                if ((summary.deferred || 0) > 0) $('<span class="badge badge-secondary mr-2 mb-1"></span>').text('Deferred: ' + summary.deferred).appendTo(metaRow);
+                if ((summary.exceptions || 0) > 0) $('<span class="badge badge-danger mr-2 mb-1"></span>').text('Exceptions: ' + summary.exceptions).appendTo(metaRow);
+            }
+
+            // Clean milestone card with plum progress bar and circular checks
+            const milestones = [
+                ['Document extraction', extractedCount > 0],
+                ['Customer lookup', resolvedCount > 0 || (view.missing?.length || 0) > 0 || (view.masters?.length || 0) > 0],
+                ['Master record resolution', resolvedCount >= view.total && view.total > 0],
+                ['Stock and price validation', validatedCount >= view.total && view.total > 0],
+                ['Transaction preparation', (preparedCount + createdCount) > 0],
+            ];
+            const achieved = milestones.filter(([, done]) => done).length;
+            const planCard = $('<div class="ai-plan-card"></div>').appendTo(progress);
+            $('<h3 class="ai-plan-card-title"></h3>').text('Order processing').appendTo(planCard);
+            const track = $('<div class="ai-progress-track" role="progressbar" aria-label="Order processing progress"></div>')
+                .attr({'aria-valuemin': 0, 'aria-valuemax': milestones.length, 'aria-valuenow': achieved}).appendTo(planCard);
+            $('<span class="ai-progress-fill"></span>').css('width', Math.max(10, Math.round((achieved / milestones.length) * 100)) + '%').appendTo(track);
+            const stepList = $('<ul class="ai-step-list"></ul>').appendTo(planCard);
+            for (const [label, done] of milestones) {
+                const li = $('<li class="ai-step-row"></li>').toggleClass('is-pending', !done).appendTo(stepList);
+                $('<span aria-hidden="true"></span>').addClass(done ? 'ai-step-check' : 'ai-step-dot').text(done ? '✓' : '').appendTo(li);
+                $('<span></span>').text(label).appendTo(li);
+            }
+            const footerLinks = $('<div class="ai-card-footer-links"></div>').appendTo(planCard);
+            const leftLinks = $('<div class="d-flex flex-wrap align-items-center"></div>').appendTo(footerLinks);
+            $('<button type="button" class="ai-card-link-btn mr-3"></button>')
+                .html('<i class="dripicons-view-list" aria-hidden="true"></i> Review orders')
+                .on('click', () => res.openDesk?.()).appendTo(leftLinks);
+            $('<button type="button" class="ai-card-link-btn text-muted mr-3"></button>')
+                .text('Refresh').on('click', () => refresh()).appendTo(leftLinks);
+            if (!view.cancelled) {
+                if (view.deferred) {
+                    $('<button type="button" class="ai-card-link-btn mr-3"></button>')
+                        .text('Resume deferred').on('click', () => request(url, {command: 'resume', revision: view.revision}, draw)).appendTo(leftLinks);
+                }
+                $('<button type="button" class="ai-card-link-btn text-muted"></button>')
+                    .text('Cancel pending work').on('click', () => {
+                        if (window.confirm('Cancel pending work and withdraw outstanding proposals? Committed records will remain.')) {
+                            request(url, {command: 'cancel', revision: view.revision}, draw);
+                        }
+                    }).appendTo(leftLinks);
+            }
+            if (res.media?.preview_url) {
+                $('<a class="ai-card-link-btn" target="_blank" rel="noopener">View original</a>').attr('href', res.media.preview_url).appendTo(footerLinks);
+            }
+            if (view.cancelled) {
+                $('<p class="small text-muted mt-2 mb-0">Batch cancelled. Existing ERP records are unchanged.</p>').appendTo(planCard);
+            }
+            const sharedCustomers = Array.isArray(view.shared_customers) ? view.shared_customers : [];
+            if (sharedCustomers.length) {
+                const dupCard = $('<div class="ai-proposal-list-card ai-duplicate-customers-card"></div>').appendTo(progress);
+                $('<h4 class="ai-proposal-list-title"></h4>')
+                    .text('Duplicate customer check (' + sharedCustomers.length + ')')
+                    .appendTo(dupCard);
+                for (const item of sharedCustomers) {
+                    const row = $('<div class="ai-proposal-row"></div>').appendTo(dupCard);
+                    const left = $('<div class="d-flex flex-column"></div>').appendTo(row);
+                    $('<span class="ai-proposal-name"></span>')
+                        .append($('<i class="dripicons-user text-muted" aria-hidden="true"></i>'))
+                        .append($('<span></span>').text(item.name || 'Customer'))
+                        .appendTo(left);
+                    const orderList = Array.isArray(item.orders) ? item.orders : [];
+                    $('<span class="ai-proposal-meta"></span>')
+                        .text('Orders ' + orderList.join(', ') + ' · ' + orderList.length + ' orders')
+                        .appendTo(left);
+                    const badgeMeta = item.status === 'linked'
+                        ? ['badge-success', 'Linked · Customer #' + item.resource_id]
+                        : item.status === 'confirmed'
+                            ? ['badge-success', 'Merged · Same customer']
+                            : item.status === 'deferred'
+                                ? ['badge-secondary', 'Deferred']
+                                : ['badge-warning', 'Confirm if same customer'];
+                    $('<span class="badge"></span>').addClass(badgeMeta[0]).text(badgeMeta[1]).appendTo(row);
+                }
+            }
+            if (view.missing?.length) {
+                const missingItems = Array.isArray(view.missing_customers) && view.missing_customers.length
+                    ? view.missing_customers
+                    : view.missing.map(name => ({name, orders: []}));
+                const list = $('<details class="ai-proposal-list-card ai-missing-customers-card" open></details>').appendTo(progress);
+                $('<summary></summary>').text('Customers needing details (' + missingItems.length + ')').appendTo(list);
+                const chipWrap = $('<div class="ai-missing-customers-list"></div>').appendTo(list);
+                for (const item of missingItems) {
+                    const chip = $('<span class="ai-missing-customer-chip"></span>').appendTo(chipWrap);
+                    $('<span></span>').text(item.name || '').appendTo(chip);
+                    if (item.readiness) {
+                        $('<span class="small text-muted"></span>').text(item.readiness.next_action).appendTo(chip);
+                    }
+                    const orderList = Array.isArray(item.orders) ? item.orders : [];
+                    if (orderList.length) {
+                        const isShared = orderList.length > 1;
+                        $('<span class="badge"></span>')
+                            .addClass(isShared ? 'badge-info' : 'badge-light')
+                            .text('Orders ' + orderList.join(', ') + (isShared ? ' (shared)' : ''))
+                            .appendTo(chip);
+                    }
+                }
+            }
+            const q = view.question;
+            if (q) {
+                const block = $('<section class="ai-guided-question ai-guided-question-card" aria-label="Next question"></section>').appendTo(controls);
+                if (q.type === 'shared') {
+                    $('<div class="mb-1"></div>')
+                        .append($('<span class="badge badge-warning">Duplicate customer check</span>'))
+                        .appendTo(block);
+                }
+                $('<p class="ai-guided-question-text"></p>').text(q.message).appendTo(block);
+                if (q.affected_rows?.length || q.reason) {
+                    const detailsText = [
+                        q.affected_rows?.length ? 'Affected orders: ' + q.affected_rows.join(', ') : '',
+                        q.reason || '',
+                    ].filter(Boolean).join(' · ');
+                    $('<p class="small text-muted mb-2"></p>').text(detailsText).appendTo(block);
+                }
+                const options = Object.entries(q.options || {});
+                if (options.length) {
+                    $('<p class="small mb-1"></p>').text(options.map(([, label]) => label).join(' · ')).appendTo(block);
+                }
+                bindQuestion(block, respond, message => {
+                    if (/^(?:show|list|report|explain|what|how|where|receivables|payables|stock\s+summary|trial\s+balance|balance\s+sheet|profit)/i.test(message)) return false;
+                    return /^(yes|no|same( customer)?|different( customers)?|skip|defer|(yes, )?use the default customer group|yes, same customer)[.!]?$/i.test(message)
+                        || options.some(([key, label]) => message === key || message.toLowerCase() === label.toLowerCase())
+                        || (!options.length && /^[+-]?\d[\d.-]*$/.test(message));
+                });
+            }
+            const canApprove = view.can_approve !== false;
+            if (view.notice) $('<p class="small text-muted"></p>').text(view.notice).appendTo(controls);
+            if (view.masters.length) {
+                const masterCard = $('<div class="ai-proposal-list-card"></div>').appendTo(controls);
+                const heading = completedMasters === view.masters.length ? 'Created records' : 'Master records for review';
+                $('<h4 class="ai-proposal-list-title"></h4>').text(heading).appendTo(masterCard);
+                for (const master of view.masters) {
+                    const row = $('<div class="ai-proposal-row"></div>').appendTo(masterCard);
+                    const entityLabel = master.entity === 'product' ? 'Product #' : 'Customer #';
+                    const left = $('<div class="d-flex flex-column"></div>').appendTo(row);
+                    $('<span class="ai-proposal-name"></span>')
+                        .append($('<i class="text-muted" aria-hidden="true"></i>').addClass(master.entity === 'product' ? 'dripicons-box' : 'dripicons-user'))
+                        .append($('<span></span>').text(master.preview.name))
+                        .appendTo(left);
+                    $('<span class="ai-proposal-meta"></span>').text([
+                        master.orders?.length ? 'Orders ' + master.orders.join(', ') : '',
+                        master.preview.phone_number || '',
+                        master.preview.customer_group_id ? 'Group #' + master.preview.customer_group_id : '',
+                        master.resource_id ? entityLabel + master.resource_id : '',
+                    ].filter(Boolean).join(' · ')).appendTo(left);
+                    if (master.status === 'pending' && master.entity === 'customer' && master.missing_details) {
+                        $('<span class="ai-proposal-meta text-warning"></span>')
+                            .text('Optional details · ' + master.missing_details)
+                            .appendTo(left);
+                    }
+                    const right = $('<div class="d-flex flex-wrap align-items-center"></div>').appendTo(row);
+                    if (master.resource_id && master.entity !== 'product') {
+                        $('<a class="ai-card-link-btn mr-2" target="_blank" rel="noopener">View / Edit customer ↗</a>')
+                            .attr('href', '/customer/' + encodeURIComponent(master.resource_id) + '/edit')
+                            .appendTo(right);
+                    }
+                    if (master.status !== 'pending' || view.cancelled) {
+                        $('<span class="ai-proposal-meta"></span>').text(master.status === 'completed' ? 'Created' : master.status).appendTo(right);
+                        continue;
+                    }
+                    if (!canApprove) {
+                        $('<span class="badge badge-warning">Pending authorized approver</span>').appendTo(right);
+                        continue;
+                    }
+                    $('<span class="ai-proposal-meta mr-2">Proposed</span>').appendTo(right);
+                    const decide = choice => request(resolveAiBaseUrl() + '/proposals/' + encodeURIComponent(master.id) + '/' + choice,
+                        {expected_version: master.version}, refresh);
+                    button(right, master.entity === 'product' ? 'Approve and create product' : 'Approve and create customer', () => decide('approve'), true).addClass('ai-guided-pill-btn mb-0');
+                    button(right, 'Reject', () => decide('reject')).addClass('ai-guided-pill-btn mb-0 mr-0');
+                }
+            }
+            if (transactions.length) {
+                const txCard = $('<div class="ai-proposal-list-card"></div>').appendTo(controls);
+                $('<h4 class="ai-proposal-list-title">Order proposals</h4>').appendTo(txCard);
+                for (const [key, item] of transactions) {
+                    const row = $('<div class="border-top py-2"></div>').appendTo(txCard);
+                    const receipt = item.receipt ? ' · ' + item.receipt.erp_resource_type + ' #' + item.receipt.erp_resource_id : '';
+                    $('<strong></strong>').text('Order ' + (Number(key.slice(4)) + 1) + ' · ' + item.status + receipt).appendTo(row);
+                    if (item.receipt?.erp_resource_type === 'sale') {
+                        $('<a class="ai-card-link-btn ml-2" target="_blank" rel="noopener">View sale ↗</a>').attr('href', '/sales/' + encodeURIComponent(item.receipt.erp_resource_id)).appendTo(row);
+                    }
+                    if (item.status !== 'pending' || view.cancelled) continue;
+                    const detail = $('<details class="mt-2"><summary class="small text-muted">Review before approval</summary></details>').appendTo(row);
+                    renderOrderSummary(detail, item.preview);
+                    if (!canApprove) {
+                        $('<div class="mt-2"><span class="badge badge-warning">Pending authorized approver</span></div>').appendTo(detail);
+                        continue;
+                    }
+                    const decide = choice => request(resolveAiBaseUrl() + '/proposals/' + encodeURIComponent(item.id) + '/' + choice,
+                        {expected_version: item.version}, refresh);
+                    button(detail, item.action === 'optical.rx_batch.create.v1' ? 'Approve and create lab jobs' : 'Approve and post invoice', () => decide('approve'), true).addClass('ai-guided-pill-btn');
+                    button(detail, 'Reject and revise', () => decide('reject')).addClass('ai-guided-pill-btn');
+                }
+            }
+            if (all.length) {
+                const checkWrap = $('<details class="small text-muted mt-2"><summary>Order checks (' + all.length + ')</summary></details>').appendTo(controls);
+                for (const [key, check] of all) {
+                    const index = Number(key.slice(4));
+                    const line = $('<div class="small border-top py-2"></div>').appendTo(checkWrap);
+                    $('<strong></strong>').text('Order ' + (index + 1) + ' · ').appendTo(line);
+                    $('<span></span>').text(check.exception || check.issue || 'Ready for review').appendTo(line);
+                    if (!check.check) continue;
+                    const preview = check.preview;
+                    const detail = $('<details class="mt-2"><summary>Review proposal details</summary></details>').appendTo(line);
+                    renderOrderSummary(detail, preview);
+                    button(detail, 'I verified this order. Prepare for approval', () => request(
+                        url.replace(/conversation$/, 'orders/' + index),
+                        {...check.input, mode: 'prepare', confirmed: true, check: check.check}, refresh), true).addClass('ai-guided-pill-btn');
+                }
+            }
+            if (totalCreated === 0) {
+                $('<p class="ai-guided-disclaimer">No ERP records have been created yet. Each action requires your approval.</p>').appendTo(controls);
+            }
+            res.updateDesk?.(view);
+        }
+        refresh();
+    }
+
+    function opticalBatch(res, body) {
+        const sheet = res.extraction.extracted;
+        const top = $('<div class="rx-overview"></div>').appendTo(body);
+        const count = $('<strong></strong>').appendTo(top);
+        const open = $('<button type="button" class="btn btn-primary">Open order desk</button>').appendTo(top);
+        if (res.guided) {
+            count.hide();
+            open.hide();
+            top.hide();
+            res.openDesk = () => {
+                dialog[0].showModal();
+                if (!entries.some(e => e.loaded) && entries.length) select(entries[0]);
+            };
+            guidedRegister(res, body);
+        }
+        const dialog = $('<dialog class="rx-desk" aria-label="Optical order desk"></dialog>').appendTo(body);
+        const bar = $('<div class="rx-bar"></div>').appendTo(dialog);
+        $('<strong></strong>').text('Order desk · ' + (sheet.invoice_date || 'Confirm date')).appendTo(bar);
+        if (res.media?.preview_url) {
+            $('<a target="_blank" rel="noopener">View original ↗</a>').attr('href', res.media.preview_url).appendTo(bar);
+        }
+        $('<button type="button" class="btn btn-outline-secondary">Back to chat</button>').on('click', () => dialog[0].close()).appendTo(bar);
+        const layout = $('<div class="rx-layout"></div>').appendTo(dialog);
+        const nav = $('<nav aria-label="Orders" class="rx-nav"></nav>').appendTo(layout);
+        const filter = $('<select aria-label="Filter orders" class="form-control"></select>').appendTo(nav);
+        const list = $('<div class="rx-list"></div>').appendTo(nav);
+        const main = $('<section class="rx-main"></section>').appendTo(layout);
+        const entries = [];
+        function update() {
+            const counts = {};
+            entries.forEach(entry => counts[entry.state] = (counts[entry.state] || 0) + 1);
+            const text = Object.entries(counts).map(([s, n]) => n + ' ' + s.toLowerCase()).join(' · ');
+            count.text(sheet.optical_orders.length + ' orders · ' + text);
+            const old = filter.val();
+            filter.empty().append(new Option('All orders (' + entries.length + ')', ''));
+            Object.entries(counts).forEach(([s, n]) => filter.append(new Option(s + ' (' + n + ')', s)));
+            if (counts[old] && entries.some(e => e.btn.attr('aria-current') === 'true' && e.state === old)) filter.val(old);
+            entries.forEach(e => e.btn.toggle(!filter.val() || e.state === filter.val()));
+        }
+        function select(e) {
+            entries.forEach(x => {
+                x.btn.attr('aria-current', String(x === e));
+                x.panel.toggle(x === e);
+            });
+            if (!e.loaded) {
+                e.loaded = true;
+                if (res.guided) {
+                    const row = res.guidedView?.rows?.['row-' + e.i] || {};
+                    $('<h5></h5>').text(row.corrected_name || e.order.customer || 'Unknown customer').appendTo(e.panel);
+                    $('<p></p>').text([e.state, row.route || res.guidedView?.route, e.order.type, e.order.finish].filter(Boolean).join(' · ')).appendTo(e.panel);
+                    for (const eye of ['RE', 'LE']) {
+                        const original = e.order[eye] || [];
+                        const saved = row.eyes?.[eye] || {};
+                        if (!original.length && !Object.keys(saved).length) continue;
+                        $('<strong></strong>').text(eye).appendTo(e.panel);
+                        $('<p></p>').text(['sph','cyl','axis','add','qty','rate'].map((field, i) =>
+                            field + ' ' + (saved[field] ?? original[i] ?? '—')).join(' · ')).appendTo(e.panel);
+                    }
+                    $('<p class="text-muted"></p>').text('Send corrections for row ' + (e.i + 1) + ' in chat.').appendTo(e.panel);
+                    main.scrollTop(0);
+                    return;
+                }
+                opticalBillEditor(res, e.order, e.i, e.panel, state => {
+                    e.state = state;
+                    e.badge.text(state);
+                    update();
+                });
+            }
+            main.scrollTop(0);
+        }
+        sheet.optical_orders.forEach((order, i) => {
+            const btn = $('<button type="button" class="rx-order"></button>').appendTo(list);
+            $('<small></small>').text('Review row ' + (i + 1)).appendTo(btn);
+            $('<strong></strong>').text(order.customer || 'Unknown customer').appendTo(btn);
+            $('<span></span>').text([order.type, order.qty, order.no ? '#' + order.no : 'Unnumbered'].filter(Boolean).join(' · ')).appendTo(btn);
+            const state = res.order_states?.['row-' + i] || (res.order_matches?.[i]?.customer === 'No match' ? 'Needs customer' : 'Unchecked');
+            const badge = $('<small class="rx-state"></small>').text(state).appendTo(btn);
+            const panel = $('<div></div>').hide().appendTo(main);
+            const e = {btn, badge, panel, order, i, state};
+            entries.push(e);
+            btn.on('click', () => select(e));
+        });
+        filter.on('change', () => {
+            select(entries.find(e => !filter.val() || e.state === filter.val()));
+            update();
+        });
+        res.updateDesk = view => {
+            for (const e of entries) {
+                const key = 'row-' + e.i;
+                const check = view.checks?.[key];
+                const row = view.rows[key];
+                e.state = view.transactions?.[key]?.status || (row.deferred ? 'Deferred' : check?.check ? 'Validated' : row.customer_id ? 'Customer matched' : 'Needs customer');
+                e.badge.text(e.state);
+                e.loaded = false;
+                e.panel.empty();
+                e.btn.find('strong').text(row.corrected_name || e.order.customer || 'Unknown customer');
+                if (dialog[0].open && e.btn.attr('aria-current') === 'true') select(e);
+            }
+            update();
+        };
+        open.on('click', () => {
+            dialog[0].showModal();
+            if (!entries.some(e => e.loaded) && entries.length) select(entries[0]);
+        });
+        update();
+    }
+
+    function opticalBillEditor(res, order, index, panel, setState) {
+        const sheet = res.extraction.extracted;
+        const endpoint = (cfg.processingTasksUrl || mediaUrl('/processing-tasks')) + '/' +
+            encodeURIComponent(res.register_task_id) + '/orders/' + index;
+        const form = $('<div class="border rounded p-3 mb-3"></div>').appendTo(panel);
+        const inputs = $('<fieldset></fieldset>').appendTo(form);
+        $('<legend class="h6"></legend>').text('Row ' + (index + 1) + ' · ' + (order.customer || 'Unknown customer')).appendTo(inputs);
+        $('<p class="small"></p>').text('Sheet quantity ' + (order.qty || 'unclear') + ' · Finish ' + (order.finish || 'unclear') +
+            '. Enter the sale quantity for each eye in the selected unit. Verify signs, decimal points and any blank powers.').appendTo(inputs);
+        const row = parent => $('<div class="d-flex flex-wrap align-items-end"></div>').appendTo(parent);
+        function field(parent, title, value, kind = 'text') {
+            const label = $('<label class="small mr-2 mb-2"></label>').text(title).appendTo(parent);
+            const el = kind === 'select' ? $('<select></select>') : $('<input>').attr('type', kind).attr('size', 10);
+            return el.attr('aria-label', title).addClass('form-control form-control-sm').val(value ?? '').appendTo(label);
+        }
+        const header = row(inputs);
+        const saved = res.guidedView?.rows?.['row-' + index];
+        let restore = !!saved;
+        const search = field(header, 'Customer name or phone', saved?.corrected_name || order.customer);
+        const customer = field(header, 'Customer', '', 'select');
+        const warehouse = field(header, 'Warehouse', '', 'select');
+        const date = field(header, 'Invoice date', res.guidedView?.date || sheet.invoice_date, 'date');
+        const route = field(header, 'Fulfilment', '', 'select').append(new Option('Stock invoice', 'stock'));
+        const lab = () => route.val() !== 'stock';
+        const reference = field(header, 'Lab reference', order.remark);
+        reference.parent().hide();
+        const hints = $('<p class="rx-hints"></p>').appendTo(inputs);
+        let suggestion = {};
+        const eyes = {};
+        function suggestQuantities() {
+            const active = Object.values(eyes).filter(c => c.toggle.prop('checked')).length;
+            Object.entries(eyes).forEach(([eye, c]) => {
+                const lens = c.line.identity.find(':selected').data('lens');
+                const unit = lab() ? 'piece' : (lens?.unit || '').trim().toLowerCase();
+                const pair = /^(pair|pairs|pr|prs)$/.test(unit);
+                const piece = /^(pcs?|pieces?|nos?|each)$/.test(unit);
+                const n = suggestion.pairs;
+                const valid = n && (pair || piece) && active === (n === 0.5 ? 1 : 2)
+                    && (!suggestion.side || suggestion.side === eye);
+                const value = valid ? n * (piece ? 2 : 1) / active : null;
+                c.suggest.toggle(!!value).text('Use ' + value + ' ' + (value > 1 && unit === 'piece' ? 'pieces' : unit)).off('click').on('click', () => {
+                    c.line.qty.val(value).trigger('input');
+                });
+            });
+        }
+        ['RE', 'LE'].forEach(eye => {
+            const section = $('<div class="border-top py-2"></div>').appendTo(inputs);
+            const toggle = $('<input type="checkbox" class="mr-1">').prop('checked', order[eye]?.some(v => v != null && v !== ''));
+            $('<label class="font-weight-bold"></label>').text(eye === 'RE' ? 'Right eye' : 'Left eye').prepend(toggle).appendTo(section);
+            const details = $('<div></div>').appendTo(section);
+            const specs = row(details);
+            const line = { query: field(specs, 'Type, family or SKU', order.type) };
+            ['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve'].forEach((key, i) => {
+                line[key] = field(specs, ['SPH', 'CYL', 'Axis', 'Add', 'Diameter', 'Base'][i], order[eye]?.[i]);
+            });
+            line.finish = field(specs, 'Lab finish / coating', order.finish);
+            const sale = row(details);
+            line.identity = field(sale, 'Stock lens', '', 'select');
+            line.qty = field(sale, 'Sale quantity', '');
+            line.price_source = field(sale, 'Price source', '', 'select');
+            line.rate = field(sale, 'Agreed unit rate', '');
+            const unit = $('<div class="small text-muted"></div>').appendTo(details);
+            function updateRate() {
+                const lens = line.identity.find(':selected').data('lens');
+                const priced = Number(lens?.price) > 0;
+                line.finish.parent().toggle(lab());
+                line.identity.parent().toggle(!lab());
+                const label = lab() ? 'Lab quantity (pieces)' : 'Sale quantity';
+                line.qty.attr('aria-label', label).parent()[0].firstChild.nodeValue = label;
+                line.price_source.parent().toggle(!lab() && !!lens);
+                const manual = line.price_source.val() === 'agreed' || (!priced && !line.price_source.val());
+                line.rate.parent().toggle(!lab() && !!lens && manual);
+                if (!manual || !lens || lab()) line.rate.val('');
+                unit.toggle(!lab());
+                unit.text(lens ? (priced ? lens.price + ' per ' + lens.unit + ' · ' + lens.source + ' · Check stock and price to see eligible customer plans.' : 'Rate required per ' + lens.unit) : '');
+            }
+            function resetPrice() {
+                line.price_source.empty().append(new Option('Check eligible rates', ''), new Option('Agreed rate', 'agreed'));
+                line.rate.val('');
+                updateRate();
+            }
+            line.identity.on('change', resetPrice);
+            line.price_source.on('change', updateRate);
+            line.qty.on('input', resetPrice);
+            specs.on('input', () => { line.identity.empty(); resetPrice(); suggestQuantities(); });
+            toggle.on('change', () => details.toggle(toggle.prop('checked'))).trigger('change');
+            const suggest = $('<button type="button" class="btn btn-sm btn-outline-primary"></button>').hide().appendTo(details);
+            eyes[eye] = { line, toggle, updateRate, resetPrice, suggest };
+            line.identity.add(toggle).on('change', suggestQuantities);
+            updateRate();
+        });
+        function action(parent, text, fn, style = 'outline-primary') {
+            return $('<button type="button" class="btn btn-sm mr-2 mb-2"></button>').addClass('btn-' + style)
+                .text(text).on('click', fn).appendTo(parent);
+        }
+        const status = $('<div role="status" class="small mt-2"></div>').appendTo(form);
+        const review = $('<div class="mt-2"></div>').appendTo(form);
+        const errors = $('<div role="alert" class="text-danger small"></div>').appendTo(form);
+        function fail(xhr) {
+            const error = xhr.responseJSON || {};
+            setState('Check failed');
+            errors.text(Object.values(error.errors || {}).flat().join(' ') || error.error_message || error.message || 'Request failed. Reload the order to check its status.');
+        }
+        function options(select, list, describe) {
+            const previous = select.val();
+            select.empty().append(new Option('Choose…', ''));
+            list.forEach(item => $('<option></option>').val(item.id).text(describe(item)).data('lens', item).appendTo(select));
+            if (previous && list.some(item => String(item.id) === previous)) select.val(previous);
+        }
+        function summary(preview) {
+            renderOrderSummary(review, preview);
+        }
+        function showProposal(proposal) {
+            inputs.hide();
+            review.empty();
+            setState(proposal.status.charAt(0).toUpperCase() + proposal.status.slice(1));
+            status.text('Proposal · ' + proposal.status);
+            summary(proposal.preview);
+            if (proposal.status !== 'pending') return;
+            function decide(choice) {
+                review.find('button').prop('disabled', true);
+                errors.empty();
+                $.ajax({
+                    url: resolveAiBaseUrl() + '/proposals/' + encodeURIComponent(proposal.id) + '/' + choice,
+                    method: 'POST', headers: baseHeaders(true), data: JSON.stringify({expected_version: proposal.version}),
+                }).done(response => {
+                    if (choice === 'reject') {
+                        inputs.show();
+                        setState('Unchecked');
+                        request('search');
+                    } else {
+                        review.find('button').remove();
+                        setState(response.status || 'Approved');
+                        const jobs = response.execution?.receipt?.details?.jobs || {};
+                        status.text((proposal.preview.route ? 'Lab · ' : 'Invoice · ') + (response.status || 'Approved') + ' ' + Object.values(jobs).join(', '));
+                    }
+                }).fail(xhr => { fail(xhr); review.find('button').prop('disabled', false); });
+            }
+            action(review, proposal.preview.route ? 'Approve and create lab jobs' : 'Approve and create this invoice', () => decide('approve'), 'success');
+            action(review, 'Reject and revise', () => decide('reject'), 'outline-danger');
+        }
+        function request(mode, check) {
+            const payload = { mode, extraction_id: res.extraction.id, customer: search.val(), customer_id: customer.val(),
+                warehouse_id: warehouse.val(), date: date.val(), route: route.val(), reference: lab() ? reference.val() : null,
+                remember: remember.prop('checked'), eyes: {} };
+            Object.entries(eyes).forEach(([eye, controls]) => {
+                if (!controls.toggle.prop('checked')) return;
+                payload.eyes[eye] = Object.fromEntries(Object.entries(controls.line).map(([key, el]) => [key, el.val()]));
+            });
+            if (mode === 'prepare') Object.assign(payload, {confirmed: true, check});
+            inputs.prop('disabled', true);
+            review.empty();
+            errors.empty();
+            status.text('Checking ERP records…');
+            $.ajax({url: endpoint, method: 'POST', headers: baseHeaders(true), data: JSON.stringify(payload)})
+                .done(result => {
+                    if (result.proposal) return showProposal(result.proposal);
+                    const current = route.val();
+                    route.empty().append(new Option('Stock invoice', 'stock'));
+                    (result.routes || []).forEach(r => route.append(new Option('Lab · ' + r.replaceAll('_', ' '), r)));
+                    route.val(current);
+                    const h = result.hints || {};
+                    suggestion = h;
+                    hints.text([h.pairs ? 'Sheet suggests ' + h.pairs + (h.pairs > 1 ? ' pairs' : ' pair') : 'Verify quantity', h.diameter ? 'Possible diameter ' + h.diameter : '',
+                        h.family, order.remark ? 'Remark ' + order.remark : ''].filter(Boolean).join(' · '));
+                    options(customer, result.customers, c => [c.name, c.company_name, c.city, c.prior_match ? 'Previously approved' : '', '#' + c.id].filter(Boolean).join(' · '));
+                    options(warehouse, result.warehouses, w => w.name);
+                    if (result.warehouses.length === 1) warehouse.val(result.warehouses[0].id);
+                    const guided = res.guidedView;
+                    if (guided && restore && mode === 'search') {
+                        const fulfilment = saved.route || guided.route;
+                        if (fulfilment && (result.routes || []).includes(fulfilment)) route.val(fulfilment).trigger('change');
+                        const binding = guided.rows['row-' + index];
+                        if (!customer.val() && binding.customer_id) customer.val(binding.customer_id);
+                        if (!date.val() && guided.date) date.val(guided.date);
+                        if (!warehouse.val() && guided.warehouse_id) warehouse.val(guided.warehouse_id);
+                    }
+                    Object.entries(eyes).forEach(([eye, controls]) => {
+                        options(controls.line.identity, result.choices[eye] || [], lens =>
+                            [lens.code, lens.name, lens.spec.lens_family, lens.spec.coating, lens.spec.lens_material,
+                                lens.spec.refractive_index, lens.spec.dia, lens.unit].filter(Boolean).join(' · '));
+                        const price = controls.line.price_source;
+                        const previous = price.val();
+                        const rates = result.prices?.[eye] || {};
+                        price.empty().append(new Option('Choose rate…', ''));
+                        Object.entries(rates).forEach(([key, opt]) => price.append(new Option(opt.label + ' · ' + opt.amount, key)));
+                        price.append(new Option('Agreed rate', 'agreed'));
+                        if (previous === 'agreed' || rates[previous]) price.val(previous);
+                        if (restore) {
+                            for (const [field, value] of Object.entries(saved.eyes?.[eye] || {})) {
+                                controls.line[field]?.val(value);
+                            }
+                        }
+                        controls.updateRate();
+                    });
+                    restore = false;
+                    suggestQuantities();
+                    status.empty();
+                    [...result.guidance, ...result.questions].forEach(q => $('<div></div>').text(q).appendTo(status));
+                    setState(result.preview ? (lab() ? 'Lab ready' : 'Ready') :
+                        result.questions.some(q => q.includes('Insufficient stock')) ? 'Shortage' :
+                        !customer.val() ? 'Needs customer' : 'Needs details');
+                    if (!result.preview) {
+                        if (mode === 'check') {
+                            const needsRate = Object.keys(result.prices || {}).find(eye => !eyes[eye].line.price_source.val() && Object.keys(result.prices[eye]).length > 1);
+                            if (needsRate) {
+                                const chooser = eyes[needsRate].line.price_source;
+                                chooser[0].scrollIntoView({block: 'nearest'});
+                                setTimeout(() => chooser.trigger('focus'), 0);
+                            }
+                        }
+                        return;
+                    }
+                    summary(result.preview);
+                    const seen = new Set();
+                    result.preview.items.forEach(item => {
+                        if (result.preview.route || seen.has(item.product_id)) return;
+                        seen.add(item.product_id);
+                        $('<div class="small"></div>').text(item.product_code + ' · Base units required ' +
+                            result.required[item.product_id] + ' · Available ' + result.available[item.product_id]).appendTo(status);
+                    });
+                    const verified = $('<input type="checkbox" class="mr-1">');
+                    $('<label class="small d-block"></label>').text(lab()
+                        ? 'I verified the prescription, lab route, finish and number of individual lenses for each eye.'
+                        : 'I verified this order against the original, including both eyes, quantities and rates.').prepend(verified).appendTo(review);
+                    const prepare = action(review, lab() ? 'Prepare lab jobs for approval' : 'Prepare this bill for approval', () => request('prepare', result.check), 'primary').prop('disabled', true);
+                    verified.on('change', () => prepare.prop('disabled', !verified.prop('checked')));
+                }).fail(xhr => { status.empty(); fail(xhr); }).always(() => inputs.prop('disabled', false));
+        }
+        inputs.on('input change', () => { setState('Edited'); review.empty(); status.text('Check again after editing.'); errors.empty(); });
+        search.on('input', () => {
+            customer.empty();
+            Object.values(eyes).forEach(c => c.resetPrice());
+        });
+        const remember = $('<input type="checkbox" class="mr-1">');
+        $('<label class="small d-block"></label>').text('After approval, suggest these matches for similar handwriting in this branch.').prepend(remember).appendTo(inputs);
+        action(inputs, 'Search customers and lenses', () => request('search'));
+        if (res.guided) {
+            action(inputs, 'Defer row', () => {
+                const convUrl = (cfg.processingTasksUrl || mediaUrl('/processing-tasks')) + '/' +
+                    encodeURIComponent(res.register_task_id) + '/conversation';
+                const q = res.guidedView?.question;
+                if (!q) {
+                    setState('Deferred');
+                    res.refreshGuided?.();
+                    return;
+                }
+                $.ajax({
+                    url: convUrl, method: 'POST', headers: baseHeaders(true),
+                    data: JSON.stringify({answer: 'Defer row ' + (index + 1), revision: res.guidedView.revision, question_id: q.id}),
+                }).done(() => { setState('Deferred'); res.refreshGuided?.(); }).fail(fail);
+            }, 'outline-secondary');
+        }
+        const checkBtn = action(inputs, 'Check stock and price', () => request('check'), 'primary');
+        route.on('change', () => {
+            reference.parent().toggle(lab());
+            checkBtn.text(lab() ? 'Check lab order' : 'Check stock and price');
+            Object.values(eyes).forEach(({line, resetPrice}) => { line.qty.val(''); resetPrice(); });
+            suggestQuantities();
+        });
+        customer.add(warehouse).add(date).on('change', () => Object.values(eyes).forEach(c => c.resetPrice()));
+        request('search');
+    }
+
     function renderDecisionCard(res, companionText, mount) {
         const ws = getWs();
         const decision = res.decision || {};
         const allowed = Array.isArray(decision.allowed_next_actions) ? decision.allowed_next_actions : [];
-        const wrap = $('<div class="d-flex mb-3 justify-content-start ai-decision-card-wrap"></div>');
-        const bubble = $('<div class="chat-bubble chat-assistant shadow-sm w-100 ai-media-review-bubble"></div>');
+        const wrap = $('<div class="ai-message ai-message-assistant ai-decision-card-wrap"></div>');
+        wrap.append(buildAssistantLabel());
+        const bubble = $('<div class="chat-bubble chat-assistant w-100 ai-media-review-bubble"></div>');
+        const sheet = res.extraction?.extracted;
+        if (res.guided && res.register_task_id && Array.isArray(sheet?.optical_orders)) {
+            const guidedBody = $('<div class="ai-decision-card ai-guided-flow" data-status="' + escapeText(res.status || '') + '"></div>');
+            opticalBatch(res, guidedBody);
+            bubble.append(guidedBody);
+            wrap.append(bubble);
+            $('.ai-welcome-box').remove();
+            (mount || $('#chat-messages')).append(wrap);
+            $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
+            return;
+        }
         const card = $('<div class="card border shadow-none ai-decision-card" data-status="' + escapeText(res.status || '') + '"></div>');
 
         const titleMap = {
@@ -765,7 +1541,7 @@
             source_role_conflict: 'Source Party / Direction Mismatch',
             needs_source_confirmation: 'Confirm Source Handling',
             active_task_conflict: 'Active Draft Conflict',
-            readonly_summary: 'Read-Only Source Summary',
+            readonly_summary: sheet?.optical_orders ? 'Optical order review' : 'Read-Only Source Summary',
         };
         const badgeMap = {
             needs_intent_confirmation: 'badge-warning',
@@ -776,11 +1552,48 @@
         };
         const header = $('<div class="card-header bg-white py-3 px-3 border-bottom d-flex justify-content-between align-items-center flex-wrap"></div>');
         header.append($('<h5 class="font-weight-bold mb-0 text-dark"></h5>').html('<i class="dripicons-warning mr-2 text-warning"></i>' + escapeText(titleMap[res.status] || 'Action Confirmation Required')));
-        header.append($('<span class="badge px-2 py-1 font-weight-bold"></span>').addClass(badgeMap[res.status] || 'badge-warning').text(decision.reason_code || res.status));
+        header.append($('<span class="badge px-2 py-1 font-weight-bold"></span>').addClass(badgeMap[res.status] || 'badge-warning').text(res.register_task_id ? 'Individual approval' : decision.reason_code || res.status));
         card.append(header);
 
         const body = $('<div class="card-body p-3 bg-white"></div>');
-        body.append($('<p class="small text-dark mb-2"></p>').text(res.message || decision.message || 'Confirm how zoloERP should proceed with this source document.'));
+        if (!res.guided) body.append($('<p class="small text-dark mb-2"></p>').text(res.register_task_id ? 'Verify each order with the original. Choose stock or lab and review each proposal separately.' : res.message || decision.message || 'Confirm how zoloERP should proceed with this source document.'));
+
+        if (res.register_task_id && Array.isArray(sheet?.optical_orders)) {
+            opticalBatch(res, body);
+        } else if (res.status === 'readonly_summary' && Array.isArray(sheet?.optical_orders)) {
+            const table = $('<table class="table table-sm" aria-label="Optical orders for verification"></table>');
+            const head = $('<tr></tr>');
+            ['Order', 'Customer', 'Type', 'Qty', 'Eye', 'SPH', 'CYL', 'Axis', 'Add', 'Finish', 'Remark'].forEach(label =>
+                head.append($('<th scope="col"></th>').text(label)));
+            table.append($('<thead></thead>').append(head));
+            const rows = $('<tbody></tbody>');
+            sheet.optical_orders.forEach((order, index) => {
+                const match = res.order_matches?.[index];
+                ['RE', 'LE'].forEach((eye, side) => {
+                    const row = $('<tr></tr>');
+                    const shared = (value, hint) => {
+                        const cell = $('<td rowspan="2"></td>').text(value ?? '—');
+                        if (hint) cell.append($('<small class="d-block text-muted"></small>').text(hint));
+                        row.append(cell);
+                    };
+                    if (!side) {
+                        shared(order.no ?? 'Unnumbered');
+                        shared(order.customer, match?.customer);
+                        shared(order.type, match?.type);
+                        shared(order.qty);
+                    }
+                    row.append($('<th scope="row"></th>').text(eye));
+                    for (let i = 0; i < 4; i++) row.append($('<td></td>').text(order[eye]?.[i] ?? '—'));
+                    if (!side) {
+                        shared(order.finish);
+                        shared(order.remark);
+                    }
+                    rows.append(row);
+                });
+            });
+            if (sheet.invoice_date) body.append($('<p class="small"></p>').text('Sheet date · ' + sheet.invoice_date));
+            body.append($('<div class="table-responsive"></div>').append(table.append(rows)));
+        }
 
         const metaParts = [];
         if (decision.document_kind) metaParts.push('Detected Kind: ' + decision.document_kind);
@@ -1159,7 +1972,8 @@
             card = container.find('.ai-unified-card').first();
             card.empty();
         } else {
-            container = $('<div class="d-flex mb-3 justify-content-start ai-unified-workflow-wrap"></div>');
+            container = $('<div class="ai-message ai-message-assistant ai-unified-workflow-wrap"></div>');
+            container.append(buildAssistantLabel());
             const bubble = $('<div class="chat-bubble chat-assistant shadow-sm w-100 ai-media-review-bubble"></div>');
             card = $('<div class="card border shadow-none ai-unified-card"></div>');
             bubble.append(card);
@@ -1292,7 +2106,7 @@
 
             const body = $('<div class="card-body p-3 bg-white"></div>');
             if (isStale) {
-                body.append('<div class="alert alert-warning py-2 px-3 small mb-3">Draft inputs were edited after this proposal was generated. Click <strong>' + escapeText(meta.editBtn) + '</strong> to regenerate an up-to-date preview before approval.</div>');
+                body.append('<div class="alert alert-warning py-2 px-3 small mb-3">Draft inputs were edited after this proposal was generated. Request an updated preview in chat before approval.</div>');
             }
 
             const prevElem = buildMediaPreviewBlock(media);
@@ -1386,8 +2200,16 @@
                 btnApprove.prop('disabled', true).attr('title', 'Proposal is stale; regenerate preview before approval.');
             }
 
-            btnEdit.on('click', function () {
-                refreshView('clarification', currentNorm.raw);
+            btnEdit.text('Reject').removeClass('ai-btn-edit-bill').on('click', () => {
+                btnEdit.add(btnApprove).prop('disabled', true);
+                $.ajax({url: aiBaseUrl + '/proposals/' + encodeURIComponent(proposalId) + '/reject',
+                    method: 'POST', headers: baseHeaders(true), data: JSON.stringify({expected_version: version})})
+                    .done(() => { footer.remove(); feedbackBox.text('Proposal rejected.'); })
+                    .fail(xhr => {
+                        btnEdit.prop('disabled', false);
+                        btnApprove.prop('disabled', isStale);
+                        feedbackBox.text(xhr.responseJSON?.message || 'Rejection failed.');
+                    });
             });
 
             btnApprove.on('click', function () {
@@ -1468,7 +2290,7 @@
             card.append(body);
         }
 
-        function renderClarificationView(norm) {
+        function renderClarificationView(norm, expanded = false) {
             const currentTaskId = norm.taskId || baseTaskId;
             const currentRev = norm.taskRevision;
             const draft = norm.draft;
@@ -1479,6 +2301,68 @@
                 : (Array.isArray(clarifyObj.required_inputs) ? clarifyObj.required_inputs : []);
             const mediaObj = norm.media || {};
             const docTitle = draft.review_title || meta.reviewTitle;
+            const focus = clarifyObj.question;
+            if (currentTaskId && cfg.guidedDialogue) {
+                const summary = $('<section class="p-3" aria-live="polite"></section>').appendTo(card);
+                $('<strong></strong>').text(docTitle).appendTo(summary);
+                const preview = buildMediaPreviewBlock(mediaObj);
+                if (preview) summary.append(preview);
+                for (const line of draft.lines || []) {
+                    $('<p class="small mb-1"></p>').text([line.product_name, line.qty, line.rate].filter(v => v != null).join(' · ')).appendTo(summary);
+                }
+                for (const issue of reqInputs) {
+                    $('<div class="small"></div>').text([issue.label || issue.field, issue.reason].filter(Boolean).join(' — ')).appendTo(summary);
+                }
+                $('<p class="mt-2 mb-0"></p>').text(focus?.message || norm.raw.message ||
+                    (norm.canPrepareProposal ? 'Say “prepare for review” in chat.' : 'Reply with the missing details in chat.')).appendTo(summary);
+                return;
+            }
+            if (!expanded && focus && currentTaskId && !norm.canPrepareProposal && !norm.raw.dependent_master) {
+                const block = $('<section class="p-3" aria-live="polite"></section>').appendTo(card);
+                $('<strong></strong>').text(docTitle).appendTo(block);
+                $('<p class="mt-2 mb-2"></p>').text(focus.message).appendTo(block);
+                if (focus.guidance) $('<p class="small text-muted"></p>').text(focus.guidance).appendTo(block);
+                const feedback = $('<div role="alert" class="small text-danger"></div>');
+                const epoch = activeScopeEpoch;
+                let saving = false;
+                function submit(value, accepted) {
+                    if (!String(value).trim() || saving || epoch !== activeScopeEpoch) return;
+                    saving = true;
+                    block.find('button').prop('disabled', true);
+                    $.ajax({
+                        url: aiBaseUrl + '/workflow-tasks/' + encodeURIComponent(currentTaskId) + '/inputs',
+                        method: 'PATCH', headers: baseHeaders(true),
+                        data: JSON.stringify({expected_revision: currentRev, client_request_id: window.crypto?.randomUUID?.(),
+                            corrections: [{field: focus.field, value, confirmation: 'user_edited'}]}),
+                    }).done(next => {
+                        if (epoch !== activeScopeEpoch) return;
+                        accepted?.();
+                        refreshView('clarification', next);
+                    }).fail(xhr => {
+                        feedback.text(Object.values(xhr.responseJSON?.errors || {}).flat()[0] || xhr.responseJSON?.message || 'Check this value and try again.');
+                    }).always(() => { saving = false; block.find('button').prop('disabled', false); });
+                }
+                const candidates = focus.issue.candidates || [];
+                for (const option of candidates.slice(0, 6)) {
+                    if (option.id == null) continue;
+                    $('<button type="button" class="btn btn-sm btn-outline-primary mr-2 mb-2"></button>')
+                        .text(option.label || option.name || option.id).on('click', () => submit(option.id)).appendTo(block);
+                }
+                if (focus.field !== 'items') {
+                    const input = $('<input class="form-control mb-2">').attr('aria-label', focus.message).appendTo(block);
+                    input.on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(input.val()); } });
+                    $('<button type="button" class="btn btn-sm btn-primary mr-2">Continue</button>')
+                        .on('click', () => submit(input.val())).appendTo(block);
+                    bindQuestion(block, submit, value => /^[+-]?\d[\d.-]*$/.test(value) ||
+                        candidates.some(c => String(c.name ?? '').toLowerCase() === value.toLowerCase()));
+                }
+                $('<button type="button" class="btn btn-sm btn-link">Review all details</button>').on('click', () => {
+                    card.empty();
+                    renderClarificationView(norm, true);
+                }).appendTo(block);
+                block.append(feedback);
+                return;
+            }
 
             // Track removals and dirty state locally for lossless Save vs Generate Preview separation
             const removedLineIds = new Set();
@@ -2405,7 +3289,8 @@
 
     function renderExtractionCard(media, extraction, companionText) {
         const ws = getWs();
-        const container = $('<div class="d-flex mb-3 justify-content-start"></div>');
+        const container = $('<div class="ai-message ai-message-assistant"></div>');
+        container.append(buildAssistantLabel());
         const bubble = $('<div class="chat-bubble chat-assistant shadow-sm w-100 ai-media-review-bubble"></div>');
         const card = $('<div class="card border shadow-none ai-media-review-card" data-media-id="' + escapeText(media.id) + '"></div>');
 
@@ -3339,6 +4224,7 @@
         clearStagedAttachment: clearStagedAttachment,
         stageFile: stageFile,
         submitStagedAttachment: submitStagedAttachment,
+        interceptGuidedReply,
         renderExtractionCard: renderExtractionCard,
         renderUnifiedWorkflowCard: renderUnifiedWorkflowCard,
         restoreThreadTasks: function (threadId) {

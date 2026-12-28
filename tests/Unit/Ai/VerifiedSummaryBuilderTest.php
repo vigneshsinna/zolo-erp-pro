@@ -17,6 +17,16 @@ class VerifiedSummaryBuilderTest extends TestCase
         $this->builder = new VerifiedSummaryBuilder();
     }
 
+    public function test_gst_breakdown_includes_interstate_tax_and_cess(): void
+    {
+        $summary = $this->builder->build([['tool' => 'tax.gst_summary.v1', 'data' => [
+            'total_taxable_value' => '100', 'total_cgst' => '0', 'total_sgst' => '0',
+            'total_igst' => '18', 'total_cess' => '2', 'total_tax_liability' => '20',
+        ]]]);
+        $this->assertStringContainsString("IGST:** \u{20B9}18.00", $summary);
+        $this->assertStringContainsString("Cess:** \u{20B9}2.00", $summary);
+    }
+
     public function test_receivables_outstanding_formats_single_customer_concentration_and_reconciliation(): void
     {
         $facts = [

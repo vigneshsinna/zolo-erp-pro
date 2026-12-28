@@ -18,7 +18,7 @@ final class WorkflowTaskStateService
     /**
      * Retrieve an owned workflow task by ID.
      */
-    public function getTask(AiPrincipal|BootstrapSetupPrincipal $principal, string $taskId): array
+    public function getTask(AiPrincipal|BootstrapSetupPrincipal $principal, string $taskId, bool $forUpdate = false): array
     {
         $query = DB::table('ai_workflow_tasks')
             ->where('id', $taskId)
@@ -30,7 +30,7 @@ final class WorkflowTaskStateService
                 ->where('financial_year_id', $principal->financialYearId);
         }
 
-        $task = $query->first();
+        $task = ($forUpdate ? $query->lockForUpdate() : $query)->first();
         if (!$task) {
             throw new AuthorizationException('Workflow task not accessible.');
         }
@@ -214,25 +214,38 @@ final class WorkflowTaskStateService
      */
     public function cancelTask(AiPrincipal|BootstrapSetupPrincipal $principal, string $taskId): void
     {
-        $task = $this->getTask($principal, $taskId);
+        DB::transaction(function () use ($principal, $taskId): void {
+            $task = $this->getTask($principal, $taskId, forUpdate: true);
+            if ($task['status'] === 'cancelled') {
+                return;
+            }
+            if ($principal instanceof AiPrincipal && $task['linked_proposal_id']) {
+                $service = app(ActionProposalService::class);
+                $proposal = $service->getOwned($principal, $task['linked_proposal_id']);
+                if (!in_array($proposal['status'], ['cancelled', 'superseded', 'expired'], true)) {
+                    $service->reject($principal, $proposal['id'], (int) $proposal['version']);
+                }
+            }
 
-        DB::table('ai_workflow_tasks')
-            ->where('id', $taskId)
-            ->where('actor_id', $principal->actorId)
-            ->update([
-                'status' => 'cancelled',
-                'updated_at' => now(),
+            DB::table('ai_workflow_tasks')
+                ->where('id', $taskId)
+                ->where('actor_id', $principal->actorId)
+                ->update([
+                    'status' => 'cancelled',
+                    'revision' => (int) $task['revision'] + 1,
+                    'updated_at' => now(),
+                ]);
+
+            DB::table('ai_workflow_task_events')->insert([
+                'id' => (string) Str::uuid(),
+                'task_id' => $taskId,
+                'actor_id' => $principal->actorId,
+                'event_type' => 'cancelled',
+                'revision' => (int) $task['revision'] + 1,
+                'patch_json' => null,
+                'metadata_json' => null,
+                'created_at' => now(),
             ]);
-
-        DB::table('ai_workflow_task_events')->insert([
-            'id' => (string) Str::uuid(),
-            'task_id' => $taskId,
-            'actor_id' => $principal->actorId,
-            'event_type' => 'cancelled',
-            'revision' => (int) $task['revision'] + 1,
-            'patch_json' => null,
-            'metadata_json' => null,
-            'created_at' => now(),
-        ]);
+        }, 3);
     }
 }

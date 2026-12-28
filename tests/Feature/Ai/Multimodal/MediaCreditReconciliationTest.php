@@ -190,6 +190,38 @@ final class MediaCreditReconciliationTest extends TestCase
         $this->assertTrue($accountAudit['is_reconciled']);
     }
 
+    public function test_partial_first_upload_releases_credit_hold_without_automatic_replay(): void
+    {
+        Http::fake(function ($request) {
+            $psr = $request->toPsrRequest();
+            $failure = new \GuzzleHttp\Exception\ConnectException('cURL error 28: Operation timed out', $psr, null, [
+                'errno' => 28,
+                'http_code' => 0,
+                'redirect_count' => 0,
+                'size_upload' => 128,
+                'upload_content_length' => $psr->getBody()->getSize(),
+            ]);
+            throw new ConnectionException($failure->getMessage(), 0, $failure);
+        });
+
+        $response = $this->actingAs($this->admin)->withSession($this->sess())
+            ->post('/ai/media/processing-tasks', [
+                'file' => UploadedFile::fake()->createWithContent('partial.png', $this->validPngBytes()),
+                'client_request_id' => (string) Str::uuid(),
+            ], ['Accept' => 'application/json']);
+        $response->assertStatus(202);
+        $id = $response->json('processing_task_id');
+        $claimed = app(MediaProcessingTaskService::class)->claimLease($id, 'worker-1');
+        app(MediaProcessingOrchestrator::class)->process($claimed);
+
+        $task = AiMediaProcessingTask::query()->findOrFail($id);
+        $this->assertSame('failed', $task->state);
+        $this->assertSame('PROVIDER_UPLOAD_TIMEOUT', $task->error_code);
+        $this->assertStringContainsString('128 of', $task->error_message);
+        $attempt = DB::table('ai_media_provider_attempts')->where('task_id', $id)->sole();
+        $this->assertSame('released', DB::table('ai_credit_reservations')->where('id', $attempt->reservation_id)->value('status'));
+    }
+
     public function test_A23_post_send_timeout_holds_reservation_as_unknown_billability_while_unsent_ssl_releases(): void
     {
         $call = 0;
@@ -250,7 +282,14 @@ final class MediaCreditReconciliationTest extends TestCase
 
         $failed = AiMediaProcessingTask::query()->findOrFail($taskId);
         $this->assertSame('failed', $failed->state);
+        $this->assertSame('CREDITS_EXHAUSTED', $failed->error_code);
+        $this->assertStringContainsString('Insufficient AI credits', (string) $failed->error_message);
         $this->assertTrue($failed->is_retryable);
+        $this->assertSame('CREDITS_EXHAUSTED', DB::table('ai_media_assets')->where('id', $failed->media_id)->value('last_error_code'));
+        $this->assertSame(0, (int) DB::table('ai_usage_counters')
+            ->where('company_id', $this->company->id)
+            ->where('date', now('UTC')->toDateString())
+            ->value('reserved_tokens'));
         Http::assertNothingSent();
     }
 

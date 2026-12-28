@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Ai\Multimodal\Services;
 
+use App\Ai\Billing\Exceptions\AiCreditException;
 use App\Ai\DTOs\AiPrincipal;
+use App\Ai\Multimodal\Clients\PerceptionUpload;
 use App\Ai\Multimodal\Contracts\MultilingualSpeechProviderInterface;
 use App\Ai\Multimodal\Contracts\PerceptionClientInterface;
 use App\Ai\Multimodal\Exceptions\MultimodalException;
@@ -202,6 +204,10 @@ final class MediaExtractionService
                 continue;
             }
 
+            if ($asset->source_kind === 'image') {
+                [$mime, $binary] = PerceptionUpload::image($mime, $binary);
+            }
+
             $pageOpts = array_merge([
                 'max_retries' => (int) config('ai_multimodal.async.provider_immediate_retries', 0),
                 'media_task_id' => $task->id,
@@ -237,6 +243,27 @@ final class MediaExtractionService
                 $onPageCheckpoint($pageNum, $cpData);
             } catch (Throwable $e) {
                 unset($binary);
+                if ($e instanceof AiCreditException) {
+                    $isRetryable = in_array($e->errorCode, [
+                        'CREDITS_EXHAUSTED',
+                        'SUBSCRIPTION_REQUIRED',
+                        'MEDIA_PAGES_EXHAUSTED',
+                    ], true);
+                    $asset->update(['state' => 'failed', 'last_error_code' => $e->errorCode]);
+                    throw MultimodalException::extractionFailed(
+                        $e->errorCode,
+                        $e->getMessage(),
+                        $e->getStatusCode(),
+                        array_merge($e->details, [
+                            'page' => $pageNum,
+                            'succeeded_pages' => $succeededPages,
+                            'total_pages' => $totalPages,
+                            'media_id' => $asset->id,
+                            'request_sent' => false,
+                            'is_retryable' => $isRetryable,
+                        ]),
+                    );
+                }
                 $errorCode = $e instanceof MultimodalException ? $e->errorCode : 'EXTRACTION_ERROR';
                 $nonRetryable = in_array($errorCode, [
                     'INVALID_PERCEPTION_RESPONSE',
@@ -303,6 +330,9 @@ final class MediaExtractionService
                 continue;
             }
             $parsed = $cp['parsed_json'];
+            if ($totalPages > 1 && array_key_exists('orders', $parsed)) {
+                throw MultimodalException::extractionFailed('SEPARATE_ORDERS_REQUIRED', 'Upload each optical register page separately for review.', 422, ['is_retryable' => false]);
+            }
             $modelProvider = (string) ($cp['provider'] ?? $modelProvider);
             $modelKey = (string) ($cp['model'] ?? $modelKey);
 
@@ -548,6 +578,27 @@ final class MediaExtractionService
                     }
                 }
             } catch (Throwable $e) {
+                if ($e instanceof AiCreditException) {
+                    $isRetryable = in_array($e->errorCode, [
+                        'CREDITS_EXHAUSTED',
+                        'SUBSCRIPTION_REQUIRED',
+                        'MEDIA_PAGES_EXHAUSTED',
+                    ], true);
+                    $asset->update(['state' => 'failed', 'last_error_code' => $e->errorCode]);
+                    throw MultimodalException::extractionFailed(
+                        $e->errorCode,
+                        $e->getMessage(),
+                        $e->getStatusCode(),
+                        array_merge($e->details, [
+                            'page' => $pageNum,
+                            'succeeded_pages' => $succeededPages,
+                            'total_pages' => $totalPages,
+                            'media_id' => $asset->id,
+                            'request_sent' => false,
+                            'is_retryable' => $isRetryable,
+                        ]),
+                    );
+                }
                 $errorCode = $e instanceof MultimodalException ? $e->errorCode : 'EXTRACTION_ERROR';
                 $isRetryable = ! in_array($errorCode, [
                     'INVALID_PERCEPTION_RESPONSE',

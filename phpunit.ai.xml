@@ -10,6 +10,9 @@
     <env name="APP_ENV" value="testing" force="true"/>
     <env name="CACHE_DRIVER" value="array" force="true"/>
     <env name="CACHE_STORE" value="array" force="true"/>
+    <env name="AI_RUNTIME_SKILLS_ENABLED" value="false" force="true"/>
+    <env name="AI_SKILL_CLASSIFIER_ENABLED" value="false" force="true"/>
+    <env name="AI_PREPARATION_HANDOFF_ENABLED" value="false" force="true"/>
     <env name="AI_ENABLED" value="false" force="true"/>
     <env name="AI_CREDITS_REQUIRE_SUBSCRIPTION" value="false" force="false"/>
     <env name="ERP_COMPLIANCE_ENABLED" value="false" force="true"/>

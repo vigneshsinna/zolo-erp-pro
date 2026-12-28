@@ -48,6 +48,8 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
             $groupExists = DB::table('customer_groups')
                 ->where('company_id', $context->companyId)
                 ->where('id', $customerGroupId)
+                ->when(\App\Ai\Planning\BatchIntake::enabled($context->companyId),
+                    fn ($query) => $query->where('is_active', true))
                 ->exists();
 
             if (!$groupExists) {
@@ -60,22 +62,43 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
         $payload = [
             'name' => $name,
             'company_name' => $companyName !== '' ? $companyName : null,
-            'phone_number' => (string) ($slots['phone_number'] ?? ''),
+            'type' => isset($slots['type']) && trim((string) $slots['type']) !== '' ? strtoupper(trim((string) $slots['type'])) : 'REGULAR',
+            'phone_number' => trim((string) ($slots['phone_number'] ?? '')),
+            'wa_number' => isset($slots['wa_number']) && trim((string) $slots['wa_number']) !== '' ? trim((string) $slots['wa_number']) : null,
             'tax_no' => $taxNo !== '' ? $taxNo : null,
             'customer_group_id' => $customerGroupId,
             'state' => (string) ($slots['state'] ?? 'Tamil Nadu'),
-            'city' => (string) ($slots['city'] ?? ''),
-            'address' => (string) ($slots['address'] ?? ''),
-            'email' => !empty($slots['email']) ? (string) $slots['email'] : null,
+            'city' => trim((string) ($slots['city'] ?? '')),
+            'address' => trim((string) ($slots['address'] ?? '')),
+            'postal_code' => isset($slots['postal_code']) && trim((string) $slots['postal_code']) !== '' ? trim((string) $slots['postal_code']) : null,
+            'country' => isset($slots['country']) && trim((string) $slots['country']) !== '' ? trim((string) $slots['country']) : 'India',
+            'email' => !empty($slots['email']) ? trim((string) $slots['email']) : null,
+            'credit_limit' => isset($slots['credit_limit']) && $slots['credit_limit'] !== '' ? number_format((float) $slots['credit_limit'], 2, '.', '') : null,
+            'credit_days' => isset($slots['credit_days']) && $slots['credit_days'] !== '' ? (int) $slots['credit_days'] : null,
+            'search_alias' => isset($slots['search_alias']) && trim((string) $slots['search_alias']) !== '' ? trim((string) $slots['search_alias']) : null,
         ];
+
+        $missing = app(\App\Ai\Skills\CustomerMasterSkill::class)->missingDetails($payload);
 
         $previewData = [
             'entity' => 'Customer Directory',
             'name' => $name,
             'company_name' => $companyName,
+            'type' => $payload['type'],
+            'phone_number' => $payload['phone_number'],
+            'wa_number' => $payload['wa_number'],
+            'email' => $payload['email'],
             'tax_no' => $taxNo,
             'customer_group_id' => $customerGroupId,
+            'address' => $payload['address'],
+            'city' => $payload['city'],
             'state' => $payload['state'],
+            'postal_code' => $payload['postal_code'],
+            'country' => $payload['country'],
+            'credit_limit' => $payload['credit_limit'],
+            'credit_days' => $payload['credit_days'],
+            'search_alias' => $payload['search_alias'],
+            'missing_details' => $missing['summary'],
             'is_existing' => $existing !== null,
         ];
 

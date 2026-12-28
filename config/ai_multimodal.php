@@ -31,6 +31,14 @@ return [
     'provider' => (string) env('AI_MULTIMODAL_PROVIDER', 'nvidia'),
     'model' => (string) env('AI_MULTIMODAL_MODEL', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'),
 
+    'gemini' => [
+        'base_url' => rtrim((string) env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com'), '/'),
+        'api_revision' => (string) env('GEMINI_API_REVISION', '2026-05-20'),
+        'default_model' => (string) env('GEMINI_PERCEPTION_MODEL', 'gemini-4-hydrogen'),
+        'fallback_model' => (string) env('GEMINI_PERCEPTION_FALLBACK_MODEL', 'gemini-3.5-flash-lite'),
+        'thinking_level' => (string) env('GEMINI_THINKING_LEVEL', ''),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Multilingual Speech Routing (Disabled Until Benchmarked & Signed Off)
@@ -70,6 +78,8 @@ return [
     'timeout_seconds' => max(10, (int) env('AI_MULTIMODAL_TIMEOUT_SECONDS', 75)),
     'connect_timeout_seconds' => max(3, (int) env('AI_MULTIMODAL_CONNECT_TIMEOUT_SECONDS', 10)),
     'max_retry_attempts' => max(0, (int) env('AI_MULTIMODAL_MAX_RETRY_ATTEMPTS', 2)),
+    'compact_jpeg_uploads' => (bool) env('AI_MULTIMODAL_COMPACT_JPEG_UPLOADS', true),
+    'compact_png_uploads' => (bool) env('AI_MULTIMODAL_COMPACT_PNG_UPLOADS', true),
     'adaptive_jpeg_for_photos' => (bool) env('AI_MULTIMODAL_ADAPTIVE_JPEG', false),
 
     /*
@@ -82,6 +92,8 @@ return [
         'enabled' => (bool) env('AI_MEDIA_ASYNC_ENABLED', false),
         'queue_connection' => (string) env('AI_MEDIA_QUEUE_CONNECTION', 'ai_media_database'),
         'queue_name' => (string) env('AI_MEDIA_QUEUE_NAME', 'ai-perception'),
+        // Single-image jobs have the worker budget available for one vision call.
+        'image_timeout_seconds' => max(10, (int) env('AI_MEDIA_IMAGE_TIMEOUT_SECONDS', 150)),
         'job_timeout_seconds' => max(30, (int) env('AI_MEDIA_JOB_TIMEOUT', 180)),
         'lease_ttl_seconds' => max(60, (int) env('AI_MEDIA_LEASE_TTL_SECONDS', 210)),
         'task_deadline_seconds' => max(120, (int) env('AI_MEDIA_TASK_DEADLINE_SECONDS', 600)),

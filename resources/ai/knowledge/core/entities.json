@@ -10,9 +10,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Customer sales order commitment and allocation before dispatch or billing",
-      "source_refs": ["app/Models/SalesOrder.php", "app/Services/Commercial/OrderLifecycleService.php"],
-      "aliases": ["SO", "customer order"]
+      "summary": "A customer sales order records line commitments against a warehouse. Fulfilment and cancellation determine remaining quantities.",
+      "source_refs": ["app/Models/SalesOrder.php", "app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/SalesOrderPreviewAdapter.php"],
+      "aliases": ["SO", "customer order"],
+      "impacted_workflows": ["process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.sales_invoice.v1",
@@ -23,9 +25,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Authoritative customer sales tax invoice or direct sale",
-      "source_refs": ["app/Models/Sale.php", "app/Services/Commercial/CommercialApplicationService.php"],
-      "aliases": ["sales bill", "tax invoice"]
+      "summary": "A sales invoice records a direct or linked sale. Check source allocations before posting any further stock issue.",
+      "source_refs": ["app/Models/Sale.php", "app/Services/Commercial/CommercialApplicationService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "aliases": ["sales bill", "tax invoice"],
+      "impacted_workflows": ["process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.quotation.v1",
@@ -36,9 +40,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Commercial quotation without stock or accounting impact",
-      "source_refs": ["app/Models/Quotation.php"],
-      "aliases": ["quote", "estimate"]
+      "summary": "A quotation proposes commercial terms. It does not consume order quantities, dispatch stock or post an invoice.",
+      "source_refs": ["app/Models/Quotation.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "aliases": ["quote", "estimate"],
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.delivery_challan.v1",
@@ -49,9 +55,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Physical goods dispatch challan before invoicing",
-      "source_refs": ["app/Models/DeliveryChallan.php"],
-      "aliases": ["DC", "dispatch challan"]
+      "summary": "A delivery challan records physical dispatch. Eligible dispatched lines may later be settled by an invoice.",
+      "source_refs": ["app/Models/DeliveryChallan.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "aliases": ["DC", "dispatch challan"],
+      "impacted_workflows": ["process.order_to_cash.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.payment_receipt.v1",
@@ -62,9 +70,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "Customer payment receipt allocated against open receivable items",
-      "source_refs": ["app/Models/Payment.php"],
-      "aliases": ["customer receipt", "collection"]
+      "summary": "A customer collection applies funds to an open receivable. A partial receipt leaves an outstanding balance.",
+      "source_refs": ["app/Ai/Adapters/CustomerCollectionAdapter.php"],
+      "aliases": ["customer receipt", "collection"],
+      "impacted_workflows": ["process.order_to_cash.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.stock_transfer.v1",
@@ -75,9 +85,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Authorized movement of inventory between company warehouses",
-      "source_refs": ["app/Services/Inventory/InventoryMovementService.php"],
-      "aliases": ["warehouse transfer", "store transfer"]
+      "summary": "An internal transfer moves inventory between distinct company warehouses. Source availability and destination eligibility must be checked.",
+      "source_refs": ["app/Services/Inventory/InventoryMovementService.php", "app/Ai/Adapters/ExtendedActionAdapter.php"],
+      "aliases": ["warehouse transfer", "store transfer"],
+      "impacted_workflows": ["process.stock_transfer.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.unit.v1",
@@ -88,9 +100,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Unit of measure and explicit product conversion policy",
+      "summary": "A unit identifies a quantity basis. Convert to the product base using the supported ERP conversion rules.",
       "source_refs": ["app/Models/Unit.php", "app/Services/Inventory/UomConversionService.php"],
-      "aliases": ["UOM"]
+      "aliases": ["UOM"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.job_work_outward.v1", "process.job_work_inward.v1", "process.direct_goods_bill.v1", "process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.stock_transfer.v1", "process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.tax_profile.v1",
@@ -101,9 +115,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "finance-domain",
-      "summary": "Branch tax registration and party GST profile",
-      "source_refs": ["app/Services/Tax/TaxDeterminationService.php"],
-      "aliases": ["GST profile"]
+      "summary": "Tax determination uses the applicable registration, party profile and transaction details for the business date.",
+      "source_refs": ["app/Services/Tax/TaxDeterminationService.php", "app/Services/Tax/GstSetupService.php"],
+      "aliases": ["GST profile"],
+      "policy_refs": ["policy.tax_determination.v1"],
+      "impacted_workflows": ["process.purchase_to_pay.v1", "process.job_work_inward.v1", "process.direct_goods_bill.v1", "process.service_payable.v1", "process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.credit_note.v1",
@@ -114,9 +131,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "Customer sales return and credit adjustment document",
+      "summary": "A sales return credit note adjusts an eligible source sale within return limits. Approval and posting are distinct from document creation.",
       "source_refs": ["app/Models/Returns.php", "app/Services/Commercial/ReturnService.php"],
-      "aliases": ["sales return"]
+      "aliases": ["sales return"],
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.debit_note.v1",
@@ -127,9 +146,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "Supplier purchase return and debit adjustment document",
+      "summary": "A purchase return debit note adjusts an eligible source purchase within return limits. Check the original lines before posting.",
       "source_refs": ["app/Models/ReturnPurchase.php", "app/Services/Commercial/ReturnService.php"],
-      "aliases": ["purchase return"]
+      "aliases": ["purchase return"],
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.reversal.v1",
@@ -140,9 +161,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "Immutable compensating reversal of a posted commercial document",
+      "summary": "A reversal compensates an eligible posted document with a reason and date. Check existing notes and fulfilments first.",
       "source_refs": ["app/Services/Commercial/CommercialReversalService.php"],
-      "aliases": ["document reversal"]
+      "aliases": ["document reversal"],
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

@@ -85,6 +85,9 @@ final class NormalizedInputWorkflowBridge
         if ($asset->isExpired()) {
             throw MultimodalException::mediaExpired();
         }
+        if (!empty($extraction->extracted_json['optical_orders']) || !empty($companionExtraction?->extracted_json['optical_orders'])) {
+            throw MultimodalException::extractionFailed('SEPARATE_ORDERS_REQUIRED', 'Review each optical order separately before creating invoices.');
+        }
         if (! $extraction->isPreparedOrConfirmed()) {
             if ($allowTrustedPreparation) {
                 $extraction->update([

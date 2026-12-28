@@ -216,6 +216,12 @@
         $('#hidden-print-lab-after-save').val('1');
         form?.requestSubmit();
     });
+    // A keyboard shortcut or programmatic submit must not post a read-only preview.
+    form?.addEventListener('submit', event => {
+        if (!document.getElementById('comm-entry-workspace')?.classList.contains('is-view-mode')) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }, true);
     $(form).on('submit', function (event) {
         if (!config.shared) return;
         event.preventDefault();

@@ -121,6 +121,12 @@ final class PreparePurchaseOrder implements Tool
 
     public function handle(Request $request): string
     {
+        try {
+            $principal = app(\App\Ai\Services\PrepareOperationGuard::class)->assertAllowed($this->principal, 'purchase_order.create.v1', 'sdk');
+        } catch (\Illuminate\Auth\Access\AuthorizationException) {
+            return json_encode(\App\Ai\Services\PrepareOperationGuard::deniedToolResponse(), JSON_THROW_ON_ERROR);
+        }
+
         $args = $request->all();
 
         if (config('ai_capabilities.shared_discovery_enabled', false)) {

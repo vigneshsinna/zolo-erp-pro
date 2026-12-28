@@ -757,6 +757,26 @@ final class MediaProcessingTaskService
 
         $reviewState = $result['task_status'] ?? ($result['status'] ?? null);
 
+        $resumableBatchTaskId = null;
+        if (\App\Ai\Planning\BatchIntake::enabled($principal->companyId)
+            && $asset !== null
+            && is_string($asset->sha256)
+            && $asset->sha256 !== '') {
+            $resumableBatchTaskId = AiMediaProcessingTask::query()
+                ->join('ai_media_assets as ama', 'ama.id', '=', 'ai_media_processing_tasks.media_id')
+                ->where('ai_media_processing_tasks.company_id', $principal->companyId)
+                ->where('ai_media_processing_tasks.branch_id', $principal->branchId)
+                ->where('ai_media_processing_tasks.financial_year_id', $principal->financialYearId)
+                ->where('ai_media_processing_tasks.actor_id', $principal->actorId)
+                ->where('ai_media_processing_tasks.id', '!=', $task->id)
+                ->where('ai_media_processing_tasks.state', 'review_ready')
+                ->whereNull('ai_media_processing_tasks.cancel_requested_at')
+                ->where('ama.sha256', $asset->sha256)
+                ->whereNotNull('ai_media_processing_tasks.result_ref_json->intake')
+                ->orderBy('ai_media_processing_tasks.created_at')
+                ->value('ai_media_processing_tasks.id');
+        }
+
         return [
             'processing_task_id' => $task->id,
             'task_id' => $task->id,
@@ -771,6 +791,7 @@ final class MediaProcessingTaskService
             'parent_task_revision' => $liveParentRevision !== null ? (int) $liveParentRevision : null,
             'proposal_version' => $liveProposalVersion,
             'proposal_status' => $liveProposalStatus,
+            'resumable_batch_task_id' => $resumableBatchTaskId,
             'stage' => $task->current_stage,
             'status_url' => route('ai.media.processing-tasks.show', ['taskId' => $task->id], false),
             'header_title' => $this->resolveHeaderTitle($actionKey, $task->state, $isVoice),
@@ -904,6 +925,16 @@ final class MediaProcessingTaskService
                 'extraction' => $extractionDto,
                 'action_key' => $ref['action_key'] ?? $task->resolved_action_key,
                 'decision' => $ref['decision'] ?? null,
+                ...(!empty($extraction?->extracted_json['optical_orders']) && $this->assetPolicy->canStageWriteAction($principal, $asset)
+                    ? [
+                        'guided' => isset($ref['intake']) && \App\Ai\Planning\BatchIntake::enabled($principal->companyId),
+                        'order_states' => $this->orderStates($principal, $ref['optical_proposals'] ?? []),
+                        'order_matches' => $this->orderMatches($principal, $extraction->extracted_json['optical_orders']),
+                        'register_task_id' => config('ai_business_knowledge.opticals_enabled') && config('ai_multimodal.allow_direct_sales_invoice')
+                            && $principal->hasTool('sales_invoice.create.v1') && !app(AiFeatureGate::class)->isReadOnly($principal->companyId)
+                            ? $task->id : null,
+                    ]
+                    : []),
                 'normalized_input' => $ref['normalized_input'] ?? ($extraction?->normalized_input_json),
                 'message' => $ref['message'] ?? null,
             ];
@@ -1010,8 +1041,69 @@ final class MediaProcessingTaskService
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<int, array<string, string>>
      */
+    private function orderStates(AiPrincipal $principal, array $links): array
+    {
+        if (!$links || !$principal->hasTool('sales_invoice.create.v1')) return [];
+        $states = DB::table('ai_action_proposals')->where('company_id', $principal->companyId)
+            ->where('branch_id', $principal->branchId)->where('financial_year_id', $principal->financialYearId)
+            ->where('actor_id', $principal->actorId)->whereIn('id', array_values($links))
+            ->get(['id', 'status', 'expires_at'])->keyBy('id');
+        $result = [];
+        foreach ($links as $key => $id) {
+            if ($row = $states->get($id)) {
+                $result[$key] = $row->status === 'pending' && now('UTC')->gte($row->expires_at) ? 'Expired' : ucfirst($row->status);
+            }
+        }
+        return $result;
+    }
+
+    private function orderMatches(AiPrincipal $principal, array $orders): array
+    {
+        if (!$orders || !$principal->hasTool('sales_invoice.create.v1')) {
+            return [];
+        }
+
+        $context = app(\App\Services\Platform\CompanyContextResolver::class)->resolve(
+            $principal->actorId, $principal->companyId, $principal->branchId, $principal->financialYearId
+        );
+        $resolver = app(\App\Ai\Services\RecordResolutionService::class);
+        $taskIsOptical = app(IndustryContextResolver::class)->isOptical($context);
+        $matches = [];
+        $cache = [];
+        foreach ($orders as $index => $order) {
+            foreach (['customer', 'type'] as $key) {
+                $value = trim((string) ($order[$key] ?? ''));
+                if ($value === '' || is_numeric($value) || strpbrk($value, '%_') !== false) {
+                    $matches[$index][$key] = 'Check manually';
+                    continue;
+                }
+                if ($key === 'type' && config('ai_business_knowledge.opticals_enabled') && $taskIsOptical) {
+                    $matches[$index][$key] = 'Check by eye and power';
+                    continue;
+                }
+                if ($key === 'customer' && config('ai_business_knowledge.opticals_enabled') && $taskIsOptical) {
+                    $matches[$index][$key] = $cache[$key][$value] ??= app(\App\Services\Optical\OpticalRegisterRules::class)
+                        ->customers($context, $value)->isEmpty() ? 'No match' : 'Review candidates';
+                    continue;
+                }
+                $result = $cache[$key][$value] ??= $key === 'customer'
+                    ? $resolver->resolveCustomer($context, $value)
+                    : $resolver->resolveProduct($context, $value);
+                $record = $result[$key === 'customer' ? 'customer' : 'product'] ?? null;
+                $matches[$index][$key] = match ($result['status']) {
+                    'exact' => 'Check match: '.($record?->name ?? $value),
+                    'none' => 'No match',
+                    default => 'Review candidates',
+                };
+            }
+        }
+
+        return $matches;
+    }
+
+    /** @return array<string, mixed> */
     public function presentExtractionDto(AiMediaExtraction $extraction): array
     {
         return [

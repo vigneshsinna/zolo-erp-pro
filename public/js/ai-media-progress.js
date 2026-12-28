@@ -56,6 +56,17 @@
         return isAwaitingHumanState(state) || state === 'failed' || state === 'cancelled' || state === 'expired';
     }
 
+    function buildAssistantLabel() {
+        if (typeof window.zoloAiWorkspace?.buildMessageLabel === 'function') {
+            return window.zoloAiWorkspace.buildMessageLabel('assistant');
+        }
+        return $('<div class="ai-message-label ai-message-label-assistant"></div>')
+            .append($('<span class="ai-role-avatar ai-role-avatar-assistant" aria-hidden="true"></span>')
+                .append('<i class="dripicons-conversation" aria-hidden="true"></i>'))
+            .append($('<span class="ai-message-sender"></span>').text('zoloERP Copilot'))
+            .append($('<span class="ai-role-badge">AI</span>'));
+    }
+
     function createController(deps) {
         const tasksById = new Map();
         const tasksByRequestId = new Map();
@@ -89,7 +100,7 @@
         function mountCard(initialMeta, mountEl) {
             bindVisibilityListeners();
             const wrap = $('<div class="ai-message ai-message-assistant ai-media-progress-wrap"></div>');
-            wrap.append($('<div class="ai-message-label"></div>').text('zoloERP Copilot'));
+            wrap.append(buildAssistantLabel());
             const card = $('<div class="ai-media-progress-card" role="region" aria-label="Attachment processing status"></div>');
             const liveRegion = $('<div class="sr-only" aria-live="polite"></div>');
             card.append(liveRegion);
@@ -103,6 +114,11 @@
             const badgeEl = $('<span class="ai-task-state-pill is-processing"></span>').text('Uploading');
             header.append(headerLeft).append(badgeEl);
             card.append(header);
+
+            const progressTrack = $('<div class="ai-progress-track" aria-hidden="true"></div>');
+            const progressFill = $('<span class="ai-progress-fill"></span>').css('width', '12%');
+            progressTrack.append(progressFill);
+            card.append(progressTrack);
 
             const stageList = $('<ul class="ai-media-stage-list"></ul>');
             card.append(stageList);
@@ -147,6 +163,7 @@
                 titleEl: titleEl,
                 metaEl: metaEl,
                 badgeEl: badgeEl,
+                progressFill: progressFill,
                 stageList: stageList,
                 bannerEl: bannerEl,
                 previewBox: previewBox,
@@ -221,8 +238,15 @@
         function renderStages(entry, stages, snapshot) {
             entry.stageList.empty();
             const model = snapshot && snapshot.model ? snapshot.model : null;
+            const list = stages || [];
+            const doneCount = list.filter(function (s) { return s.state === 'completed' || s.state === 'skipped'; }).length;
+            const runningCount = list.filter(function (s) { return s.state === 'running'; }).length;
+            const pct = list.length ? Math.max(8, Math.round(((doneCount + runningCount * 0.5) / list.length) * 100)) : 8;
+            if (entry.progressFill) {
+                entry.progressFill.css('width', pct + '%');
+            }
 
-            (stages || []).forEach(function (st) {
+            list.forEach(function (st) {
                 const state = st.state || 'pending';
                 const li = $('<li class="ai-media-stage-row"></li>').addClass('is-' + state);
 
@@ -265,12 +289,15 @@
                 }
 
                 const statusCol = $('<span class="ai-stage-status-col"></span>');
-                let statusText = STAGE_STATUS_TEXT[state] || state;
-                if (state === 'completed' && st.completed_at) {
-                    const t = formatLocalTime(st.completed_at);
-                    if (t) statusText = 'Completed · ' + t;
+                // Keep the stage list calm like the reference UI; show quiet status text only for active/error/completed states.
+                if (state === 'completed') {
+                    const t = st.completed_at ? formatLocalTime(st.completed_at) : '';
+                    statusCol.text(t || 'Done');
+                } else if (state === 'pending' || state === 'skipped') {
+                    statusCol.append($('<span class="sr-only"></span>').text(STAGE_STATUS_TEXT[state] || state));
+                } else {
+                    statusCol.text(STAGE_STATUS_TEXT[state] || state);
                 }
-                statusCol.text(statusText);
 
                 li.append(iconWrap).append(bodyCol).append(statusCol);
                 entry.stageList.append(li);

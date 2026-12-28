@@ -289,9 +289,22 @@ TEXT;
         }
     }
 
-    /**
-     * Test 6: Privacy-safe error envelopes never leak internal SQL queries, file paths, or credentials.
-     */
+    public function test_tool_results_survive_redaction_without_mutating_local_evidence(): void
+    {
+        $result = new \Laravel\Ai\Responses\Data\ToolResult('call-1', 'sales_summary', ['token' => 'hidden'],
+            '{"data":{"net_sales":"2021.00","api_key":"hidden","note":"1234 5678 9012"}}', 'response-1');
+        $message = new \Laravel\Ai\Messages\ToolResultMessage(collect([$result]));
+        [$clean] = $this->policy->sanitizeMessages([$message]);
+        $this->assertInstanceOf(\Laravel\Ai\Messages\ToolResultMessage::class, $clean);
+        $copy = $clean->toolResults->sole();
+        $this->assertSame('call-1', $copy->id);
+        $this->assertSame('response-1', $copy->resultId);
+        $this->assertSame('[REDACTED]', $copy->arguments['token']);
+        $this->assertSame(['net_sales' => '2021.00', 'api_key' => '[REDACTED]', 'note' => '[REDACTED_AADHAAR]'],
+            json_decode($copy->text(), true)['data']);
+        $this->assertStringContainsString('hidden', $result->text());
+    }
+
     public function test_privacy_safe_error_envelopes_never_leak_sql_or_stack_traces(): void
     {
         // 1. Validation exception formatting

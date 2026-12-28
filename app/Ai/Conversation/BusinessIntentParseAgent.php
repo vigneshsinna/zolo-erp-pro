@@ -52,7 +52,7 @@ final class BusinessIntentParseAgent implements Agent, HasStructuredOutput, HasM
     public function middleware(): array
     {
         return [fn (PendingStep $step, \Closure $next) =>
-            app(ApprovedModelGateway::class)->budgetStep($this->principal, now('UTC')->toDateString(), $step, $next)];
+            app(ApprovedModelGateway::class)->budgetStep($this->principal, now('UTC')->toDateString(), $step, $next, 'intent.parse')];
     }
 
     public function maxSteps(): int { return 1; }

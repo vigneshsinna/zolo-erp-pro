@@ -317,7 +317,7 @@ class DependentMasterOrchestrator
 
         // 3. Resumption: Atomically update parent workflow task with newly created ERP resource ID
         try {
-            return DB::transaction(function () use ($principal, $context, $taskId, $field, $entityMeta, $masterProposalId, $createdResourceId, $createdResourceType, $newlyCreated, $masterResult): array {
+            $resumed = DB::transaction(function () use ($principal, $context, $taskId, $field, $entityMeta, $masterProposalId, $createdResourceId, $createdResourceType, $newlyCreated, $masterResult): array {
                 $taskRow = DB::table('ai_workflow_tasks')
                     ->where('id', $taskId)
                     ->where('company_id', $context->companyId())
@@ -351,6 +351,11 @@ class DependentMasterOrchestrator
                     ];
                 }
 
+                if (($dependentMasters[$field]['proposal_id'] ?? null) !== $masterProposalId
+                    || (int) ($dependentMasters[$field]['expected_parent_revision'] ?? $taskRow->revision) !== (int) $taskRow->revision
+                    || in_array($taskRow->status, ['cancelled', 'expired'], true)) {
+                    throw new ConflictHttpException('The dependency changed during execution.');
+                }
                 // Inject the new ID strictly into the targeted field / client_line_id
                 $this->injectSlotValue($slots, $field, $entityMeta, $createdResourceId);
 
@@ -427,6 +432,16 @@ class DependentMasterOrchestrator
                     'master_result' => $masterResult + ['replayed' => false],
                 ]);
             });
+            if (\App\Ai\Planning\BatchIntake::enabled($principal->companyId)) {
+                try {
+                    $resumed['related_tasks'] = app(\App\Ai\Knowledge\BusinessWorkflowProgress::class)
+                        ->resumeSiblings($principal, $taskId, $field, $masterProposalId, $expectedVersion);
+                } catch (\Throwable $error) {
+                    $resumed['related_tasks_pending'] = true;
+                    logger()->warning('Related draft resumption pending', ['proposal_id' => $masterProposalId, 'error' => $error::class]);
+                }
+            }
+            return $resumed;
         } catch (\Throwable $error) {
             return [
                 'contract_version' => WorkflowReviewPresenter::CONTRACT_VERSION,

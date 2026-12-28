@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Ai\Services\PlatformAiSettingsService;
 use App\Exceptions\CompanyFinancialYearSetupRequired;
 use App\Models\Company;
 use App\Models\CompanyGroup;
@@ -277,6 +278,7 @@ class DeveloperController extends Controller
             'states' => $states,
             'industries' => collect(CapabilityCatalog::PROFILES)->map(fn ($p) => $p[0])->all(),
             'subtypes' => IndustryCatalog::SUBTYPES,
+            'aiEngine' => app(PlatformAiSettingsService::class)->snapshot(),
             'defaults' => [
                 'timezone' => config('app.timezone', 'Asia/Kolkata'),
                 'fy_start' => $fyStart->toDateString(),
@@ -371,6 +373,75 @@ class DeveloperController extends Controller
 
         return redirect()->route('developer.index', ['company' => $company, 'tab' => 'tenants'])
             ->with('message', 'Plan updated: '.($license->plan?->name ?? 'Custom').' ('.$license->status.').');
+    }
+
+    public function updateAiEngine(Request $request, PlatformAiSettingsService $platformAi)
+    {
+        $this->authorizeDeveloper();
+        $before = $platformAi->getOverrides();
+
+        if ($request->input('action') === 'reset') {
+            $platformAi->reset((int) Auth::id());
+            if (Schema::hasTable('company_license_audits')) {
+                CompanyLicenseAudit::create([
+                    'company_id' => null,
+                    'saas_plan_id' => null,
+                    'actor_id' => (int) Auth::id(),
+                    'action' => 'ai_engine_updated',
+                    'summary' => 'Reset platform AI engine overrides to .env defaults',
+                    'before_json' => $before,
+                    'after_json' => null,
+                    'created_at' => now(),
+                ]);
+            }
+
+            return redirect()->route('developer.index', ['tab' => 'modules'])
+                ->with('message', 'AI engine reset to .env defaults.');
+        }
+
+        $data = $request->validate([
+            'reasoning_engine' => 'nullable|string|max:180',
+            'perception_engine' => 'nullable|string|max:180',
+        ]);
+
+        [$rProv, $rMod] = $this->parseEngineChoice($data['reasoning_engine'] ?? null);
+        [$pProv, $pMod] = $this->parseEngineChoice($data['perception_engine'] ?? null);
+
+        try {
+            $after = $platformAi->save($rProv, $rMod, $pProv, $pMod, (int) Auth::id());
+        } catch (\InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['ai_engine' => $e->getMessage()]);
+        }
+
+        if (Schema::hasTable('company_license_audits')) {
+            $effR = $after['effective_reasoning']['provider'].'/'.$after['effective_reasoning']['model'];
+            $effP = $after['effective_perception']['provider'].'/'.$after['effective_perception']['model'];
+            CompanyLicenseAudit::create([
+                'company_id' => null,
+                'saas_plan_id' => null,
+                'actor_id' => (int) Auth::id(),
+                'action' => 'ai_engine_updated',
+                'summary' => "AI engine set: reasoning={$effR}, perception={$effP}",
+                'before_json' => $before,
+                'after_json' => $after['overrides'],
+                'created_at' => now(),
+            ]);
+        }
+
+        return redirect()->route('developer.index', ['tab' => 'modules'])
+            ->with('message', 'AI engine updated (applies across web & queue workers within 15s).');
+    }
+
+    /** @return array{0: ?string, 1: ?string} */
+    private function parseEngineChoice(?string $choice): array
+    {
+        $raw = trim((string) $choice);
+        if ($raw === '' || ! str_contains($raw, '|')) {
+            return [null, null];
+        }
+        [$provider, $model] = explode('|', $raw, 2);
+
+        return [trim($provider) ?: null, trim($model) ?: null];
     }
 
     public function saveModules(Request $request, int $company)

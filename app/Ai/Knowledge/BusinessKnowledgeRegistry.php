@@ -128,15 +128,32 @@ final class BusinessKnowledgeRegistry
         foreach ($files as $file) {
             $data = $this->readJson($file);
             $key = (string) ($data['profile_key'] ?? basename($file, '.json'));
-            $profiles[$key] = $data;
+            $subtype = $data['subtype'] ?? '';
+            if (isset($profiles[$key][$subtype])) {
+                throw new InvalidArgumentException("Duplicate knowledge profile {$key}/{$subtype}.");
+            }
+            $profiles[$key][$subtype] = $data;
+        }
+
+        // Preserve the flat shape for unambiguous profiles. Never default a
+        // distributor to the lab profile just because its file sorted last.
+        foreach ($profiles as $key => $variants) {
+            $profiles[$key] = count($variants) === 1
+                ? reset($variants)
+                : ['profile_key' => $key, 'subtypes' => $variants];
         }
 
         return $profiles;
     }
 
-    public function profileDefinition(string $key): ?array
+    public function profileDefinition(string $key, ?string $subtype = null): ?array
     {
-        return $this->profiles()[$key] ?? null;
+        $profile = $this->profiles()[$key] ?? null;
+        if (isset($profile['subtypes'])) {
+            return $subtype === null ? null : ($profile['subtypes'][$subtype] ?? null);
+        }
+
+        return $subtype === null || ($profile['subtype'] ?? null) === $subtype ? $profile : null;
     }
 
     public function versionHash(): string

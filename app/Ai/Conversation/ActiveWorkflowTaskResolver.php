@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\DB;
 
 final class ActiveWorkflowTaskResolver
 {
+    public const ACTIVE_STATUSES = ['collecting', 'ready', 'proposal_created', 'awaiting_master'];
+
     public function tasks(AiPrincipal $principal, string $threadId): Builder
     {
         return DB::table('ai_workflow_tasks')->where([
@@ -20,22 +22,44 @@ final class ActiveWorkflowTaskResolver
         ]);
     }
 
-    public function resolve(AiPrincipal $principal, string $threadId, ?string $taskId = null): array
+    /**
+     * Shared active-task lifecycle predicate used by both read-only gating
+     * (without locks) and transactional workflow resolution (with locks).
+     */
+    public function activeTasks(AiPrincipal $principal, string $threadId, ?string $taskId = null): Builder
     {
-        $tasks = $this->tasks($principal, $threadId)
-            ->whereIn('status', ['collecting', 'ready', 'proposal_created', 'awaiting_master'])
+        return $this->tasks($principal, $threadId)
+            ->whereIn('status', self::ACTIVE_STATUSES)
             ->where('expires_at', '>', now('UTC'))
             ->when($taskId !== null, fn (Builder $query) => $query->where('id', $taskId))
+            ->where(function (Builder $query) use ($principal): void {
+                $query->whereNull('linked_proposal_id')
+                    ->orWhereExists(function (Builder $sub) use ($principal): void {
+                        $sub->selectRaw('1')
+                            ->from('ai_action_proposals')
+                            ->whereColumn('ai_action_proposals.id', 'ai_workflow_tasks.linked_proposal_id')
+                            ->where('ai_action_proposals.company_id', $principal->companyId)
+                            ->where('ai_action_proposals.branch_id', $principal->branchId)
+                            ->where('ai_action_proposals.financial_year_id', $principal->financialYearId)
+                            ->where('ai_action_proposals.actor_id', $principal->actorId)
+                            ->where(function ($status): void {
+                                $status->whereIn('ai_action_proposals.status', ['pending', 'approved'])
+                                    ->orWhere(fn ($draft) => $draft->where('ai_action_proposals.status', 'superseded')
+                                        ->whereIn('ai_workflow_tasks.status', ['ready', 'collecting']));
+                            });
+                    });
+            });
+    }
+
+    public function hasActiveTask(AiPrincipal $principal, string $threadId): bool
+    {
+        return $this->activeTasks($principal, $threadId)->exists();
+    }
+
+    public function resolve(AiPrincipal $principal, string $threadId, ?string $taskId = null): array
+    {
+        $tasks = $this->activeTasks($principal, $threadId, $taskId)
             ->lockForUpdate()->get()->map(fn ($task) => (array) $task)->all();
-        $tasks = array_values(array_filter($tasks, function (array $task) use ($principal): bool {
-            if (!$task['linked_proposal_id']) {
-                return true;
-            }
-            return DB::table('ai_action_proposals')->where('company_id', $principal->companyId)
-                ->where('branch_id', $principal->branchId)->where('financial_year_id', $principal->financialYearId)
-                ->where('actor_id', $principal->actorId)->where('id', $task['linked_proposal_id'])
-                ->whereIn('status', ['pending', 'approved'])->exists();
-        }));
         if ($taskId !== null && $tasks === []) {
             throw new AuthorizationException('Active workflow task is unavailable in this conversation.');
         }

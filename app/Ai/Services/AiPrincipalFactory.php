@@ -111,6 +111,7 @@ class AiPrincipalFactory
                 'unit',
                 'suppliers-add',
                 'customers-add',
+                'customers-edit',
             ], $context, $user->id);
 
             if (in_array('purchases-add', $actionPerms, true)) {
@@ -132,6 +133,9 @@ class AiPrincipalFactory
             }
             if (in_array('customers-add', $actionPerms, true)) {
                 $domains[] = 'setup.customer.create.v1';
+            }
+            if (in_array('customers-edit', $actionPerms, true)) {
+                $domains[] = 'setup.customer.update.v1';
             }
         }
 

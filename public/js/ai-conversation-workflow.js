@@ -7,6 +7,7 @@
     const dictateLabel = $('#btn-dictate').attr('aria-label') || 'Start voice input';
     let active = null, busy = false, pending = null;
     const supplierAction = 'setup.supplier.create.v1';
+    const partyActions = new Set([supplierAction, 'setup.customer.create.v1', 'setup.customer.update.v1']);
     const header = $('<div id="ai-active-task-header" class="ai-active-task-header" aria-live="polite" hidden></div>').insertBefore('#chat-messages');
     const errorBox = $('<div id="ai-conversation-error" role="alert" class="alert alert-warning small" hidden></div>').insertBefore('#chat-form');
     const headers = {'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': ws.csrfToken, 'X-AI-Scope': ws.scopeHeader};
@@ -33,9 +34,29 @@
     }
 
     function render(state) {
+        if (state?.batch_task_id) {
+            $(document).trigger('zolo:ai:refresh-guided-batch', [state.batch_task_id]);
+        }
         if (!state?.task_id) return;
+        const subject = (state.action_key || 'purchase_order').split('.')[0].replaceAll('_', ' ');
+        const title = subject.charAt(0).toUpperCase() + subject.slice(1);
         if (active?.task_id === state.task_id && state.task_revision < active.task_revision) { reload(); return; }
-        if (state.action_key === supplierAction) {
+        if (partyActions.has(state.action_key)) {
+            if (state.readiness) {
+                const card = $('.ai-party-readiness').filter((_, el) => el.dataset.taskId === state.task_id);
+                card.remove();
+                if (!['cancelled', 'completed', 'proposal_created'].includes(state.status)) {
+                    const evidence = $('<section class="ai-party-readiness ai-proposal-list-card" aria-live="polite"></section>')
+                        .attr('data-task-id', state.task_id).appendTo('#chat-messages');
+                    $('<strong></strong>').text(state.readiness.ready_to_stage ? 'Ready for review' : 'Details needed').appendTo(evidence);
+                    $('<p class="mb-1"></p>').text(state.readiness.next_action).appendTo(evidence);
+                    const labels = state.readiness.fields || {};
+                    const optional = (state.readiness.missing_optional || []).map(field => labels[field] || field);
+                    if (optional.length) $('<small class="text-muted"></small>').text('Optional · ' + optional.join(', ')).appendTo(evidence);
+                }
+            } else if (['cancelled', 'completed', 'proposal_created'].includes(state.status)) {
+                $('.ai-party-readiness').filter((_, el) => el.dataset.taskId === state.task_id).remove();
+            }
             $('.ai-proposal-review-card[data-supplier-task-id]').filter((_, element) =>
                 element.dataset.supplierTaskId === state.task_id && Number(element.dataset.taskRevision) < state.task_revision
             ).find('button').prop('disabled', true);
@@ -44,10 +65,14 @@
                 return;
             }
             active = {...state};
-            header.empty().prop('hidden', false).append($('<strong></strong>').text('Supplier draft'));
-            $('#chat-input').attr('placeholder', 'Reply with supplier details…');
-            $('#btn-ai-record-audio').attr('aria-label', 'Record supplier details');
-            $('#btn-dictate').attr('aria-label', 'Dictate supplier details');
+            const isCustUpdate = state.action_key === 'setup.customer.update.v1';
+            const isCustCreate = state.action_key === 'setup.customer.create.v1';
+            const label = isCustUpdate ? 'Customer update draft' : (isCustCreate ? 'Customer draft' : 'Supplier draft');
+            const noun = isCustUpdate || isCustCreate ? 'customer' : 'supplier';
+            header.empty().prop('hidden', false).append($('<strong></strong>').text(label));
+            $('#chat-input').attr('placeholder', 'Reply with ' + noun + ' details…');
+            $('#btn-ai-record-audio').attr('aria-label', 'Record ' + noun + ' details');
+            $('#btn-dictate').attr('aria-label', 'Dictate ' + noun + ' details');
             return;
         }
         const log = $('#chat-messages');
@@ -55,7 +80,7 @@
         let root = $('.ai-conversation-task').filter((_, element) => element.dataset.taskId === state.task_id).first();
         const hadFocus = root.length && root[0].contains(document.activeElement);
         if (!root.length) root = $('<section class="ai-conversation-task card p-3 mb-3" aria-label="Purchase order draft"></section>').attr('data-task-id', state.task_id).appendTo(log);
-        root.empty().appendTo(log);
+        root.empty().attr('aria-label', title + ' draft').appendTo(log);
         const terminal = ['cancelled', 'completed'].includes(state.status);
         if (terminal) {
             root.append($('<p class="mb-0"></p>').text(state.status === 'completed' ? 'Purchase order created. See the order register for its receipt.' : 'Draft cancelled.'));
@@ -63,75 +88,19 @@
             return;
         }
         active = {...state};
-        header.empty().prop('hidden', false).append($('<strong></strong>').text('Preparing purchase order — unposted draft'));
+        header.empty().prop('hidden', false).append($('<strong></strong>').text(title + ' draft'));
         header.append($('<button type="button" data-conversation-action class="btn btn-sm btn-link ml-2">Resume</button>').on('click', () => submit('resume')));
-        header.append($('<button type="button" data-conversation-action class="btn btn-sm btn-link">Discard draft</button>').on('click', () => submit('Cancel this purchase order')));
-        root.append($('<div class="small text-muted mb-2"></div>').text(state.status === 'proposal_created' ? 'Proposal ready · Explicit approval required' : 'Complete any required Purchase Order details · ERP validation pending'));
+        header.append($('<button type="button" data-conversation-action class="btn btn-sm btn-link">Discard draft</button>').on('click', () => submit('cancel')));
+        root.append($('<div class="small text-muted mb-2"></div>').text(state.status === 'proposal_created' ? 'Proposal ready · Explicit approval required' : state.can_prepare_proposal ? 'Ready for review' : 'ERP validation pending'));
         const question = $('<h6 tabindex="-1" class="ai-conversation-question"></h6>').text(state.message || 'Which remaining details would you like to provide?');
         root.append(question);
-        const workspace = $('<section class="ai-po-workspace" aria-label="Complete Purchase Order workspace"></section>');
-        root.append(workspace);
-        window.zoloAiPoWorkspace?.render({
-            state, mount: workspace, request, submit, fail, setBusy, isBusy: () => busy,
-            refreshAfterPatch: async (revision) => {
-                if (active?.task_id !== state.task_id) return;
-                active.task_revision = revision;
-                // A silent resume asks the server for new signed choices and
-                // updated validation; it never approves or executes the order.
-                await submit('resume', {}, {silent: true});
-            },
-        });
-        if (state.master_required_inputs && Object.keys(state.master_required_inputs).length > 0) {
-            const master = $('<section class="ai-po-section ai-po-master-form" aria-label="New master record details"></section>');
-            master.append($('<div class="ai-po-section-head"></div>').append(
-                $('<strong></strong>').text('New ' + (state.master_schema?.entity_type || 'Master') + ' — required details'),
-                $('<span class="ai-po-field-state ai-po-field-required"></span>').text('Separate approval required')
-            ));
-            master.append($('<p class="ai-po-hint"></p>').text(
-                'Enter all missing master fields together, or provide them through chat, dictation or a confirmed voice recording. Units and tax categories must match existing eligible records.'
-            ));
-            const fields = {
-                name: 'name', address: 'address', phone_number: 'phone', phone: 'phone',
-                email: 'email', city: 'city', state: 'state',
-                vat_number: 'gstin', gst_number: 'gstin', code: 'SKU',
-                hsn_code: 'HSN', unit_id: 'unit', tax_category_id: 'tax category',
-                category_id: 'category', cost: 'cost', price: 'price',
-            };
-            const form = $('<form class="ai-po-master-inputs"></form>');
-            const values = [];
-            Object.entries(state.master_required_inputs).forEach(([key, messages]) => {
-                const alias = fields[key];
-                if (!alias) {
-                    master.append($('<p class="ai-po-hint"></p>').text(
-                        'Additional validation for ' + key.replaceAll('_', ' ') + ': ' + (messages || []).join('; ')));
-                    return;
-                }
-                const wrap = $('<label class="ai-po-edit-field"></label>');
-                const input = $('<input class="form-control form-control-sm" autocomplete="off" maxlength="200">')
-                    .attr({type: ['price', 'cost'].includes(key) ? 'number' : 'text',
-                        'aria-label': 'New master ' + key.replaceAll('_', ' ')})
-                    .val(state.master_schema?.prefilled?.[key] ?? '');
-                wrap.append($('<span></span>').text(key.replaceAll('_', ' ') + ' *'), input);
-                wrap.append($('<small></small>').text((messages || []).join(' ') ||
-                    ('Enter the exact existing ' + alias + ' where applicable.')));
-                form.append(wrap);
-                values.push({alias, input});
-            });
-            if (values.length) {
-                form.append($('<button type="submit" class="btn btn-primary btn-sm" data-conversation-action>Submit master details for review</button>'));
-                form.on('submit', event => {
-                    event.preventDefault();
-                    const parts = [];
-                    values.forEach(({alias, input}) => {
-                        const val = input.val().trim();
-                        if (val) parts.push(alias + ' ' + val.replace(/[;\r\n]/g, ' '));
-                    });
-                    if (parts.length) submit(parts.join('; '));
-                });
-            }
-            master.append(form);
-            root.append(master);
+        const missing = state.master_required_inputs || state.required_inputs || [];
+        for (const [key, issue] of Object.entries(missing)) {
+            const label = issue?.label || issue?.field || key;
+            $('<div class="small text-muted"></div>').text([label, issue?.reason].filter(Boolean).join(' — ')).appendTo(root);
         }
+        const candidates = state.question?.issue?.candidates || [];
+        if (candidates.length) $('<p class="small"></p>').text(candidates.slice(0, 5).map(c => c.name).join(' · ')).appendTo(root);
         (state.warnings || []).forEach(warning => root.append($('<p class="small text-warning"></p>').text(warning)));
         if (state.master_proposal) {
             const proposal = state.master_proposal;
@@ -153,22 +122,12 @@
             root.append(panel);
         }
         const details = $('<div class="ai-conversation-details"></div>');
-        root.append($('<button type="button" data-conversation-action class="btn btn-sm btn-outline-secondary mb-2">Detail controls</button>').on('click', async () => {
-            if (details.children().length > 0) {
-                details.empty();
-                return;
-            }
-            try {
-                const result = await request('GET', '/workflow-tasks/' + state.task_id);
-                details.empty();
-                window.zoloAiMedia?.renderUnifiedWorkflowCard({...result, status: 'needs_input', validation_pending: true, task_id: state.task_id}, '', null, details);
-            } catch (error) { fail(error); }
-        }), details);
+        root.append(details);
         if (state.status === 'proposal_created' && state.preview) {
             window.zoloAiMedia?.renderUnifiedWorkflowCard({status: 'proposal_created', task_id: state.task_id, task_revision: state.task_revision,
                 action_key: state.action_key, proposal: {id: state.proposal_id, version: state.version, action_key: state.action_key, preview: state.preview}}, '', null, details);
         }
-        $('#chat-input').attr('placeholder', 'Answer or correct this purchase order…');
+        $('#chat-input').attr('placeholder', 'Reply with ' + subject + ' details…');
         $('#btn-ai-record-audio').attr('aria-label', 'Record answer for purchase order');
         $('#btn-dictate').attr('aria-label', 'Dictate answer for purchase order');
         if (hadFocus) question[0].focus({preventScroll: true});
@@ -187,7 +146,7 @@
         if (!active) return;
         try {
             const result = await request('GET', '/workflow-tasks/' + active.task_id);
-            if (active.action_key === supplierAction) {
+            if (partyActions.has(active.action_key)) {
                 if (['cancelled', 'completed', 'expired', 'executing', 'rejected'].includes(result.proposal?.status || result.task.status)) {
                     reset();
                 } else {
@@ -348,7 +307,9 @@
                 return true;
             }
             if (!active && !/\b(?:create|prepare|raise|make|start)\s+(?:a\s+|new\s+)?(?:purchase\s+order|po)\b/i.test(message)
-                && !/^(?:please\s+)?(?:create|add)\s+(?:a\s+)?supplier\b/i.test(message)) return false;
+                && !/^(?:please\s+)?(?:create|add)\s+(?:a\s+)?(?:supplier|customer)\b/i.test(message)
+                && !/^(?:the\s+)?customer\s+name\s+(?:is\s+)?wrong\b/i.test(message)
+                && !/^(?:please\s+)?(?:change|update|correct|rename|complete|edit|fill)\s+(?:the\s+)?(?:customer|phone|mobile|whatsapp|email|gstin|gst|address|city|state|postal\s+code|pincode|pin|credit|alias)\b/i.test(message)) return false;
             if (window.zoloAiMedia?.hasStagedAttachment()) {
                 if (!busy) { setBusy(true); window.zoloAiMedia.submitStagedAttachment(message, ws.getCurrentThreadId(), () => setBusy(false)); }
             } else submit(message);
@@ -358,7 +319,7 @@
     $(document).on('ai:conversation:reset', reset).on('ai:conversation:history', reload);
     $(document).on('ai:workflow:card-state', (_, state) => {
         if (!active || state.task_id !== active.task_id) return;
-        if (active.action_key === supplierAction && state.status === 'completed') {
+        if (partyActions.has(active.action_key) && state.status === 'completed') {
             reset();
             return;
         }

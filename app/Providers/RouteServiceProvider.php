@@ -44,6 +44,12 @@ class RouteServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\RateLimiter::for('api', function (\Illuminate\Http\Request $request) {
             return \Illuminate\Cache\RateLimiting\Limit::perMinute(300)->by($request->user()?->id ?: $request->ip());
         });
+        \Illuminate\Support\Facades\RateLimiter::for('ai-web', function (\Illuminate\Http\Request $request) {
+            $limit = max(1, (int) config('erp_ai.web_rate_limit_per_minute', 120));
+
+            return \Illuminate\Cache\RateLimiting\Limit::perMinute($limit)
+                ->by((string) ($request->user()?->id ?: $request->ip()));
+        });
     }
 
     /**

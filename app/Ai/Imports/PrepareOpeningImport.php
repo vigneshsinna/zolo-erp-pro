@@ -31,6 +31,15 @@ final readonly class PrepareOpeningImport implements Tool
     {
         try {
             $args = $request->all();
+            $requestedKey = (string) ($args['action_key'] ?? '');
+            $guardKey = in_array($requestedKey, ['setup.opening_stock.create.v1', 'setup.opening_balance.create.v1'], true)
+                ? $requestedKey
+                : ($this->principal->hasTool('setup.opening_stock.create.v1') ? 'setup.opening_stock.create.v1' : 'setup.opening_balance.create.v1');
+            try {
+                app(\App\Ai\Services\PrepareOperationGuard::class)->assertAllowed($this->principal, $guardKey, 'sdk');
+            } catch (\Illuminate\Auth\Access\AuthorizationException) {
+                return json_encode(\App\Ai\Services\PrepareOperationGuard::deniedToolResponse(), JSON_THROW_ON_ERROR);
+            }
             $json = (string) ($args['source_json'] ?? '');
             if (strlen($json) > 30000) throw new \InvalidArgumentException('Opening source exceeds its input limit.');
             $source = json_decode($json, true, 32, JSON_THROW_ON_ERROR);

@@ -17,7 +17,9 @@ use App\Ai\Contracts\AiPrincipalAuthorizerInterface;
 use App\Ai\DTOs\AiToolRegistration;
 use App\Ai\Gateway\ApprovedModelGateway;
 use App\Ai\Multimodal\Clients\NullMultilingualSpeechProvider;
+use App\Ai\Multimodal\Clients\GeminiPerceptionClient;
 use App\Ai\Multimodal\Clients\NvidiaOmniPerceptionClient;
+use App\Ai\Multimodal\Clients\RoutingPerceptionClient;
 use App\Ai\Multimodal\Contracts\AudioTranscoderInterface;
 use App\Ai\Multimodal\Contracts\MultilingualSpeechProviderInterface;
 use App\Ai\Multimodal\Contracts\PdfRasterizerInterface;
@@ -113,6 +115,9 @@ class AiServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(\App\Ai\Security\AiDataClassificationPolicy::class);
+        $this->app->scoped(\App\Ai\Observability\AiTraceRecorder::class);
+        $this->app->singleton(\App\Ai\Observability\AiFeedbackLoopService::class);
+        $this->app->singleton(\App\Ai\Observability\AiObservabilityService::class);
         $this->app->singleton(AiAuditRecorder::class);
         $this->app->scoped(ErpToolExecutor::class, fn($app) => new ErpToolExecutor(
             $app->make(AiToolManifest::class),
@@ -173,7 +178,8 @@ class AiServiceProvider extends ServiceProvider
         $this->app->bind(PdfRasterizerInterface::class, DefaultPdfRasterizer::class);
         $this->app->bind(AudioTranscoderInterface::class, DefaultAudioTranscoder::class);
         $this->app->bind(MultilingualSpeechProviderInterface::class, NullMultilingualSpeechProvider::class);
-        $this->app->scoped(PerceptionClientInterface::class, NvidiaOmniPerceptionClient::class);
+        $this->app->singleton(\App\Ai\Services\PlatformAiSettingsService::class);
+        $this->app->scoped(PerceptionClientInterface::class, RoutingPerceptionClient::class);
     }
 
     /**

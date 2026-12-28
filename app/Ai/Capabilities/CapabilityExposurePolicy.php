@@ -45,6 +45,9 @@ final class CapabilityExposurePolicy
         if (!$freshPrincipal->isActive || !$this->featureGate->isEnabledForCompany($freshPrincipal->companyId)) {
             return [];
         }
+        if ($operation !== null && !$freshPrincipal->allowsOperation($operation)) {
+            return [];
+        }
 
         $maxLimit = $limit ?? match ($channel) {
             'sdk' => max(1, (int) config('ai_capabilities.max_sdk_tools', 25)),
@@ -53,7 +56,13 @@ final class CapabilityExposurePolicy
         };
 
         $eligible = [];
-        foreach ($this->catalog->all() as $descriptor) {
+        $descriptors = $this->catalog->all();
+        if ($channel === 'sdk' && $operation === null) {
+            // Preserve read and dedicated SDK tools before generic preparations consume the cap.
+            $priority = static fn ($d): int => $d->operation === 'read' ? 0 : ($d->compatibilityLegacyTool !== null ? 1 : 2);
+            usort($descriptors, static fn ($a, $b): int => $priority($a) <=> $priority($b));
+        }
+        foreach ($descriptors as $descriptor) {
             if ($operation !== null && $descriptor->operation !== $operation) {
                 continue;
             }
@@ -87,6 +96,12 @@ final class CapabilityExposurePolicy
 
         $freshPrincipal = $skipRefresh ? $principal : $this->refreshForChannel($principal, $channel);
         if (!$freshPrincipal->isActive || !$this->featureGate->isEnabledForCompany($freshPrincipal->companyId)) {
+            return false;
+        }
+        if (!$freshPrincipal->allowsOperation($descriptor->operation)) {
+            return false;
+        }
+        if ($freshPrincipal->turnScope !== null && $freshPrincipal->turnScope->channel !== '' && $freshPrincipal->turnScope->channel !== $channel) {
             return false;
         }
 
@@ -185,6 +200,7 @@ final class CapabilityExposurePolicy
                 tenantBoundaryId: $refreshed->tenantBoundaryId,
                 isActive: $refreshed->isActive,
                 threadId: $principal->threadId,
+                turnScope: $principal->turnScope,
             );
         }
 

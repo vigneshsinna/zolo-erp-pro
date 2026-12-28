@@ -27,9 +27,11 @@ export const watch = page => {
 
 export async function login(page) {
     await page.goto(BASE + '/login');
+    // Exercise document shortcuts as a returning user. The initial tour owns the keyboard.
+    await page.evaluate(() => localStorage.setItem('zolo_guided_tour_dismissed', '1'));
     await page.fill('#login-username', USER);
     await page.fill('#login-password', PASSWORD);
-    await Promise.all([page.waitForLoadState('domcontentloaded'), page.click('#login-form [type=submit], #login-form button')]);
+    await Promise.all([page.waitForLoadState('domcontentloaded'), page.click('#login-form [type=submit]')]);
 }
 export const ready = page => page.waitForFunction(() => window.zoloDocumentWorkspace && window.zoloDocumentWorkspace.ready, null, { timeout: SLOW });
 export async function openKind(page, kind, query = '') {
@@ -57,7 +59,11 @@ export const pickParty = (page, kind, value) => page.evaluate(({ selector, value
 export async function addRow(page, name, qty, rate) {
     await page.click('#btn-add-item-row');
     const row = page.locator('#order-table-body tr.order-item-row').last();
-    await row.locator('.row-item-name').fill(name);
+    // Draft fixtures intentionally contain unfinished names. Blur would start product creation.
+    await row.locator('.row-item-name').evaluate((field, text) => {
+        field.value = text;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+    }, name);
     await row.locator('.row-qty').fill(String(qty));
     await row.locator('.row-rate').fill(String(rate));
     await row.locator('.row-rate').dispatchEvent('input');

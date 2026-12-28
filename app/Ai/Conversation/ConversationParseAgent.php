@@ -45,7 +45,8 @@ final class ConversationParseAgent implements Agent, HasStructuredOutput, HasMid
 
     public function middleware(): array
     {
-        return [fn (PendingStep $step, \Closure $next) => app(ApprovedModelGateway::class)->budgetStep($this->principal, now('UTC')->toDateString(), $step, $next)];
+        return [fn (PendingStep $step, \Closure $next) =>
+            app(ApprovedModelGateway::class)->budgetStep($this->principal, now('UTC')->toDateString(), $step, $next, 'slot.parse')];
     }
 
     public function maxSteps(): int { return 1; }

@@ -20,6 +20,7 @@ try {
     for (const [kind, key, target] of [['purchase', 'F12', /\/purchases/], ['sale', 'F2', /\/sales/]]) {
         await page.goto(BASE + '/dashboard', { waitUntil: 'domcontentloaded' });
         await resetDrafts(page, kind);
+        await page.waitForFunction(() => !!window.zoloDocumentShortcuts);
         await page.keyboard.press(key);
         await page.waitForURL(target, { waitUntil: 'commit', timeout: SLOW });
         await ready(page);
@@ -195,21 +196,28 @@ try {
     check('a draft exists before posting', !!draftId);
     const productId = await row.locator('.row-product-id').inputValue();
     if (productId && productId !== '0') {
+        // Leave a blank row for the rejection, then correct the same draft and require a real post.
+        const rows = page.locator('#order-table-body tr.order-item-row');
+        if (await rows.count() === 1) await page.click('#btn-add-item-row');
         await page.click('#btn-form-save');
-        // Either the post is accepted (page navigates to the register) or the server refuses it and the page reports why.
-        const outcome = await page.waitForFunction(() => {
-            if (!document.querySelector('#purchase-entry-form')) return 'navigating';
-            const alert = Array.from(document.querySelectorAll('.alert')).find(a => a.style.display !== 'none' && a.textContent.trim());
-            return alert ? 'refused:' + alert.textContent.trim() : false;
-        }, null, { timeout: SLOW }).then(handle => handle.jsonValue(), () => 'timeout').catch(() => 'navigated');
-        if (String(outcome).startsWith('refused:')) {
-            const kept = await api(page, 'purchase', 'GET', '/drafts/' + draftId);
-            check('a refused post keeps the draft and its tab (' + outcome.slice(8) + ')', kept.status === 200 && (await tabsOf(page)).some(tab => tab.draftId === draftId));
-        } else {
-            await ready(page);
-            const gone = await api(page, 'purchase', 'GET', '/drafts/' + draftId);
-            check('after a successful post the draft is deleted and the tab strip is empty', gone.status === 404 && (await tabsOf(page)).length === 0, 'status ' + gone.status);
+        await page.locator('.alert:visible').filter({ hasText: 'Select a catalog product' }).first().waitFor({ timeout: SLOW });
+        const kept = await api(page, 'purchase', 'GET', '/drafts/' + draftId);
+        check('a refused post keeps the draft and its tab', kept.status === 200 && (await tabsOf(page)).some(tab => tab.draftId === draftId));
+        for (const item of await rows.all()) {
+            if (!Number(await item.locator('.row-product-id').inputValue())) {
+                await item.locator('.btn-delete-row').click();
+                break;
+            }
         }
+        await settled(page);
+        const [posted] = await Promise.all([
+            page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/purchases', { timeout: SLOW }),
+            page.click('#btn-form-save'),
+        ]);
+        check('the corrected purchase posts successfully', posted.status() === 201);
+        await waitUntil(async () => (await tabsOf(page).catch(() => [null])).length === 0, 'posted tab to close');
+        const gone = await api(page, 'purchase', 'GET', '/drafts/' + draftId);
+        check('a successful post deletes the draft', gone.status === 404, 'status ' + gone.status);
     } else {
         check('catalog item could be chosen for the posting check', false, 'autocomplete did not resolve a product');
     }

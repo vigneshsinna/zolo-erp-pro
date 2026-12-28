@@ -25,6 +25,9 @@ final class ActionPreparationService
         ?string $sourceClientBindingId = null,
         ?string $threadId = null,
     ): array {
+        $guardChannel = $principal->turnScope?->channel ?? $sourceChannel;
+        $principal = app(PrepareOperationGuard::class)->assertAllowed($principal, $key, $guardChannel);
+
         if (!$principal->hasTool($key)) {
             throw new AuthorizationException('Action is not permitted.');
         }

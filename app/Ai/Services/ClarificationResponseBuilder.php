@@ -59,7 +59,7 @@ final class ClarificationResponseBuilder
 
         $isReady = $evaluation->isReady();
 
-        return [
+        return app(\App\Ai\Conversation\ConversationQuestionPlanner::class)->guide($task, [
             'status' => $isReady ? 'ready' : 'needs_input',
             'task_id' => (string) $task['id'],
             'task_revision' => (int) $task['revision'],
@@ -76,6 +76,6 @@ final class ClarificationResponseBuilder
             'pending_checks' => $evaluation->pendingChecks,
             'next_action' => $isReady ? 'prepare_proposal' : 'submit_all_corrections',
             'can_prepare_proposal' => $isReady,
-        ];
+        ]);
     }
 }

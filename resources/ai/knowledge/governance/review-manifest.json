@@ -1,16 +1,30 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-11-25",
-  "note": "Governance register only. Draft definitions require explicit domain owner signoff before promotion to reviewed.",
+  "generated_at": "2026-12-27",
+  "note": "Technical review only. Keep held definitions and dependent workflows out of promotion until the recorded issues are resolved. Every promotion needs owner signoff.",
   "pending_owner_signoff": [
+    "definitions.json",
     "core/entities.json",
     "core/relationships.json",
     "core/actions.json",
     "core/policies.json",
     "core/processes.json",
     "industries/opticals/entities.json",
+    "industries/opticals/actions.json",
     "industries/opticals/relationships.json",
     "industries/opticals/policies.json",
     "industries/opticals/processes.json"
-  ]
+  ],
+  "holds": {
+    "process.purchase_to_pay.v1": "An ordered PO does not prove delivery. Require receipt evidence before interpreting delivery as complete. Payment is outside the graph.",
+    "process.job_work_outward.v1": "Verify reconciliation against ERP costing and receipt evidence, not a submitted validator name and hash.",
+    "process.expense_payable.v1": "Unsupported ledger-only posting. Keep as guidance only. Validator prohibits promotion.",
+    "policy.stock_transfer_authorization.v1": "Confirm expected treatment of missing GST registrations before approving cross-branch use.",
+    "process.stock_transfer.v1": "Require server-derived stock and access evidence for the validation step. Resolve missing registration handling.",
+    "policy.opticals.wearer_privacy.v1": "Verify wearer data exclusions separately for MCP, exports and telemetry. Safe Rx summary alone does not establish those guarantees.",
+    "policy.opticals.cross_store_tax.v1": "Policy permits missing GSTINs through the same-registration path. Tax owner must decide how to handle missing evidence.",
+    "policy.opticals.no_clinical_inference.v1": "Confirm enforcement across intake and clinical-axis modes. Normalization alone cannot establish clinical accuracy.",
+    "process.opticals.multistore_replenishment.v1": "Verify authorized store balances and registration evidence server-side. No purchase action exists in this plan.",
+    "process.opticals.rx_lab_job.v1": "Require actual job and QC release evidence linked to dispatch. The generic validation step does not establish lab release."
+  }
 }

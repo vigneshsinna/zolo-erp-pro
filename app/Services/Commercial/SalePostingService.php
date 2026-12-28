@@ -99,6 +99,7 @@ class SalePostingService
             $add('inventory', 0, $cost);
             $add('goods_delivered_not_invoiced', 0, $delivered / 10000);
             if ($lines !== []) {
+                $sale->productSales->loadMissing('product');
                 $items = $sale->productSales->map(fn ($line) => $line->product?->name.' ('.$line->qty.')')->implode(', ');
                 $history = $sale->attributes_json['item_change_history'] ?? null;
                 $description = 'Sale '.$sale->reference_no.'. Items: '.$items;

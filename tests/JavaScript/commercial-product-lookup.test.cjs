@@ -8,7 +8,7 @@ function fixture(data, partyValue = '7') {
     const party = {value: partyValue};
     let requested;
     const window = {};
-    runInNewContext(script, {window, URLSearchParams, document: {querySelector: () => party}, fetch: async url => {
+    runInNewContext(script, {window, AbortController, URLSearchParams, document: {querySelector: () => party}, fetch: async url => {
         requested = url;
         return {ok: true, json: async () => ({data})};
     }});
@@ -55,7 +55,7 @@ test('party changes while JSON body is pending discard the completed alias resul
     let completeBody, bodyStarted;
     const started = new Promise(resolve => { bodyStarted = resolve; });
     const body = new Promise(resolve => { completeBody = resolve; });
-    runInNewContext(script, {window, URLSearchParams, document: {querySelector: () => party},
+    runInNewContext(script, {window, AbortController, URLSearchParams, document: {querySelector: () => party},
         fetch: async () => ({ok: true, json: () => { bodyStarted(); return body; }})});
     const pending = window.CommercialProductLookup.search('Alias', [{id: 1, code: 'A', name: 'Cotton'}], 'sale', () => true);
     await started;

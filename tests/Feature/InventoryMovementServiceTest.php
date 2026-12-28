@@ -37,6 +37,25 @@ class InventoryMovementServiceTest extends InventoryLedgerTestCase
         $this->assertMatchesRegularExpression('/^SM-\d{8}$/', $issue->movement_no);
     }
 
+    public function test_multi_product_issue_keeps_separate_running_ledger_costs(): void
+    {
+        $first = $this->product(['cost' => 1]);
+        $second = $this->product(['cost' => 2]);
+        $this->receive($first, 5, 4);
+        $this->receive($first, 5, 8);
+        $this->receive($second, 10, 9);
+
+        $issue = $this->movements()->issue($this->command([
+            ['product_id' => $second->id, 'qty' => 2],
+            ['product_id' => $first->id, 'qty' => 3],
+            ['product_id' => $second->id, 'qty' => 1],
+        ]));
+
+        $this->assertSame([-18.0, -18.0, -9.0], $issue->lines->sortBy('line_no')
+            ->map(fn ($line) => (float) $line->value)->values()->all());
+        $this->assertSame([], app(InventoryReconciliationService::class)->differences());
+    }
+
     public function test_transfer_nets_across_warehouses_at_unchanged_value(): void
     {
         $product = $this->product();

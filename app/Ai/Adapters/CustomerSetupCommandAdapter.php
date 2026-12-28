@@ -70,14 +70,22 @@ final class CustomerSetupCommandAdapter implements ActionCommandAdapterInterface
                     'customer_group_id' => $payload['customer_group_id'] ?? 1,
                     'name' => $payload['name'],
                     'company_name' => $payload['company_name'] ?? null,
+                    'type' => $payload['type'] ?? 'REGULAR',
                     'phone_number' => $payload['phone_number'] ?? null,
+                    'wa_number' => $payload['wa_number'] ?? null,
                     'tax_no' => $payload['tax_no'] ?? null,
                     'state' => $payload['state'] ?? null,
                     'city' => $payload['city'] ?? null,
                     'address' => $payload['address'] ?? null,
+                    'postal_code' => $payload['postal_code'] ?? null,
+                    'country' => $payload['country'] ?? 'India',
                     'email' => $payload['email'] ?? null,
+                    'credit_limit' => $payload['credit_limit'] ?? null,
+                    'credit_days' => $payload['credit_days'] ?? 0,
+                    'search_alias' => $payload['search_alias'] ?? null,
                     'is_active' => true,
                 ]);
+                cache()->forget('customer_list');
 
                 if (!empty($payload['tax_no'])) {
                     DB::table('party_tax_profiles')->updateOrInsert(

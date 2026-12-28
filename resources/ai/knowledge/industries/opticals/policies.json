@@ -2,6 +2,30 @@
   "schema_version": 2,
   "definitions": [
     {
+      "id": "policy.opticals.register_review.v1",
+      "kind": "policy",
+      "version": 1,
+      "status": "draft",
+      "reviewed_at": null,
+      "reviewed_by": null,
+      "effective_from": "2026-12-14",
+      "owner": "optical-commercial",
+      "profiles": [
+        "opticals"
+      ],
+      "summary": "Verify each physical order separately. Read PR or P as pairs and half L or R as one lens. Preserve missing powers, signed values, finish and customer reference. Confirm sale units and exact stock identity. Choose a single eligible customer plan, list, historical or agreed rate without stacking discounts.",
+      "source_refs": [
+        "app/Services/Optical/OpticalRegisterRules.php",
+        "app/Ai/Multimodal/Services/OpticalRegisterSales.php"
+      ],
+      "impacted_workflows": [
+        "process.opticals.rx_lab_job.v1",
+        "process.opticals.direct_stock_sale.v1"
+      ],
+      "rollback_policy": "Withdraw this definition and disable the affected register route until revalidated.",
+      "enforcer_ref": "app/Ai/Multimodal/Services/OpticalRegisterSales.php"
+    },
+    {
       "id": "policy.opticals.exact_power_identity.v1",
       "kind": "policy",
       "version": 1,
@@ -11,9 +35,11 @@
       "effective_from": "2026-11-25",
       "owner": "optical-inventory",
       "profiles": ["opticals"],
-      "summary": "Never substitute lens powers or signs (-2.00 vs +2.00 vs -2.25); require exact canonical spec match",
-      "source_refs": ["app/Models/Product.php"],
-      "enforcer_ref": "app/Services/Optical/OpticalSpecNormalizer.php"
+      "summary": "Match the normalized optical identity without changing signs or substituting a nearby power. Present ambiguous candidates for confirmation.",
+      "source_refs": ["app/Models/Product.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php"],
+      "enforcer_ref": "app/Services/Optical/OpticalSpecNormalizer.php",
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.opticals.uom_conversion.v1",
@@ -25,9 +51,11 @@
       "effective_from": "2026-11-25",
       "owner": "optical-inventory",
       "profiles": ["opticals"],
-      "summary": "PCS, PRS, and BOX conversions require explicit per-product factors; fail closed if unconfigured",
+      "summary": "Use configured product or base-unit conversions for pairs and boxes. Do not assume a pack size. Reject unsupported conversions when a base unit is configured.",
       "source_refs": ["app/Services/Inventory/UomConversionService.php"],
-      "enforcer_ref": "app/Services/Inventory/UomConversionService.php"
+      "enforcer_ref": "app/Services/Inventory/UomConversionService.php",
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.opticals.wearer_privacy.v1",
@@ -39,9 +67,11 @@
       "effective_from": "2026-11-25",
       "owner": "security",
       "profiles": ["opticals"],
-      "summary": "End-wearer personal details are optional on B2B invoices and redacted from default MCP/telemetry outputs",
-      "source_refs": ["app/Ai/Knowledge/ScopedBusinessFactReader.php"],
-      "enforcer_ref": "app/Ai/Knowledge/ScopedBusinessFactReader.php"
+      "summary": "Default Rx job summaries exclude wearer details. Require explicit authorization for sensitive information and review each export channel independently.",
+      "source_refs": ["app/Services/Optical/OpticalRxJobService.php", "app/Models/OpticalRxJob.php"],
+      "enforcer_ref": "app/Services/Optical/OpticalRxJobService.php",
+      "impacted_workflows": ["process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.opticals.cross_store_tax.v1",
@@ -53,9 +83,11 @@
       "effective_from": "2026-11-25",
       "owner": "finance-domain",
       "profiles": ["opticals"],
-      "summary": "Inter-store transfers across distinct GST registrations cannot post as simple internal stock transfers",
-      "source_refs": ["app/Services/Tax/TaxDeterminationService.php"],
-      "enforcer_ref": "app/Services/Optical/OpticalTransferPolicyService.php"
+      "summary": "Different known active branch GSTINs require a separate tax route. Missing registration evidence is not proof of matching registrations.",
+      "source_refs": ["app/Services/Tax/TaxDeterminationService.php", "app/Services/Optical/OpticalTransferPolicyService.php", "app/Ai/Adapters/ExtendedActionAdapter.php"],
+      "enforcer_ref": "app/Services/Optical/OpticalTransferPolicyService.php",
+      "impacted_workflows": ["process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.opticals.no_clinical_inference.v1",
@@ -67,9 +99,11 @@
       "effective_from": "2026-11-25",
       "owner": "optical-lab",
       "profiles": ["opticals"],
-      "summary": "AI must never recommend, transpose, or fabricate clinical prescriptions, axes, or lens powers",
-      "source_refs": ["app/Ai/Knowledge/IndustryContextResolver.php"],
-      "enforcer_ref": "app/Services/Optical/OpticalSpecNormalizer.php"
+      "summary": "Capture supplied specifications only. Never infer or recommend a prescription. In clinical-axis mode a nonzero cylinder requires the supplied axis.",
+      "source_refs": ["app/Ai/Knowledge/IndustryContextResolver.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php"],
+      "enforcer_ref": "app/Services/Optical/OpticalSpecNormalizer.php",
+      "impacted_workflows": ["process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

@@ -17,10 +17,46 @@ return [
     'enabled' => env('AI_ENABLED', false),
 
     'conversation_enabled' => env('AI_CONVERSATION_ENABLED', false),
+    'quick_customer_companies' => array_filter(array_map('trim', explode(',', (string) env('AI_QUICK_CUSTOMER_COMPANIES', '')))),
+    'guided_workflows' => (bool) env('AI_GUIDED_WORKFLOWS', false),
+    'guided_companies' => array_filter(array_map('trim', explode(',', (string) env('AI_GUIDED_COMPANIES', '')))),
 
     // JSON transport is the default until SDK/model streaming is verified
     // for this installation. The SSE endpoint remains available for opt-in use.
     'streaming_enabled' => (bool) env('AI_CHAT_STREAMING_ENABLED', false),
+
+    // Phase 02 rollback switch: when true, every financial response renders
+    // exclusively from deterministic verified templates.
+    'force_verified_financial_templates' => (bool) env('AI_FORCE_VERIFIED_FINANCIAL_TEMPLATES', false),
+
+    // Phase 04 switch (default off): enables atomic DB turn admission & replay
+    // receipts scoped by actor, company, branch, fiscal year, thread, and client_turn_id.
+    'atomic_turn_receipts_enabled' => (bool) env('AI_ATOMIC_TURN_RECEIPTS_ENABLED', false),
+
+    // Phase 05 switch (default off): routes chat turns through extracted
+    // ChatIntentRouter + ChatTurnOrchestrator with identical behavior.
+    'turn_orchestrator_enabled' => (bool) env('AI_TURN_ORCHESTRATOR_ENABLED', false),
+
+    // Phase 06 switch (default off): enables validated runtime skill selection
+    // and strict per-skill capability allowlisting.
+    'skill_classifier_enabled' => (bool) env('AI_SKILL_CLASSIFIER_ENABLED', false),
+    'runtime_skills_enabled' => (bool) env('AI_RUNTIME_SKILLS_ENABLED', false),
+
+    // Phase 07 switch (default off): bounded read-only multi-step planner.
+    'release_tag' => env('AI_RELEASE_TAG', 'local'),
+    'agent_planner_enabled' => (bool) env('AI_AGENT_PLANNER_ENABLED', false),
+    'agent_max_plan_steps' => (int) env('AI_AGENT_MAX_PLAN_STEPS', 4),
+    'agent_max_tool_calls' => (int) env('AI_AGENT_MAX_TOOL_CALLS', 4),
+    'agent_wall_time_seconds' => (int) env('AI_AGENT_WALL_TIME_SECONDS', 20),
+
+    // Phase 08 switch (default off): controlled purchase-order draft handoff.
+    'preparation_handoff_enabled' => (bool) env('AI_PREPARATION_HANDOFF_ENABLED', false),
+
+    // Phase 09 switch (default off): durable lease-based checkpoints for paused plans.
+    'plan_checkpoints_enabled' => (bool) env('AI_PLAN_CHECKPOINTS_ENABLED', false),
+
+    // Phase 11 switch (default off): read-only scheduled summary runner.
+    'scheduled_read_summaries_enabled' => (bool) env('AI_SCHEDULED_READ_SUMMARIES_ENABLED', false),
 
     /*
     |--------------------------------------------------------------------------
@@ -68,6 +104,7 @@ return [
     'max_output_tokens' => (int) env('AI_MAX_OUTPUT_TOKENS', 4096),
     'timeout' => (int) env('AI_TIMEOUT', 45),
     'nvidia_rpm_limit' => (int) env('NVIDIA_RPM_LIMIT', 35),
+    'web_rate_limit_per_minute' => (int) env('AI_WEB_RATE_LIMIT_PER_MINUTE', 120),
 
     /*
     |--------------------------------------------------------------------------

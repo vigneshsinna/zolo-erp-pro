@@ -216,7 +216,8 @@ final class BusinessKnowledgeGovernanceTest extends TestCase
         $def['status'] = 'reviewed';
         $def['reviewed_at'] = '2026-11-21T05:00:00Z';
         $def['reviewed_by'] = 'purchasing-lead@zoloerp.pro';
-        // Missing domain_policy_ref
+        // Exercise missing metadata even after the pack supplies review preparation fields.
+        unset($def['domain_policy_ref'], $def['signoff_evidence'], $def['impacted_workflows'], $def['rollback_policy']);
         try {
             (new KnowledgeDefinitionValidator)->validate($doc, $manifest, base_path());
             $this->fail('Expected InvalidArgumentException for missing domain_policy_ref.');

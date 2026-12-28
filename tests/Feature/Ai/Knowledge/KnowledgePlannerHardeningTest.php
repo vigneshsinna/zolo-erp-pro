@@ -60,6 +60,123 @@ final class KnowledgePlannerHardeningTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_read_skill_uses_only_reviewed_relevant_terms_and_never_expands_access(): void
+    {
+        [$principal] = $this->createActorAndPrincipal();
+        $selector = app(\App\Ai\Skills\RuntimeSkillSelector::class);
+        config(['ai_business_knowledge.enabled' => false]);
+        $baseline = $selector->select($principal, 'Explain sales');
+        $this->assertArrayNotHasKey('knowledge', $baseline->toAuditMetadata());
+        config(['ai_business_knowledge.enabled' => true]);
+        $this->writeTempPack('Private process description');
+        app()->instance(BusinessKnowledgeRegistry::class, new BusinessKnowledgeRegistry($this->tempRoot));
+        app()->forgetInstance(\App\Ai\Knowledge\BusinessKnowledgeContextReader::class);
+        $selection = $selector->select($principal, 'Explain sales');
+        $this->assertSame($baseline->authorizedToolKeys, $selection->authorizedToolKeys);
+        $this->assertStringContainsString('Fixture invoice terminology', $selection->instructions);
+        $this->assertSame(hash('sha256', json_encode(['app/Services/Commercial/CommercialApplicationService.php'])),
+            $selection->toAuditMetadata()['knowledge']['source_hashes']['entity.sales_invoice.v1']);
+        $this->assertStringNotContainsString('Private process description', $selection->instructions);
+        $this->assertSame(['entity.sales_invoice.v1' => 1], $selection->toAuditMetadata()['knowledge']['versions']);
+        $this->assertArrayNotHasKey('knowledge', $selector->select($principal, 'Low stock')->toAuditMetadata());
+        config(['ai_business_knowledge.enabled' => false]);
+        $this->assertSame($baseline->instructions, $selector->select($principal, 'Explain sales')->instructions);
+    }
+
+    public function test_workflow_and_skill_context_exclude_other_industries_and_drafts(): void
+    {
+        [$principal] = $this->createActorAndPrincipal();
+        $this->writeTempPack('Scoped process');
+        $path = $this->tempRoot.'/resources/ai/knowledge/definitions.json';
+        $pack = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($pack['definitions'] as &$row) {
+            if (in_array($row['kind'], ['entity', 'action'], true)) {
+                $row['profiles'] = ['opticals'];
+            }
+        }
+        unset($row);
+        $draft = $pack['definitions'][0];
+        $draft['id'] = 'entity.credit_note.v1';
+        $draft['status'] = 'draft';
+        $draft['profiles'] = ['general_trading'];
+        unset($draft['reviewed_by'], $draft['reviewed_at'], $draft['signoff_evidence']);
+        $pack['definitions'][] = $draft;
+        File::put($path, json_encode($pack, JSON_THROW_ON_ERROR));
+        app()->instance(BusinessKnowledgeRegistry::class, new BusinessKnowledgeRegistry($this->tempRoot));
+        $reader = app(\App\Ai\Knowledge\BusinessKnowledgeContextReader::class);
+        $this->assertSame([], $reader->forAction($principal, 'sales_invoice.create.v1')['definitions']);
+        $this->assertSame([], $reader->forReadTools($principal, ['sales.summary.v1']));
+    }
+
+    public function test_shared_customer_resumes_only_confirmed_unchanged_trading_drafts(): void
+    {
+        $this->assertSharedParty('customer', 'sales_invoice');
+    }
+
+    public function test_shared_supplier_resumes_only_confirmed_unchanged_purchase_drafts(): void
+    {
+        $this->assertSharedParty('supplier', 'purchase_bill');
+    }
+
+    private function assertSharedParty(string $entity, string $action): void
+    {
+        $field = $entity.'_id';
+        [$actor, $company, $branch, $year] = $this->createActorAndPrincipal();
+        config(['erp_ai.guided_workflows' => true, 'erp_ai.guided_companies' => [(string) $company->id],
+            'erp_ai.conversation_enabled' => true, 'ai_actions.execution_enabled' => true]);
+        $this->writeTempPack('Reviewed general trading fixture.');
+        $path = $this->tempRoot.'/resources/ai/knowledge/definitions.json';
+        File::put($path, str_replace('sales_invoice', $action, File::get($path)));
+        app()->instance(BusinessKnowledgeRegistry::class, new BusinessKnowledgeRegistry($this->tempRoot));
+        $planner = app(BusinessWorkflowPlanner::class);
+        $tasks = app(\App\Ai\Services\WorkflowTaskStateService::class);
+        $context = new \App\Ai\DTOs\WorkflowTaskContext($actor,
+            new \App\Services\Platform\CompanyContext($company->id, $branch->id, $year->id));
+        $slots = [$entity.'_query' => 'Common Trading', 'items' => [], 'date' => now()->toDateString()];
+        $rows = [];
+        for ($i = 0; $i < 4; $i++) {
+            $task = $tasks->createTask($context, $action.'.create.v1', $slots);
+            $rows[] = ['id' => $task['id'], 'revision' => $task['revision']];
+        }
+        $source = $rows[0]['id'];
+        $shared = ['field' => $field, 'confirmed' => true, 'tasks' => array_slice($rows, 0, 3)];
+        $workflow = $planner->start($actor, 'process.direct_sale_test.v1', null, $source, $shared);
+        $this->assertSame($workflow['workflow_id'], $planner->start($actor, 'process.direct_sale_test.v1', null, $source, $shared)['workflow_id']);
+        $tasks->updateTaskState($actor, $rows[2]['id'], 1, [$entity.'_query' => 'Corrected Trading'] + $slots);
+        $masters = app(\App\Ai\Services\DependentMasterOrchestrator::class);
+        $payload = ['name' => 'Common Trading', 'state' => ''];
+        if ($entity === 'customer') {
+            $payload['customer_group_id'] = DB::table('customer_groups')->insertGetId([
+                'company_id' => $company->id, 'name' => 'Retail', 'percentage' => 0,
+            ]);
+        }
+        $proposal = $masters->previewMasterProposal($context, $source, $field, $payload, 1)['proposal'];
+        if ($entity === 'supplier') {
+            $paused = $planner->pause($actor, $workflow['workflow_id'], $workflow['revision']);
+        }
+        $result = $masters->approveAndExecuteMaster($context, $source, $field, $proposal['id'], 1, 1);
+        $this->assertSame('resumed', $result['status']);
+        if ($entity === 'supplier') {
+            $this->assertSame([], $result['related_tasks']);
+            $this->assertSame(1, (int) $tasks->getTask($actor, $rows[1]['id'])['revision']);
+            $resumed = $planner->resume($actor, $workflow['workflow_id'], $paused['revision']);
+            $result['related_tasks'] = $resumed['facts']['shared']['applied'];
+        }
+        $this->assertSame('collecting', $result['related_tasks'][$rows[1]['id']] ?? null, json_encode($result['related_tasks'] ?? []));
+        $this->assertSame('needs_review', $result['related_tasks'][$rows[2]['id']]);
+        $id = DB::table($entity.'s')->where('company_id', $company->id)->value('id');
+        $this->assertGreaterThan(0, $id);
+        foreach ($rows as $i => $row) {
+            $current = $tasks->getTask($actor, $row['id']);
+            $this->assertSame($i < 2 ? $id : null, json_decode($current['slots_json'], true)[$field] ?? null);
+        }
+        $replay = $masters->approveAndExecuteMaster($context, $source, $field, $proposal['id'], 1, 1);
+        $this->assertSame($result['related_tasks'], $replay['related_tasks']);
+        $this->assertSame(2, (int) $tasks->getTask($actor, $rows[1]['id'])['revision']);
+        $this->assertDatabaseMissing('purchases', ['company_id' => $company->id]);
+        $this->assertDatabaseMissing('sales', ['company_id' => $company->id]);
+    }
+
     public function test_reviewed_pack_supports_optional_skip_and_blocks_knowledge_hash_drift(): void
     {
         [$principal] = $this->createActorAndPrincipal();
@@ -160,6 +277,22 @@ final class KnowledgePlannerHardeningTest extends TestCase
         File::put($this->tempRoot.'/resources/ai/knowledge/definitions.json', json_encode([
             'schema_version' => 2,
             'definitions' => [
+                [
+                    'id' => 'entity.sales_invoice.v1',
+                    'kind' => 'entity',
+                    'version' => 1,
+                    'status' => 'reviewed',
+                    'owner' => 'sales',
+                    'summary' => 'Fixture invoice terminology',
+                    'effective_from' => '2026-01-01',
+                    'source_refs' => ['app/Services/Commercial/CommercialApplicationService.php'],
+                    'reviewed_at' => '2026-11-26T00:00:00Z',
+                    'reviewed_by' => 'owner@zoloerp.test',
+                    'domain_policy_ref' => 'policy.sales_invoice_reviewed.v1',
+                    'signoff_evidence' => ['signoff_id' => 'SIG-TEST-1'],
+                    'impacted_workflows' => ['process.direct_sale_test.v1'],
+                    'rollback_policy' => 'Withdraw test pack.',
+                ],
                 [
                     'id' => 'action.sales_invoice.create.v1',
                     'kind' => 'action',

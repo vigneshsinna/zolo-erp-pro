@@ -10,10 +10,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Registered AI capability sales_order.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/SalesOrderPreviewAdapter.php"],
+      "summary": "Create a customer order with active warehouse and product lines. Track fulfilment separately from invoicing.",
+      "source_refs": ["app/Ai/Adapters/SalesOrderPreviewAdapter.php", "app/Ai/Adapters/SalesOrderCommandAdapter.php", "app/Ai/Schemas/CreateSalesOrderInputSchema.php"],
       "action_key": "sales_order.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.sales_invoice.create.v1",
@@ -24,10 +26,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Registered AI capability sales_invoice.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "summary": "Prepare a direct or linked sales invoice. Recheck customer, pricing, source state and approved total before posting.",
+      "source_refs": ["app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Ai/Schemas/CommercialDocumentInputSchema.php"],
       "action_key": "sales_invoice.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "policy_refs": ["policy.tax_determination.v1", "policy.credit_control.v1"],
+      "impacted_workflows": ["process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.quotation.create.v1",
@@ -38,10 +43,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Registered AI capability quotation.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "summary": "Prepare a quotation with an active biller. Do not consume an order or a delivery challan.",
+      "source_refs": ["app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Ai/Schemas/CommercialDocumentInputSchema.php"],
       "action_key": "quotation.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.delivery_challan.create.v1",
@@ -52,10 +59,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Registered AI capability delivery_challan.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "summary": "Dispatch eligible non-serialized stock with a declared challan purpose. A dispatch cannot settle another challan.",
+      "source_refs": ["app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Ai/Schemas/CommercialDocumentInputSchema.php"],
       "action_key": "delivery_challan.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.order_to_cash.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.payment_receipt.create.v1",
@@ -66,10 +75,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "accounting",
-      "summary": "Registered AI capability payment_receipt.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/CustomerCollectionAdapter.php"],
+      "summary": "Allocate a positive cash or bank receipt to an open customer invoice, up to its current open amount. Recheck the balance at execution.",
+      "source_refs": ["app/Ai/Adapters/CustomerCollectionAdapter.php", "app/Ai/Schemas/CustomerCollectionInputSchema.php"],
       "action_key": "payment_receipt.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.order_to_cash.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.stock_transfer.create.v1",
@@ -80,10 +91,13 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Registered AI capability stock_transfer.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/ExtendedActionAdapter.php"],
+      "summary": "Move available stock between distinct authorized internal warehouses. Apply the cross-store policy before any cross-branch route.",
+      "source_refs": ["app/Ai/Adapters/ExtendedActionAdapter.php", "app/Ai/Schemas/ExtendedInventoryInputSchema.php"],
       "action_key": "stock_transfer.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "policy_refs": ["policy.stock_transfer_authorization.v1"],
+      "impacted_workflows": ["process.stock_transfer.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.setup.product.create.v1",
@@ -94,10 +108,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "catalog",
-      "summary": "Registered AI capability setup.product.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/ProductSetupPreviewAdapter.php"],
+      "summary": "Create a company product with a distinct code, valid unit and applicable company category. Optical attributes require the optical profile.",
+      "source_refs": ["app/Ai/Adapters/ProductSetupPreviewAdapter.php", "app/Ai/Adapters/ProductSetupCommandAdapter.php", "app/Ai/Schemas/CreateProductInputSchema.php"],
       "action_key": "setup.product.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.setup.unit.create.v1",
@@ -108,10 +124,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Registered AI capability setup.unit.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/UnitSetupPreviewAdapter.php"],
+      "summary": "Set up a named unit with a code. Reject conflicting codes and base units outside the company.",
+      "source_refs": ["app/Ai/Adapters/UnitSetupPreviewAdapter.php", "app/Ai/Adapters/UnitSetupCommandAdapter.php", "app/Ai/Schemas/CreateUnitInputSchema.php"],
       "action_key": "setup.unit.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.setup.warehouse.create.v1",
@@ -122,10 +140,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Registered AI capability setup.warehouse.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/WarehouseSetupPreviewAdapter.php"],
+      "summary": "Prepare a warehouse for an available company branch. Warehouse creation does not authorize stock movements.",
+      "source_refs": ["app/Ai/Adapters/WarehouseSetupPreviewAdapter.php", "app/Ai/Adapters/WarehouseSetupCommandAdapter.php", "app/Ai/Schemas/CreateWarehouseInputSchema.php"],
       "action_key": "setup.warehouse.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": ["process.purchase_to_pay.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "action.setup.branch.create.v1",
@@ -136,10 +156,12 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "erp-platform",
-      "summary": "Registered AI capability setup.branch.create.v1; requires explicit human approval",
-      "source_refs": ["app/Ai/Adapters/BranchSetupPreviewAdapter.php"],
+      "summary": "Prepare a branch under the current company. Reject a branch code already used with different details.",
+      "source_refs": ["app/Ai/Adapters/BranchSetupPreviewAdapter.php", "app/Ai/Adapters/BranchSetupCommandAdapter.php", "app/Ai/Schemas/CreateBranchInputSchema.php"],
       "action_key": "setup.branch.create.v1",
-      "approval": "explicit_per_action"
+      "approval": "explicit_per_action",
+      "impacted_workflows": [],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

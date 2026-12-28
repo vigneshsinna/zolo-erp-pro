@@ -11,10 +11,13 @@
       "effective_from": "2026-11-25",
       "owner": "optical-inventory",
       "profiles": ["opticals"],
-      "summary": "lens_stock_identity maps 1:1 to an active company product SKU",
-      "source_refs": ["app/Models/Product.php"],
+      "summary": "A company specification signature cannot be registered against a different product. An identity can include a variant. Do not assume a global one-to-one mapping.",
+      "source_refs": ["app/Models/Product.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php"],
       "from": "entity.opticals.lens_stock_identity.v1",
-      "to": "entity.product.v1"
+      "to": "entity.product.v1",
+      "policy_refs": ["policy.opticals.exact_power_identity.v1"],
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "relationship.opticals.rx_job_dealer.v1",
@@ -27,10 +30,13 @@
       "owner": "optical-lab",
       "profiles": ["opticals"],
       "subtypes": ["lens_manufacturing"],
-      "summary": "rx_job belongs to an authorized dealer customer",
-      "source_refs": ["app/Models/Customer.php"],
+      "summary": "An Rx job references an active customer in the same company. Verify the customer against the dispatch document.",
+      "source_refs": ["app/Models/Customer.php", "app/Services/Optical/OpticalRxJobService.php", "app/Models/OpticalRxJob.php"],
       "from": "entity.opticals.rx_job.v1",
-      "to": "entity.opticals.dealer.v1"
+      "to": "entity.opticals.dealer.v1",
+      "policy_refs": ["policy.opticals.wearer_privacy.v1"],
+      "impacted_workflows": ["process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Ai\Multimodal;
+
+use App\Ai\Billing\Services\ModelCostCalculator;
+use App\Ai\DTOs\AiPrincipal;
+use App\Ai\Gateway\ApprovedModelGateway;
+use App\Ai\Multimodal\Clients\GeminiPerceptionClient;
+use App\Ai\Multimodal\Clients\NvidiaOmniPerceptionClient;
+use App\Ai\Multimodal\Clients\RoutingPerceptionClient;
+use App\Ai\Multimodal\Enums\ModelPurpose;
+use App\Ai\Multimodal\Exceptions\MultimodalException;
+use App\Ai\Services\AiFeatureGate;
+use App\Ai\Services\PlatformAiSettingsService;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+use InvalidArgumentException;
+use Tests\TestCase;
+
+final class GeminiPerceptionAndRoutingTest extends TestCase
+{
+    private function principal(): AiPrincipal
+    {
+        return new AiPrincipal(
+            actorId: 10,
+            companyId: 1,
+            branchId: 1,
+            financialYearId: 1,
+            permittedToolNames: ['receivables.outstanding.v1'],
+            requestId: '11111111-1111-1111-1111-111111111111',
+            isActive: true,
+        );
+    }
+
+    public function test_gemini_payload_excludes_tools_and_sets_interactions_media_blocks(): void
+    {
+        $client = new GeminiPerceptionClient(
+            app(ApprovedModelGateway::class),
+            app(AiFeatureGate::class),
+        );
+
+        $imagePayload = $client->buildPayload(
+            model: 'gemini-4-hydrogen',
+            systemPrompt: 'Extract JSON only.',
+            input: [
+                ['type' => 'text', 'text' => 'Read invoice'],
+                ['type' => 'image', 'mime_type' => 'image/png', 'data' => base64_encode('fake-img')],
+            ],
+            options: ['thinking_level' => ''],
+        );
+
+        $this->assertArrayNotHasKey('tools', $imagePayload);
+        $this->assertArrayNotHasKey('tool_choice', $imagePayload);
+        $this->assertArrayNotHasKey('functions', $imagePayload);
+        $this->assertSame('gemini-4-hydrogen', $imagePayload['model']);
+        $this->assertSame('low', $imagePayload['generation_config']['thinking_level']);
+        $this->assertSame('image', $imagePayload['input'][1]['type']);
+        $this->assertSame('image/png', $imagePayload['input'][1]['mime_type']);
+
+        $neonPayload = $client->buildPayload(
+            model: 'gemini-4-neon',
+            systemPrompt: 'Extract JSON.',
+            input: [['type' => 'text', 'text' => 'Read']],
+            options: ['thinking_level' => ''],
+        );
+        $this->assertSame('high', $neonPayload['generation_config']['thinking_level']);
+    }
+
+    public function test_gemini_client_parses_steps_and_meters_thought_tokens_with_output(): void
+    {
+        config()->set('ai_multimodal.enabled', true);
+        config()->set('ai_multimodal.provider', 'gemini');
+        config()->set('ai_multimodal.model', 'gemini-4-hydrogen');
+        config()->set('ai.providers.gemini.key', 'AIza-test-key');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/v1/interactions' => Http::response([
+                'id' => 'int_12345',
+                'status' => 'completed',
+                'steps' => [
+                    [
+                        'type' => 'model_output',
+                        'content' => [
+                            ['type' => 'text', 'text' => '{"document_type":"purchase_bill","supplier_name":"ABC"}'],
+                        ],
+                    ],
+                ],
+                'usage' => [
+                    'total_input_tokens' => 500,
+                    'total_output_tokens' => 120,
+                    'total_thought_tokens' => 30,
+                ],
+            ], 200),
+        ]);
+
+        $gate = $this->createStub(AiFeatureGate::class);
+        $gate->method('isMultimodalEnabledForCompany')->willReturn(true);
+
+        $gateway = $this->createStub(ApprovedModelGateway::class);
+        $gateway->method('admitPerceptionDispatch')->willReturnCallback(function ($principal, $date, $purpose, $bytes, $cb) {
+            return $cb('gemini', 'gemini-4-hydrogen');
+        });
+
+        $client = new GeminiPerceptionClient($gateway, $gate);
+        $result = $client->extractStructuredFromImages(
+            $this->principal(),
+            '22222222-2222-2222-2222-222222222222',
+            [['mime' => 'image/png', 'base64' => base64_encode('fake-img')]],
+            'Extract JSON',
+            'Read bill',
+        );
+
+        $this->assertSame('gemini', $result->provider);
+        $this->assertSame('gemini-4-hydrogen', $result->model);
+        $this->assertSame('purchase_bill', $result->parsedJson['document_type']);
+        $this->assertSame(500, $result->inputTokens);
+        $this->assertSame(150, $result->outputTokens);
+        $this->assertSame('int_12345', $result->providerRequestId);
+    }
+
+    public function test_gemini_missing_key_and_ssl_and_timeout_classify_cleanly(): void
+    {
+        config()->set('ai_multimodal.enabled', true);
+        config()->set('ai_multimodal.max_retry_attempts', 0);
+        config()->set('ai.providers.gemini.key', '');
+
+        $gate = $this->createStub(AiFeatureGate::class);
+        $gate->method('isMultimodalEnabledForCompany')->willReturn(true);
+
+        $gateway = $this->createStub(ApprovedModelGateway::class);
+        $gateway->method('admitPerceptionDispatch')->willReturnCallback(function ($principal, $date, $purpose, $bytes, $cb) {
+            return $cb('gemini', 'gemini-4-hydrogen');
+        });
+
+        $client = new GeminiPerceptionClient($gateway, $gate);
+
+        try {
+            $client->extractStructuredFromImages($this->principal(), 'm-1', [['mime' => 'image/png', 'base64' => base64_encode('x')]], 's', 'u');
+            $this->fail('Expected missing key exception');
+        } catch (MultimodalException $e) {
+            $this->assertSame('PERCEPTION_PROVIDER_UNAVAILABLE', $e->errorCode);
+            $this->assertFalse($e->details['request_sent'] ?? true);
+        }
+
+        config()->set('ai.providers.gemini.key', 'AIza-test-key');
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => function () {
+                throw new ConnectionException('cURL error 60: SSL certificate problem');
+            },
+        ]);
+
+        try {
+            $client->extractStructuredFromImages($this->principal(), 'm-2', [['mime' => 'image/png', 'base64' => base64_encode('x')]], 's', 'u');
+            $this->fail('Expected SSL exception');
+        } catch (MultimodalException $e) {
+            $this->assertSame('PROVIDER_SSL_ERROR', $e->errorCode);
+            $this->assertFalse($e->details['request_sent'] ?? true);
+        }
+    }
+
+    public function test_routing_client_and_gateway_honor_platform_override_and_reject_invalid_model(): void
+    {
+        $override = $this->createStub(PlatformAiSettingsService::class);
+        $override->method('reasoningOverride')->willReturn(['provider' => 'gemini', 'model' => 'gemini-4-hydrogen']);
+        $override->method('perceptionOverride')->willReturn(['provider' => 'gemini', 'model' => 'gemini-4-hydrogen']);
+
+        $gate = app(AiFeatureGate::class);
+        $gateway = new ApprovedModelGateway($gate, null, $override);
+
+        $this->assertSame(['provider' => 'gemini', 'model' => 'gemini-4-hydrogen'], $gateway->resolveApprovedModel());
+        $this->assertSame(['provider' => 'gemini', 'model' => 'gemini-4-hydrogen'], $gateway->resolveApprovedPerceptionModel());
+        $gateway->assertPurposeAllowsModel(ModelPurpose::PerceptionVision, 'gemini', 'gemini-4-hydrogen');
+        $gateway->assertPurposeAllowsModel(ModelPurpose::PerceptionAudio, 'gemini', 'gemini-3.5-flash-lite');
+
+        $nvidia = new NvidiaOmniPerceptionClient($gateway, $gate);
+        $gemini = new GeminiPerceptionClient($gateway, $gate);
+        $router = new RoutingPerceptionClient($gateway, $nvidia, $gemini);
+        $this->assertInstanceOf(GeminiPerceptionClient::class, $router->activeClient());
+
+        $nvidiaOverride = $this->createStub(PlatformAiSettingsService::class);
+        $nvidiaOverride->method('perceptionOverride')->willReturn(['provider' => 'nvidia', 'model' => 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning']);
+        $nvidiaGateway = new ApprovedModelGateway($gate, null, $nvidiaOverride);
+        $router2 = new RoutingPerceptionClient($nvidiaGateway, $nvidia, $gemini);
+        $this->assertInstanceOf(NvidiaOmniPerceptionClient::class, $router2->activeClient());
+
+        $this->expectException(InvalidArgumentException::class);
+        $gateway->assertPurposeAllowsModel(ModelPurpose::PerceptionVision, 'gemini', 'gemini-1.5-flash');
+    }
+
+    public function test_gemini_rate_cards_are_configured_for_all_four_models(): void
+    {
+        $cards = config('ai_credits.default_rate_cards.cost_v1.gemini', []);
+        foreach (['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-4-neon', 'gemini-4-carbon'] as $model) {
+            $card = $cards[$model] ?? null;
+            $this->assertIsArray($card, "Missing rate card for {$model}");
+            $this->assertArrayHasKey('input_token', $card);
+            $this->assertArrayHasKey('output_token', $card);
+            $this->assertSame('0.00000000', $card['image']);
+            $this->assertSame('0.00000000', $card['audio_second']);
+        }
+    }
+}

@@ -27,33 +27,16 @@ final class ScheduledRuleRunner
     {
         if (!config('ai_infrastructure.scheduling.enabled', false)) return 0;
         $limit = max(1, min(100, (int) config('ai_infrastructure.scheduling.claim_batch_size', 50)));
-        $ids = DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('is_active', true)
+        $kinds = ['low_stock'];
+        if (config('erp_ai.enabled') && config('erp_ai.scheduled_read_summaries_enabled')
+            && app(AiFeatureGate::class)->isEnabledForCompany($companyId)) {
+            $kinds = [...$kinds, ...array_keys(ScheduledReadSummaryService::TOOLS)];
+        }
+        $ids = DB::table('ai_scheduled_rules')->whereIn('kind', $kinds)->where('company_id', $companyId)->where('is_active', true)
             ->where('expires_at', '>', now('UTC'))->where('next_run_at', '<=', now('UTC'))->orderBy('next_run_at')->limit($limit)->pluck('id');
         $count = 0;
         foreach ($ids as $id) {
-            $run = DB::transaction(function () use ($companyId, $id): ?array {
-                $company = DB::table('companies')->where('id', $companyId)->lockForUpdate()->first();
-                $rule = DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('id', $id)->lockForUpdate()->first();
-                if (!$company || !$rule || !$rule->is_active || $company->status !== 'active'
-                    || $rule->expires_at <= now('UTC')->format('Y-m-d H:i:s') || $rule->next_run_at > now('UTC')->format('Y-m-d H:i:s')) return null;
-                $date = now($company->timezone)->toDateString();
-                $daily = DB::table('ai_schedule_runs')->where('company_id', $companyId)->where('quota_date', $date);
-                if ((clone $daily)->count() >= config('ai_infrastructure.scheduling.max_company_runs_per_day', 100)
-                    || (clone $daily)->where('rule_id', $id)->count() >= $rule->max_runs_per_day) {
-                    DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('id', $id)
-                        ->update(['next_run_at' => now($company->timezone)->addDay()->startOfDay()->utc(), 'updated_at' => now('UTC')]);
-                    return null;
-                }
-                $runId = (string) Str::uuid();
-                DB::table('ai_schedule_runs')->insert([
-                    'id' => $runId, 'rule_id' => $id, 'company_id' => $companyId, 'actor_id' => $rule->actor_id,
-                    'rule_revision' => $rule->revision, 'scheduled_for' => $rule->next_run_at, 'quota_date' => $date,
-                    'status' => 'queued', 'created_at' => now('UTC'), 'updated_at' => now('UTC'),
-                ]);
-                DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('id', $id)
-                    ->update(['next_run_at' => now('UTC')->addMinutes($rule->interval_minutes), 'updated_at' => now('UTC')]);
-                return ['id' => $runId, 'company_id' => $companyId];
-            });
+            $run = $this->claimDue($companyId, $id);
             if ($run) {
                 try {
                     $connection = config('ai_infrastructure.queue_connection', 'redis');
@@ -68,6 +51,36 @@ final class ScheduledRuleRunner
         return $count;
     }
 
+    public function claimDue(int $companyId, string $id, ?string $window = null): ?array
+    {
+        if (!config('ai_infrastructure.scheduling.enabled')) return null;
+        return DB::transaction(function () use ($companyId, $id, $window): ?array {
+            $company = DB::table('companies')->where('id', $companyId)->lockForUpdate()->first();
+            $rule = DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('id', $id)->lockForUpdate()->first();
+            if (!$company || !$rule || !$rule->is_active || $company->status !== 'active'
+                || $rule->expires_at <= now('UTC')->format('Y-m-d H:i:s') || $rule->next_run_at > now('UTC')->format('Y-m-d H:i:s')) return null;
+            if ($window !== null && ($rule->next_run_at !== $window || $rule->prepare_purchase_order
+                || !isset(ScheduledReadSummaryService::TOOLS[$rule->kind]))) return null;
+            $date = now($company->timezone)->toDateString();
+            $daily = DB::table('ai_schedule_runs')->where('company_id', $companyId)->where('quota_date', $date);
+            if ((clone $daily)->count() >= config('ai_infrastructure.scheduling.max_company_runs_per_day', 100)
+                || (clone $daily)->where('rule_id', $id)->count() >= $rule->max_runs_per_day) {
+                DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('id', $id)
+                    ->update(['next_run_at' => now($company->timezone)->addDay()->startOfDay()->utc(), 'updated_at' => now('UTC')]);
+                return null;
+            }
+            $runId = (string) Str::uuid();
+            DB::table('ai_schedule_runs')->insert([
+                'id' => $runId, 'rule_id' => $id, 'company_id' => $companyId, 'actor_id' => $rule->actor_id,
+                'rule_revision' => $rule->revision, 'scheduled_for' => $rule->next_run_at, 'quota_date' => $date,
+                'status' => 'queued', 'created_at' => now('UTC'), 'updated_at' => now('UTC'),
+            ]);
+            DB::table('ai_scheduled_rules')->where('company_id', $companyId)->where('id', $id)
+                ->update(['next_run_at' => now('UTC')->addMinutes($rule->interval_minutes), 'updated_at' => now('UTC')]);
+            return ['id' => $runId, 'company_id' => $companyId];
+        });
+    }
+
     public function run(int $companyId, string $runId): void
     {
         try {
@@ -78,6 +91,10 @@ final class ScheduledRuleRunner
                 if (!$rule || !$rule->is_active || (int) $rule->revision !== (int) $run->rule_revision
                     || $rule->expires_at <= now('UTC')->format('Y-m-d H:i:s') || !config('ai_infrastructure.scheduling.enabled', false)) {
                     $this->finish($companyId, $runId, 'cancelled', ['message' => 'Rule was cancelled, changed, expired, or disabled.']);
+                    return;
+                }
+                if ($rule->kind !== 'low_stock') {
+                    app(ScheduledReadSummaryService::class)->executeClaimed($rule, $run);
                     return;
                 }
                 DB::table('ai_schedule_runs')->where('company_id', $companyId)->where('id', $runId)

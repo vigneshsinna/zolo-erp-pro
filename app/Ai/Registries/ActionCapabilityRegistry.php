@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Ai\Registries;
 
+use App\Ai\Adapters\OpticalLabAdapter;
 use App\Ai\Contracts\ActionCommandAdapterInterface;
 use App\Ai\Contracts\ActionPreviewAdapterInterface;
 use App\Ai\DTOs\ActionDefinition;
@@ -155,10 +156,43 @@ final class ActionCapabilityRegistry
                 mode: 'company',
             ));
         }
+
+        if (!$this->has('setup.customer.update.v1')) {
+            $this->register(new ActionDefinition(
+                key: 'setup.customer.update.v1',
+                businessModule: 'customer_setup',
+                riskTier: 'r2_operational',
+                requiredPermissions: ['ai.use', 'customers-edit'],
+                inputSchemaClass: \App\Ai\Schemas\UpdateCustomerInputSchema::class,
+                previewAdapterClass: \App\Ai\Adapters\CustomerUpdatePreviewAdapter::class,
+                commandAdapterClass: \App\Ai\Adapters\CustomerUpdateCommandAdapter::class,
+                domainOwnsTransaction: true,
+                requiresApproval: true,
+                requiresFreshSnapshot: true,
+                enabledByDefault: false,
+                mode: 'company',
+            ));
+        }
     }
 
     public function registerCommercialCapabilities(): void
     {
+        if (!$this->has(OpticalLabAdapter::KEY)) {
+            $this->register(new ActionDefinition(
+                key: OpticalLabAdapter::KEY,
+                businessModule: 'manufacturing',
+                riskTier: 'r2_operational',
+                requiredPermissions: ['ai.use', 'sales-add', 'manufacturing.production.post'],
+                inputSchemaClass: OpticalLabAdapter::class,
+                previewAdapterClass: OpticalLabAdapter::class,
+                commandAdapterClass: OpticalLabAdapter::class,
+                domainOwnsTransaction: true,
+                requiresApproval: true,
+                requiresFreshSnapshot: true,
+                enabledByDefault: false,
+                mode: 'company',
+            ));
+        }
         foreach (CommercialActionCatalog::definitions() as $definition) {
             if (!$this->has($definition->key)) $this->register($definition);
         }

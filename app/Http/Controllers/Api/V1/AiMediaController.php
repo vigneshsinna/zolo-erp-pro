@@ -632,6 +632,87 @@ class AiMediaController extends Controller
         }
     }
 
+    public function batchTurn(Request $request, string $taskId): JsonResponse
+    {
+        try {
+            $actor = $this->resolveAuthorizedPrincipal($request);
+            $input = $request->validate([
+                'answer' => 'nullable|string|max:500',
+                'revision' => 'required_with:answer,command|integer|min:1',
+                'command' => 'sometimes|in:cancel,resume,correct,update_master|prohibits:answer',
+                'row_key' => 'required_if:command,correct|string|max:32',
+                'field' => 'required_if:command,correct|string|max:64',
+                'value' => 'nullable|string|max:250',
+                'dependency_key' => 'required_if:command,update_master|string|max:120',
+                'fields' => 'required_if:command,update_master|array',
+                'fields.name' => 'sometimes|nullable|string|max:255',
+                'fields.company_name' => 'sometimes|nullable|string|max:255',
+                'fields.type' => 'sometimes|nullable|string|max:50',
+                'fields.phone_number' => 'sometimes|nullable|string|max:50',
+                'fields.wa_number' => 'sometimes|nullable|string|max:50',
+                'fields.email' => 'sometimes|nullable|email|max:100',
+                'fields.tax_no' => 'sometimes|nullable|string|max:50',
+                'fields.customer_group_id' => 'sometimes|nullable|integer|min:1',
+                'fields.address' => 'sometimes|nullable|string|max:255',
+                'fields.city' => 'sometimes|nullable|string|max:100',
+                'fields.state' => 'sometimes|nullable|string|max:100',
+                'fields.postal_code' => 'sometimes|nullable|string|max:30',
+                'fields.country' => 'sometimes|nullable|string|max:100',
+                'fields.credit_limit' => 'sometimes|nullable|numeric|min:0',
+                'fields.credit_days' => 'sometimes|nullable|integer|min:0|max:3650',
+                'fields.search_alias' => 'sometimes|nullable|string|max:100',
+                'question_id' => 'required_with:answer|string|size:64',
+                'voice_confirmation' => 'sometimes|array',
+                'voice_confirmation.media_id' => 'required_with:voice_confirmation|uuid',
+                'voice_confirmation.extraction_id' => 'required_with:voice_confirmation|uuid',
+            ]);
+            if ($request->has('voice_confirmation')) {
+                $request->validate([
+                    'voice_confirmation.transcript_confirmed' => 'required|accepted',
+                ]);
+            }
+            return response()->json(app(\App\Ai\Conversation\BatchConversation::class)->turn($actor, $taskId, $input));
+        } catch (MultimodalException $e) {
+            return $this->handleException($e);
+        }
+    }
+
+    public function revokeRegisterAlias(Request $request, int $matchId): JsonResponse
+    {
+        try {
+            $actor = $this->resolveAuthorizedPrincipal($request);
+            $context = app(\App\Ai\Services\ActionSecurity::class)->context($actor);
+            $perm = app(\App\Services\Commercial\CommercialPermission::class);
+            if (! $perm->allows('ai.action.approve', $context, $actor->actorId)
+                && ! $perm->allows('customers-edit', $context, $actor->actorId)) {
+                return response()->json(['message' => 'Permission required to revoke a learned register alias.'], 403);
+            }
+            $input = $request->validate([
+                'reason' => 'required|string|max:200',
+            ]);
+            $revoked = app(\App\Services\Optical\OpticalRegisterRules::class)
+                ->revokeAlias($context, $matchId, $actor->actorId, trim($input['reason']));
+            if (! $revoked) {
+                return response()->json(['message' => 'Alias record not found or already revoked.'], 404);
+            }
+
+            return response()->json(['revoked' => true, 'match_id' => $matchId]);
+        } catch (MultimodalException $e) {
+            return $this->handleException($e);
+        }
+    }
+
+    public function opticalOrder(Request $request, string $taskId, int $index): JsonResponse
+    {
+        try {
+            $principal = $this->resolveAuthorizedPrincipal($request);
+            return response()->json(app(\App\Ai\Multimodal\Services\OpticalRegisterSales::class)
+                ->review($principal, $taskId, $index, $request->all()));
+        } catch (MultimodalException $e) {
+            return $this->handleException($e);
+        }
+    }
+
     public function showProcessingTask(Request $request, string $taskId): JsonResponse
     {
         try {

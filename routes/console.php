@@ -19,6 +19,9 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->describe('Display an inspiring quote');
 
+Schedule::command('ai:resume-plans')->everyMinute()->withoutOverlapping(10)
+    ->when(fn () => config('erp_ai.enabled') && config('erp_ai.plan_checkpoints_enabled'));
+
 Schedule::command('ai:run-schedules')
     ->everyFiveMinutes()
     ->withoutOverlapping()

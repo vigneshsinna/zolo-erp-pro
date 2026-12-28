@@ -68,13 +68,19 @@ final class AutonomyPolicyService
         $definition = $this->registry->get($actionKey);
         $stored = DB::table('ai_autonomy_policies')->where('company_id', $context->companyId)
             ->where('action_key', $actionKey)->first();
+        $decision = AutonomyExecutionPreflight::fromEvaluatedPolicy($actionKey, [
+            'requested_level' => $stored?->requested_level ?? 'draft',
+            'policy_version' => $stored?->version ?? 0,
+        ]);
+
         return [
             'action_key' => $actionKey,
             'risk_tier' => $definition->riskTier,
-            'requested_level' => $stored?->requested_level ?? 'draft',
+            'requested_level' => $decision['requested_level'],
             'effective_execution_authorization' => 'signed_human_approval',
-            'automatic_execution_allowed' => false,
-            'policy_version' => $stored?->version ?? 0,
+            'automatic_execution_allowed' => $decision['can_auto_execute_erp_command'],
+            'requires_signed_human_approval' => $decision['requires_signed_human_approval'],
+            'policy_version' => $decision['policy_version'],
             'reason' => 'Autonomous ERP posting is not enabled by the policy foundation.',
         ];
     }

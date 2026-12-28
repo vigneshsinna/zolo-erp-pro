@@ -62,6 +62,11 @@ final class CanonicalWorkflowReviewContractTest extends TestCase
         config()->set('ai_multimodal.async.enabled', false);
         config()->set('ai_multimodal.allow_direct_sales_invoice', true);
         config()->set('ai_multimodal.allow_direct_purchase_bill', true);
+        Http::preventStrayRequests();
+        config()->set('erp_ai.provider', 'nvidia');
+        config()->set('erp_ai.model', 'nvidia/nemotron-3.5-lightning-30b-a3b');
+        config()->set('ai_multimodal.provider', 'nvidia');
+        config()->set('ai_multimodal.model', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning');
         config()->set('ai.providers.nvidia.key', 'nvapi-contract-test-key');
         config()->set('ai_business_knowledge.opticals_enabled', true);
         config()->set('commercial.enabled', true);
@@ -476,6 +481,35 @@ final class CanonicalWorkflowReviewContractTest extends TestCase
             $this->assertSame($expectedRole, $res['draft']['party']['role']);
             $this->assertSame($expectedRateField, $res['draft']['lines'][0]['rate_field']);
         }
+    }
+
+    public function test_guided_purchase_bill_keeps_supplier_and_moves_to_next_missing_fact_without_po(): void
+    {
+        config(['erp_ai.guided_workflows' => true, 'erp_ai.guided_companies' => [(string) $this->company->id]]);
+        $this->actingAs($this->admin);
+        $path = '/api/v1/ai/workflow-tasks';
+        $view = $this->postJson($path, [
+            'action_key' => 'purchase_bill.create.v1',
+            'slots' => ['warehouse_id' => $this->warehouse->id, 'items' => [
+                ['client_line_id' => 'line-0', 'product_id' => $this->opticalProduct->id],
+            ]],
+        ], $this->contextHeaders())->assertCreated()->assertJsonPath('clarification.question.field', 'supplier_id')->json();
+        $url = $path.'/'.$view['task_id'].'/inputs';
+        $patch = ['expected_revision' => $view['task_revision'],
+            'corrections' => [['field' => 'supplier_id', 'value' => $this->supplier->id]]];
+        $next = $this->patchJson($url, $patch, $this->contextHeaders())->assertOk()->json();
+        $field = data_get($next, 'clarification.question.field');
+        $this->assertSame('items[line-0].qty', $field);
+        $this->assertSame($this->supplier->id, (int) $next['draft']['party']['id']);
+        $this->patchJson($url, $patch, $this->contextHeaders())->assertConflict();
+        $complete = $this->patchJson($url, [
+            'expected_revision' => $next['task_revision'],
+            'corrections' => [['field' => $field, 'value' => '2']],
+        ], $this->contextHeaders())->assertOk()->json();
+        $this->assertNull($complete['clarification']);
+        $this->assertSame('2.00', $complete['draft']['lines'][0]['qty']);
+        $this->assertSame('erp_default', $complete['draft']['lines'][0]['rate_source']);
+        $this->assertSame(1, DB::table('purchases')->where('company_id', $this->company->id)->count(), 'Only the stock fixture should exist.');
     }
 
     public function test_W09_sync_media_prepare_returns_canonical_v2_envelope(): void

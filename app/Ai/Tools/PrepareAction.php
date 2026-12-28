@@ -12,6 +12,8 @@ use App\Ai\DTOs\AiPrincipal;
 use App\Ai\Registries\ActionRequirementsRegistry;
 use App\Ai\Requirements\SupplierSetupRequirementsProvider;
 use App\Ai\Services\ActionPreparationService;
+use App\Ai\Services\PrepareOperationGuard;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
@@ -48,6 +50,7 @@ final class PrepareAction implements Tool
         $args = $request->all();
         try {
             $actionKey = (string) ($args['action_key'] ?? '');
+            $guardedPrincipal = app(PrepareOperationGuard::class)->assertAllowed($this->principal, $actionKey, 'sdk');
             if (!in_array($actionKey, $this->keys(), true)) {
                 throw new \InvalidArgumentException('Action is not available through this tool.');
             }
@@ -60,7 +63,7 @@ final class PrepareAction implements Tool
                     $inputs['task_id'] = (string) $args['task_id'];
                 }
                 $result = app(CapabilityDispatcher::class)->dispatch(
-                    principal: $this->principal,
+                    principal: $guardedPrincipal,
                     channel: 'sdk',
                     capabilityKey: $actionKey,
                     operation: 'prepare',
@@ -71,9 +74,11 @@ final class PrepareAction implements Tool
             }
 
             return json_encode(
-                app(ActionPreparationService::class)->prepare($this->principal, $actionKey, $inputs, $args['task_id'] ?? null),
+                app(ActionPreparationService::class)->prepare($guardedPrincipal, $actionKey, $inputs, $args['task_id'] ?? null),
                 JSON_THROW_ON_ERROR
             );
+        } catch (AuthorizationException) {
+            return json_encode(PrepareOperationGuard::deniedToolResponse(), JSON_THROW_ON_ERROR);
         } catch (\Illuminate\Validation\ValidationException $error) {
             return json_encode(['status' => 'needs_input', 'errors' => $error->errors()], JSON_THROW_ON_ERROR);
         } catch (\Throwable) {
@@ -90,6 +95,10 @@ final class PrepareAction implements Tool
      */
     private function keys(): array
     {
+        if (!$this->principal->allowsOperation('prepare')) {
+            return [];
+        }
+
         if (config('ai_capabilities.shared_discovery_enabled', false)) {
             $descriptors = app(CapabilityExposurePolicy::class)->discover(
                 principal: $this->principal,

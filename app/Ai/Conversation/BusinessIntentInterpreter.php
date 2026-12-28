@@ -82,7 +82,7 @@ final class BusinessIntentInterpreter
             || !config('ai_business_knowledge.enabled', false)) return null;
         if (preg_match('/^(?:cancel|preview|continue|resume|edit|skip)\b/i', trim($message))
             || preg_match('/^(?:unregistered|not registered|no gstin|no tax no|gst registered)[.!]?$/i', trim($message))) return null;
-        if (preg_match('/\b(?:name|customer name|company name|phone|mobile|email|gstin|gst number|tax no|city|state|address)\b/i', $message)) return null;
+        if (preg_match('/\b(?:name|customer name|company name|customer type|phone|mobile|whatsapp|wa number|email|gstin|gst number|tax no|city|state|address|postal code|pincode|pin code|country|credit limit|credit days|search alias|alias)\b/i', $message)) return null;
         if ($needsName && preg_match('/^[\pL\pN][\pL\pN &.,\x27()-]{1,180}$/uD', trim($message))
             && !preg_match('/\b(?:from|at|in|our|their|they|he|she|unregistered|registered|gst)\b/i', $message)) return null;
         $parsed = $this->modelParse($principal, $threadId, $message, 'customer_fields', 'customer');
@@ -114,7 +114,7 @@ final class BusinessIntentInterpreter
         $gateway->admitRequest($principal, now('UTC')->toDateString(), $threadId);
         $response = (new BusinessIntentParseAgent($principal))->prompt(
             json_encode(['mode' => $mode, 'utterance' => $utterance, 'known_role' => $knownRole], JSON_THROW_ON_ERROR),
-            provider: $model['provider'], model: $model['model'], timeout: 20,
+            provider: $model['provider'], model: $model['model'], timeout: max(10, (int) config('erp_ai.dialogue_timeout_seconds', 45)),
         );
         $data = $response->toArray();
         Validator::make($data, [

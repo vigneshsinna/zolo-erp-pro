@@ -58,6 +58,11 @@ final class MediaProcessingOrchestrator
 
     public function process(AiMediaProcessingTask $task): void
     {
+        // Use this worker invocation, since manual retries retain the original started_at.
+        $workerDeadline = now('UTC')->addSeconds(min(
+            (int) config('ai_multimodal.async.job_timeout_seconds', 180),
+            (int) config('ai_multimodal.async.lease_ttl_seconds', 210),
+        ) - 15); // Leave time for checkpointing and credit reconciliation.
         $leaseToken = (string) $task->lease_token;
         if ($leaseToken === '') {
             return;
@@ -81,7 +86,7 @@ final class MediaProcessingOrchestrator
             }
 
             // Stage 3: Extract
-            $extraction = $this->runExtractStage($principal, $task, $leaseToken, $asset);
+            $extraction = $this->runExtractStage($principal, $task, $leaseToken, $asset, $workerDeadline);
             if ($extraction === null || $this->shouldStop($task, $leaseToken)) {
                 return;
             }
@@ -121,6 +126,33 @@ final class MediaProcessingOrchestrator
             // Re-authorize before resolve/validate/prepare
             $principal = $this->reauthorizeBeforeStage($task, $leaseToken);
             if ($principal === null) {
+                return;
+            }
+
+            $orders = $extraction->extracted_json['optical_orders'] ?? [];
+            if ($orders) {
+                $stages = $this->setStage($task->stages_json, 'resolve', 'completed', ['detail' => 'Separated optical orders for review']);
+                $stages = $this->setStage($stages, 'validate', 'skipped', ['detail' => 'Confirm customers, lenses and quantities first']);
+                $stages = $this->setStage($stages, 'prepare', 'skipped', ['detail' => 'Separate invoices required']);
+                $this->taskService->transitionWithLease($task, $leaseToken, [
+                    'state' => 'review_ready',
+                    'current_stage' => 'resolve',
+                    'resolved_action_key' => 'query_readonly',
+                    'stages_json' => $stages,
+                    'result_ref_json' => [
+                        'status' => 'readonly_summary',
+                        'action_key' => 'query_readonly',
+                        'message' => count($orders).' optical orders detected. Verify handwriting, powers, quantities and prices before billing. No invoices created.',
+                        ...app(\App\Ai\Planning\BatchIntake::class)->begin(
+                            $principal, $extraction->id, $orders, (string) $task->getCompanionText()
+                        ),
+                    ],
+                    'lease_owner' => null,
+                    'lease_token' => null,
+                    'lease_expires_at' => null,
+                    'completed_at' => now('UTC'),
+                ], 'readonly_summary_ready', 'resolve');
+
                 return;
             }
 
@@ -198,7 +230,13 @@ final class MediaProcessingOrchestrator
         return $asset;
     }
 
-    private function runExtractStage(AiPrincipal $principal, AiMediaProcessingTask &$task, string $leaseToken, AiMediaAsset $asset): ?AiMediaExtraction
+    private function runExtractStage(
+        AiPrincipal $principal,
+        AiMediaProcessingTask &$task,
+        string $leaseToken,
+        AiMediaAsset $asset,
+        \Carbon\CarbonInterface $workerDeadline,
+    ): ?AiMediaExtraction
     {
         if (! $task->force_reextract) {
             $reusable = AiMediaExtraction::query()
@@ -243,10 +281,20 @@ final class MediaProcessingOrchestrator
             'stages_json' => $stages,
         ], 'stage_started', 'extract');
 
+        $providerOptions = [];
+        if ($asset->source_kind === 'image' && $totalPages === 1) {
+            $deadline = $task->deadline_at;
+            $providerOptions = [
+                'timeout' => (int) config('ai_multimodal.async.image_timeout_seconds', 150),
+                'deadline_utc' => ($deadline && $deadline->lt($workerDeadline) ? $deadline : $workerDeadline)->toIso8601String(),
+            ];
+        }
+
         $extraction = $this->extractionService->extractForTask(
             principal: $principal,
             asset: $asset,
             task: $task,
+            providerOptions: $providerOptions,
             onPageCheckpoint: function (int $pageNum, array $cpData) use (&$task, $leaseToken, $totalPages): void {
                 $checkpoints = is_array($task->page_checkpoints_json) ? $task->page_checkpoints_json : [];
                 $checkpoints[(string) $pageNum] = $cpData;
@@ -931,7 +979,7 @@ final class MediaProcessingOrchestrator
             : (isset($details['retryable']) ? (bool) $details['retryable'] : ! in_array($errorCode, $nonRetryableCodes, true));
 
         $friendlyMessage = $requestSent && $errorCode === 'PROVIDER_TIMEOUT'
-            ? 'The perception provider timed out after receiving the request. Review credit status or click Retry Extraction to re-run safely.'
+            ? 'The AI request timed out without a response. Check credit status before retrying.'
             : substr($message, 0, 480);
 
         $stages = $this->setStage($task->stages_json, $failedStage, 'failed', [

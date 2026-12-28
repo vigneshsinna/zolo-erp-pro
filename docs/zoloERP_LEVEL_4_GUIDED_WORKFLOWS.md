@@ -1,0 +1,82 @@
+# Guided workflows and dependency resumption
+
+This is a default-off pilot on the [existing Level 4 plan](zoloERP_LEVEL_4_IMPLEMENTATION_PLAN.md). No migration or new action executor is required. The implementation uses two existing kinds of parent task.
+
+## Operator experience
+
+1. Attach a register with a processing instruction. The media worker separates orders and preserves the original extraction, including unnumbered rows.
+2. Copilot looks up customers and asks one question, for example “Rows 2, 7 say ‘Nila Optical’. Is this the same customer?” Answering no separates the identities. A positive answer keeps the orders separate and shares the identity.
+3. If records are missing, choose a company group to prepare up to ten customer proposals at a time. Review and approve each separately. A chat reply never authorizes a write.
+4. Each verified customer receipt fills every eligible row in its confirmed group. No second selection is needed. Unrelated customers can remain pending. When the worker finishes after the screen refreshes, use Refresh to see the latest state.
+5. Continue with the next unresolved detail. Check the source and review eligible rows before preparing proposals. Stock sales and lab jobs use different validators. Posting a sale and creating a lab job each require their own approval. Cancelling withdraws pending proposals and preserves completed effects.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Media task and immutable extraction] --> B[Row revisions and confirmed groups]
+    C[Reviewed business process] --> D[Explicitly grouped workflow drafts]
+    B --> E[Existing master proposal]
+    D --> E
+    E --> F[Review and authorize]
+    F --> G[ApprovedActionExecutor and completed receipt]
+    G --> H[BatchDependencies]
+    G --> I[DependentMasterOrchestrator]
+    H --> J[Bind current rows and recheck order eligibility]
+    I --> K[BusinessWorkflowProgress and TaskCorrectionService]
+    J --> L[One missing fact or eligible proposal]
+    K --> L
+    L --> M[Separate transaction review and approval]
+```
+
+- **Media intake** stores per-row identity, revision, answers, master proposal links and waiting IDs inside the scoped media task. The order desk and conversational view use the same extraction and existing proposal links. The browser never supplies a created master ID as proof. Reopening the conversation reconciles committed receipts after interruption.
+- **Reviewed business plans** store explicit, confirmed membership in `facts_json.shared`. A query hash, company, actor, branch, financial year, thread, allowed action, field and draft revisions bound the group. The parent must carry the completed master binding. Changed children are marked for review. Retries return the recorded outcomes. Resuming or reconciling can recover a missed continuation.
+- **Guidance** uses `guided-clarification` and existing requirements. The detailed review retains every issue. The chat focuses on the next actionable field and can include reviewed industry guidance. The skill grants no tools. Existing permission checks, source validation, price and stock checks, approvals and receipts still apply.
+
+## Integration
+
+`POST /ai/media/processing-tasks/{taskId}/conversation` and `POST /api/v1/ai/media/processing-tasks/{taskId}/conversation` accept an empty JSON object to return current progress (including `summary`, `can_approve`, `approval_mode`, and structured question metadata `affected_rows`, `entity`, `reason`, `source_ref`). Submit `answer`, `revision` and `question_id` for a reply (supporting safe deterministic multi-clause replies and `Leave row N for later`), `command=cancel|resume` with `revision`, or `command=correct` with `revision`, `row_key`, `field` and `value` (invalidating only that row's pending/approved proposal). Optional `voice_confirmation` requires owned audio `media_id`, `extraction_id` and `transcript_confirmed=true`. A stale question requires a refresh.
+
+`POST /ai/media/processing-tasks/{taskId}/orders/{index}` and `POST /api/v1/ai/media/processing-tasks/{taskId}/orders/{index}` share parity for order desk review and proposal preparation.
+
+`POST /ai/media/register-aliases/{matchId}/revoke` and `POST /api/v1/ai/media/register-aliases/{matchId}/revoke` revoke learned handwriting aliases within company/branch scope with a required `reason` (requires `ai.action.approve` or `customers-edit`).
+
+For a reviewed process, `POST /api/v1/ai/business-workflows` accepts an optional group. Use the current workflow task ID as the anchor and include it in the list. Supply the owning thread ID for threaded drafts.
+
+```json
+{
+  "process_id": "<reviewed process ID>",
+  "task_id": "<first draft UUID>",
+  "thread_id": "<thread UUID>",
+  "shared_dependency": {
+    "confirmed": true,
+    "field": "supplier_id",
+    "tasks": [
+      {"id": "<first draft UUID>", "revision": 1},
+      {"id": "<second draft UUID>", "revision": 1}
+    ]
+  }
+}
+```
+
+Use the existing dependent-master preview and approval path on the anchor. Sharing covers one confirmed top-level dependency per active plan. It does not infer membership from other conversations, match arbitrary invoice lines or scan the company for drafts with similar names.
+
+## Enablement and rollback
+
+Keep these off outside an approved test company. Configure the existing ERP AI, action, media and permission gates for the intended operation. Add `AI_CONVERSATION_ENABLED=true`, `AI_GUIDED_WORKFLOWS=true` and a comma-separated `AI_GUIDED_COMPANIES` list. Reviewed plans also require `AI_BUSINESS_KNOWLEDGE_ENABLED` and `AI_BUSINESS_WORKFLOW_PLANNER_ENABLED`, plus a supported, reviewed process. Optical intake requires the optical company profile, asynchronous media processing, optical and direct sale preparation switches. Lab routes require lab capability and permission. Refresh the configuration cache and recycle queue workers using the normal release procedure.
+
+Before withdrawing a pilot, finish or cancel outstanding work. Remove the company from the allowlist or disable guided workflows and refresh the same services. Existing guided approvals fail closed when disabled. Preserve receipts and reconcile committed records. New requests follow the legacy path.
+
+## Validation scope
+
+See full evidence in [Level 4 Completion Report](ai/agent-rollout/level4-completion-report.md).
+
+| Plan area | Evidence | Remaining coverage |
+| --- | --- | --- |
+| 0–2 · Intake and dependencies | `Level4AutonomousWorkflowAcceptanceTest` + `MediaProviderBudgetTest`: 10-order register, unnumbered entries, `resumable_batch_task_id`, alias governance/revocation migration, missing lens family master proposal, repeated identity binding, approver escalation without impersonation | Live concurrent load rehearsal |
+| 3–4 · Conversation and rules | Deterministic multi-clause replies, `command=correct` invalidation, voice confirmation guard, `BatchIndustrySkillInterface`, optical stock/lab blank checks, server-side `qc_release`/`stock_availability` validation | Owner sign-off on 11 draft knowledge files in `review-manifest.json` |
+| 5 · Interface | Headless Edge `tests-e2e/guided-workflow-smoke.cjs` at `1280` and `390`: summary counts, `waiting_for_fulfilment` banner, `affected_rows`, escalation badge, `Defer row`, online/visibility refresh, `DesignTokensTest` 4/4 | Authenticated live browser walkthrough |
+| 6 · Execution | Separate approval, replay, single lab effect, cancellation, `E01`–`E20` fake-provider MySQL suite, `E17` ERP regression (68/68), rollback killswitch | Live-provider staging pilot |
+| 7 · Expansion | API v1 route parity, no-PO supplier bill policy checks (`E15`/`E16`), draft vs posting separation | Non-optical multi-order document extractors and production sign-off |
+
+Automatic multi-order document intake currently uses the optical register extractor. Other industries can use the shared question planner and explicit reviewed draft groups. Their documents still require an appropriate extractor and process mapping. Missing stock identities can be corrected or routed to an authorized lab. The system does not create a new SKU from a prescription, assume credit terms, or bill a lab job before its real milestones.

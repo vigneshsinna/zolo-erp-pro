@@ -1,4 +1,30 @@
 {
   "schema_version": 2,
-  "definitions": []
+  "definitions": [
+    {
+      "id": "action.optical.rx_batch.create.v1",
+      "kind": "action",
+      "version": 1,
+      "status": "draft",
+      "reviewed_at": null,
+      "reviewed_by": null,
+      "effective_from": "2026-12-14",
+      "owner": "optical-lab",
+      "profiles": [
+        "opticals"
+      ],
+      "summary": "Approve the selected lab route and quantity in individual lenses for each eye. Create verified Rx jobs only. Dispatch, QC and billing require their own evidence.",
+      "source_refs": [
+        "app/Ai/Adapters/OpticalLabAdapter.php",
+        "app/Ai/Multimodal/Services/OpticalRegisterSales.php"
+      ],
+      "impacted_workflows": [
+        "process.opticals.rx_lab_job.v1",
+        "process.opticals.direct_stock_sale.v1"
+      ],
+      "rollback_policy": "Withdraw this definition and disable the affected register route until revalidated.",
+      "action_key": "optical.rx_batch.create.v1",
+      "approval": "explicit_per_action"
+    }
+  ]
 }

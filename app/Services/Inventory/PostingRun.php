@@ -8,6 +8,7 @@ use App\Models\Inventory\StockMovement;
 final class PostingRun
 {
     public int $lineNo = 0;
+    public ?string $valuationMethod = null;
 
     /** @var list<string> */
     public array $warnings = [];

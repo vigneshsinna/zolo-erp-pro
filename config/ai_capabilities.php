@@ -58,7 +58,7 @@ return [
         'capabilities' => [
             'receivables.outstanding.v1' => [
                 'read' => [
-                    'channels' => ['sdk' => true, 'rest' => true, 'mcp' => true, 'automation' => false],
+                    'channels' => ['sdk' => true, 'rest' => true, 'mcp' => true, 'automation' => (bool) env('AI_RECEIVABLES_AUTOMATION_ENABLED', false)],
                     'aliases' => ['sdk' => 'CustomerOutstanding', 'mcp' => 'CustomerOutstanding'],
                     'owner' => 'finance-ar',
                     'review_reference' => 'REV-READ-AR-V1',
@@ -254,6 +254,15 @@ return [
                     'review_reference' => 'REV-U1-PROD-PREP-V1',
                     'lifecycle' => 'active',
                     'compatibility_legacy_tool' => \App\Ai\Tools\PrepareProductionOrder::class,
+                ],
+            ],
+            'setup.customer.update.v1' => [
+                'prepare' => [
+                    'channels' => ['sdk' => true, 'rest' => true, 'mcp' => false, 'automation' => false],
+                    'aliases' => ['sdk' => 'prepare_customer_update', 'rest' => 'setup.customer.update.v1'],
+                    'owner' => 'parties',
+                    'review_reference' => 'REV-L4-CUST-UPD-V1',
+                    'lifecycle' => 'active',
                 ],
             ],
             'proposal.status.v1' => [

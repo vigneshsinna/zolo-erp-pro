@@ -93,12 +93,17 @@ class ActiveTaskRoutingTest extends TestCase
 
     public function test_cancel_requires_current_revision_and_replays_without_second_event(): void
     {
+        config(['erp_ai.atomic_turn_receipts_enabled' => true]);
         [$thread, $task] = $this->draft();
         $input = ['thread_id' => $thread, 'message' => 'Cancel this purchase order',
             'client_turn_id' => (string) Str::uuid(), 'active_task_id' => $task['task_id'],
             'expected_task_revision' => $task['task_revision'] - 1];
         $this->postJson(route('ai.chat'), $input)->assertConflict();
         $input['expected_task_revision'] = $task['task_revision'];
+        // A corrected revision changes the payload. Only identical retries may reuse the turn ID.
+        $this->postJson(route('ai.chat'), $input)
+            ->assertConflict()->assertJsonPath('error_code', 'AI_TURN_PAYLOAD_CONFLICT');
+        $input['client_turn_id'] = (string) Str::uuid();
         $this->postJson(route('ai.chat'), $input)->assertOk()->assertJsonPath('workflow.status', 'cancelled');
         $this->postJson(route('ai.chat'), $input)->assertOk()->assertJsonPath('workflow.status', 'cancelled');
         $this->assertSame($task['task_revision'] + 1, DB::table('ai_workflow_tasks')->where('id', $task['task_id'])->value('revision'));
@@ -131,6 +136,7 @@ class ActiveTaskRoutingTest extends TestCase
 
     public function test_multi_slot_reply_and_replay_patch_same_task_and_preserve_lines(): void
     {
+        config(['erp_ai.atomic_turn_receipts_enabled' => true]);
         [$thread, $task] = $this->draft();
         $input = ['thread_id' => $thread, 'active_task_id' => $task['task_id'], 'expected_task_revision' => $task['task_revision'],
             'client_turn_id' => (string) Str::uuid(), 'message' => 'ABC Traders; add 100 pairs of Cotton Shirt Blue at 480'];
@@ -148,6 +154,10 @@ class ActiveTaskRoutingTest extends TestCase
         $input['client_turn_id'] = (string) Str::uuid();
         $this->postJson(route('ai.chat'), $input)->assertConflict();
         $input['expected_task_revision'] = $revision;
+        // A corrected revision changes the payload. Only identical retries may reuse the turn ID.
+        $this->postJson(route('ai.chat'), $input)
+            ->assertConflict()->assertJsonPath('error_code', 'AI_TURN_PAYLOAD_CONFLICT');
+        $input['client_turn_id'] = (string) Str::uuid();
         $this->postJson(route('ai.chat'), $input)->assertOk();
         $slots = json_decode(DB::table('ai_workflow_tasks')->where('id', $task['task_id'])->value('slots_json'), true);
         $this->assertSame('120.00', $slots['items'][0]['qty']);
@@ -381,6 +391,8 @@ class ActiveTaskRoutingTest extends TestCase
 
     public function test_supplier_draft_accepts_confirmed_recording_and_photo_in_the_same_thread(): void
     {
+        config(['erp_ai.atomic_turn_receipts_enabled' => true,
+            'ai_business_knowledge.enabled' => true, 'ai_business_knowledge.semantic_enabled' => true]);
         $thread = $this->postJson(route('ai.threads.store'), ['title' => 'Supplier media'])->assertCreated()->json('id');
         $draft = $this->postJson(route('ai.chat'), [
             'thread_id' => $thread, 'client_turn_id' => (string) Str::uuid(), 'message' => 'create a supplier',
@@ -406,6 +418,10 @@ class ActiveTaskRoutingTest extends TestCase
             'client_turn_id' => (string) Str::uuid(), 'message' => 'Use confirmed supplier details', 'media_ids' => [$photo->id]];
         $this->postJson(route('ai.chat'), $input + ['supplier_photo_revision' => 2])
             ->assertConflict()->assertJsonPath('error_code', 'SUPPLIER_PHOTO_CHANGED');
+        // A corrected revision changes the payload. Only identical retries may reuse the turn ID.
+        $this->postJson(route('ai.chat'), $input + ['supplier_photo_revision' => 1])
+            ->assertConflict()->assertJsonPath('error_code', 'AI_TURN_PAYLOAD_CONFLICT');
+        $input['client_turn_id'] = (string) Str::uuid();
         $draft = $this->postJson(route('ai.chat'), $input + ['supplier_photo_revision' => 1])
             ->assertOk()->assertJsonPath('workflow.task_id', $draft['task_id'])->json('workflow');
         $this->postJson(route('ai.chat'), [
@@ -414,6 +430,8 @@ class ActiveTaskRoutingTest extends TestCase
         ])->assertOk()->assertJsonPath('workflow.preview.name', 'Photographed Supplier')
             ->assertJsonPath('workflow.preview.phone_number', '9876543210')
             ->assertJsonPath('workflow.preview.email', 'media@example.com');
+        Http::assertNothingSent();
+        $this->assertDatabaseMissing('ai_model_invocations', ['company_id' => $this->company->id]);
         $this->assertDatabaseMissing('suppliers', ['name' => 'Photographed Supplier']);
         Http::assertNothingSent();
     }

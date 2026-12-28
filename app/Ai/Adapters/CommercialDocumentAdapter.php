@@ -308,6 +308,19 @@ final class CommercialDocumentAdapter implements ActionPreviewAdapterInterface, 
             if ($lock) $settlements->lockForUpdate();
             $state['delivery_settlements'] = $settlements->get()->all();
         }
+        if (array_filter(array_column($payload['items'], 'optical_spec')) && \Illuminate\Support\Facades\Schema::hasTable('optical_lens_identities')) {
+            $identities = DB::table('optical_lens_identities')->where('company_id', $context->companyId)
+                ->whereIn('product_id', array_column($payload['items'], 'product_id'))->orderBy('id');
+            if ($lock) $identities->lockForUpdate();
+            $state['lens_identities'] = $identities->get()->all();
+            foreach ($payload['items'] as $line) {
+                $state['optical_plans'][] = app(\App\Services\Optical\OpticalRegisterRules::class)->plans(
+                    $context, $payload['customer_id'], (int) $line['product_id'], $payload['date'], (float) $line['qty']
+                );
+                $state['available'][] = app(\App\Services\Inventory\InventoryAvailabilityService::class)
+                    ->forProduct((int) $line['product_id'], $payload['warehouse_id'])['available'];
+            }
+        }
         if (empty($payload['biller_id'])) {
             // Products are locked above before these aggregates, using the inventory owner's lock order.
             $state['stock_ledger'] = DB::table('stock_movement_lines')->where('company_id', $context->companyId)

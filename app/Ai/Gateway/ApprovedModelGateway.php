@@ -11,6 +11,7 @@ use App\Ai\Multimodal\DTOs\PerceptionResult;
 use App\Ai\Multimodal\Enums\ModelPurpose;
 use App\Ai\Multimodal\Exceptions\MultimodalException;
 use App\Ai\Services\AiFeatureGate;
+use App\Ai\Services\PlatformAiSettingsService;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -32,6 +33,8 @@ class ApprovedModelGateway
 {
     private ?string $dispatchProvider = null;
     private int $dispatchAttempts = 0;
+    /** @var array<string, true> */
+    private array $admittedRequestIds = [];
 
     protected array $allowedModels = [
         'openai' => ['gpt-4o-mini', 'gpt-4o'],
@@ -49,7 +52,14 @@ class ApprovedModelGateway
             'deepseek-v4-pro',
         ],
         'openai-compatible' => ['deepseek-ai/deepseek-v4.1-flash'],
-        'gemini' => ['gemini-1.5-flash', 'gemini-2.0-flash'],
+        'gemini' => [
+            'gemini-4-hydrogen',
+            'gemini-3.5-flash-lite',
+            'gemini-4-neon',
+            'gemini-4-carbon',
+            'gemini-1.5-flash',
+            'gemini-2.0-flash',
+        ],
         'anthropic' => ['claude-3-5-haiku-20241022', 'claude-3-5-sonnet-20241022'],
     ];
 
@@ -62,18 +72,46 @@ class ApprovedModelGateway
         'nvidia' => [
             'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
         ],
+        'gemini' => [
+            'gemini-4-hydrogen',
+            'gemini-3.5-flash-lite',
+            'gemini-4-neon',
+            'gemini-4-carbon',
+        ],
     ];
 
     protected AiCreditMeter $creditMeter;
+    protected ?PlatformAiSettingsService $platformSettings;
 
-    public function __construct(protected AiFeatureGate $featureGate, ?AiCreditMeter $creditMeter = null)
-    {
+    public function __construct(
+        protected AiFeatureGate $featureGate,
+        ?AiCreditMeter $creditMeter = null,
+        ?PlatformAiSettingsService $platformSettings = null,
+    ) {
         $this->creditMeter = $creditMeter ?? app(AiCreditMeter::class);
+        $this->platformSettings = $platformSettings;
+    }
+
+    /** @return array<string, array<int, string>> */
+    public function allowedModels(): array
+    {
+        return $this->allowedModels;
+    }
+
+    /** @return array<string, array<int, string>> */
+    public function allowedPerceptionModels(): array
+    {
+        return $this->allowedPerceptionModels;
     }
 
     /** @return array{provider: string, model: string} */
     public function resolveApprovedModel(): array
     {
+        $override = $this->resolvePlatformSettings()?->reasoningOverride();
+        if ($override !== null && $this->isApproved($override['provider'], $override['model'])) {
+            return $override;
+        }
+
         $provider = config('erp_ai.provider', 'openai');
         if (!isset($this->allowedModels[$provider])) {
             throw new InvalidArgumentException('AI provider is outside the approved allowlist.');
@@ -95,6 +133,11 @@ class ApprovedModelGateway
     /** @return array{provider: string, model: string} */
     public function resolveApprovedPerceptionModel(): array
     {
+        $override = $this->resolvePlatformSettings()?->perceptionOverride();
+        if ($override !== null && $this->isApprovedPerceptionModel($override['provider'], $override['model'])) {
+            return $override;
+        }
+
         $provider = (string) config('ai_multimodal.provider', 'nvidia');
         if (! isset($this->allowedPerceptionModels[$provider])) {
             throw new InvalidArgumentException('Multimodal perception provider is outside the approved allowlist.');
@@ -109,6 +152,18 @@ class ApprovedModelGateway
             'provider' => $provider,
             'model' => $model,
         ];
+    }
+
+    protected function resolvePlatformSettings(): ?PlatformAiSettingsService
+    {
+        if ($this->platformSettings !== null) {
+            return $this->platformSettings;
+        }
+        if (function_exists('app') && app()->bound(PlatformAiSettingsService::class)) {
+            return app(PlatformAiSettingsService::class);
+        }
+
+        return null;
     }
 
     public function isApprovedPerceptionModel(string $provider, string $model): bool
@@ -265,33 +320,38 @@ class ApprovedModelGateway
         }, 3);
 
         // Preflight credit metering reservation
-        $inputTokensEstimate = max(1024, (int) ceil($estimatedInputBytes / 4));
-        $estimatedCredits = $this->creditMeter->calculator()->estimatePreflightCredits(
-            $provider,
-            $model,
-            $inputTokensEstimate,
-            $outputLimit,
-            imagesCount: 1
-        );
-        $attemptId = isset($options['provider_attempt_id']) && is_string($options['provider_attempt_id']) && $options['provider_attempt_id'] !== ''
-            ? $options['provider_attempt_id']
-            : ('att_' . Str::uuid());
-        $idempotencyKey = isset($options['reservation_idempotency_key']) && is_string($options['reservation_idempotency_key']) && $options['reservation_idempotency_key'] !== ''
-            ? $options['reservation_idempotency_key']
-            : ('res_perc_' . ($mediaId ?: Str::uuid()) . '_' . $attemptId);
-        $mediaTaskId = isset($options['media_task_id']) && is_string($options['media_task_id']) ? $options['media_task_id'] : null;
-        $pageNumber = max(1, (int) ($options['page_number'] ?? 1));
-        $attemptNumber = max(1, (int) ($options['attempt_number'] ?? 1));
+        try {
+            $inputTokensEstimate = max(1024, (int) ceil($estimatedInputBytes / 4));
+            $estimatedCredits = $this->creditMeter->calculator()->estimatePreflightCredits(
+                $provider,
+                $model,
+                $inputTokensEstimate,
+                $outputLimit,
+                imagesCount: 1
+            );
+            $attemptId = isset($options['provider_attempt_id']) && is_string($options['provider_attempt_id']) && $options['provider_attempt_id'] !== ''
+                ? $options['provider_attempt_id']
+                : ('att_' . Str::uuid());
+            $idempotencyKey = isset($options['reservation_idempotency_key']) && is_string($options['reservation_idempotency_key']) && $options['reservation_idempotency_key'] !== ''
+                ? $options['reservation_idempotency_key']
+                : ('res_perc_' . ($mediaId ?: Str::uuid()) . '_' . $attemptId);
+            $mediaTaskId = isset($options['media_task_id']) && is_string($options['media_task_id']) ? $options['media_task_id'] : null;
+            $pageNumber = max(1, (int) ($options['page_number'] ?? 1));
+            $attemptNumber = max(1, (int) ($options['attempt_number'] ?? 1));
 
-        $creditReservation = $this->creditMeter->reserve(
-            $principal,
-            $principal->requestId,
-            'perception.extract',
-            $provider,
-            $model,
-            $idempotencyKey,
-            $estimatedCredits
-        );
+            $creditReservation = $this->creditMeter->reserve(
+                $principal,
+                $principal->requestId,
+                'perception.extract',
+                $provider,
+                $model,
+                $idempotencyKey,
+                $estimatedCredits
+            );
+        } catch (Throwable $reservationError) {
+            $this->settleStep($principal, $date, $reserved, new TextUsage());
+            throw $reservationError;
+        }
 
         $invocationRowId = (string) Str::uuid();
         $attemptRowId = null;
@@ -644,8 +704,9 @@ class ApprovedModelGateway
     {
         $setting = $this->lockCompany($principal);
         $counter = $this->counter($principal, $date);
+        $alreadyAdmitted = $principal->requestId !== '' && isset($this->admittedRequestIds[$principal->requestId]);
 
-        if (($counter->lockForUpdate()->value('request_count') ?? 0) >= config('erp_ai.daily_user_requests')) {
+        if (!$alreadyAdmitted && ($counter->lockForUpdate()->value('request_count') ?? 0) >= config('erp_ai.daily_user_requests')) {
             throw new TooManyRequestsHttpException(message: 'Daily user AI request quota exceeded.');
         }
         if ($this->remainingTokens($principal, $date, $setting) <= 0) {
@@ -663,10 +724,15 @@ class ApprovedModelGateway
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-        $counter->increment('request_count', 1, ['updated_at' => now()]);
+        if (!$alreadyAdmitted) {
+            $counter->increment('request_count', 1, ['updated_at' => now()]);
+            if ($principal->requestId !== '') {
+                $this->admittedRequestIds[$principal->requestId] = true;
+            }
+        }
     }
 
-    public function budgetStep(AiPrincipal $principal, string $date, PendingStep $step, Closure $next): StepResult
+    public function budgetStep(AiPrincipal $principal, string $date, PendingStep $step, Closure $next, string $purpose = 'reasoning.step'): StepResult
     {
         $provider = $step->provider ?: config('erp_ai.provider', 'nvidia');
         $model = $step->model ?: config('erp_ai.model', '');
@@ -712,7 +778,7 @@ class ApprovedModelGateway
         $creditReservation = $this->creditMeter->reserve(
             $principal,
             $principal->requestId,
-            'reasoning.step',
+            $purpose,
             $provider,
             $model,
             $idempotencyKey,
@@ -722,7 +788,7 @@ class ApprovedModelGateway
         $this->dispatchProvider = $provider;
         $this->dispatchAttempts = 0;
         $usageSettled = false;
-        $complete = function (StepResponse $response) use ($principal, $date, $reserved, $provider, $model, $stepNumber, $start, $creditReservation, $attemptId, &$usageSettled): void {
+        $complete = function (StepResponse $response) use ($principal, $date, $reserved, $provider, $model, $stepNumber, $start, $creditReservation, $attemptId, $purpose, &$usageSettled): void {
             $durationMs = (int) round((microtime(true) - $start) * 1000);
             $this->settleStep($principal, $date, $reserved, $response->usage);
             $usageSettled = true;
@@ -730,12 +796,12 @@ class ApprovedModelGateway
                 $response->usage->inputTokens, $response->usage->outputTokens, isChargeable: true);
             $this->recordModelInvocation($principal, $stepNumber, $provider, $model, 'completed',
                 $response->usage->inputTokens, $response->usage->outputTokens, $durationMs,
-                httpAttempts: $this->dispatchAttempts, providerAttemptId: $attemptId, reservationId: $creditReservation->id,
+                httpAttempts: $this->dispatchAttempts, modelPurpose: $purpose, providerAttemptId: $attemptId, reservationId: $creditReservation->id,
                 billingAccountId: $settlement->accountId, chargeStatus: $settlement->status,
                 rateCardVersion: $settlement->rateCardVersion, fxRateVersion: $settlement->fxRateVersion,
                 chargeMinorInr: $settlement->costMinorInr, creditsDebited: $settlement->creditsDebited);
         };
-        $fail = function (Throwable $error) use ($principal, $date, $reserved, $provider, $model, $stepNumber, $start, $creditReservation, $attemptId, &$usageSettled): void {
+        $fail = function (Throwable $error) use ($principal, $date, $reserved, $provider, $model, $stepNumber, $start, $creditReservation, $attemptId, $purpose, &$usageSettled): void {
             if ($usageSettled) return;
             $usageSettled = true;
             if ($this->dispatchAttempts === 0) {
@@ -747,7 +813,7 @@ class ApprovedModelGateway
                 isChargeable: true, reconcileReason: class_basename($error));
             $this->recordModelInvocation($principal, $stepNumber, $provider, $model, 'failed', 0, 0,
                 (int) round((microtime(true) - $start) * 1000), class_basename($error), $this->dispatchAttempts,
-                providerAttemptId: $attemptId, reservationId: $creditReservation->id,
+                modelPurpose: $purpose, providerAttemptId: $attemptId, reservationId: $creditReservation->id,
                 billingAccountId: $settlement->accountId, chargeStatus: $settlement->status, creditsDebited: $settlement->creditsDebited);
         };
         try {
@@ -852,8 +918,9 @@ class ApprovedModelGateway
         }
 
         $key = $this->providerBucket($provider);
-        Cache::store(config('cache.limiter'))->lock($key . ':lock', 5)->block(2, function () use ($key, $limit): void {
+        Cache::store(config('cache.limiter'))->lock($key . ':lock', 5)->block(2, function () use ($key, $limit, $provider): void {
             if (RateLimiter::tooManyAttempts($key, $limit)) {
+                app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordRateLimit($provider);
                 $seconds = RateLimiter::availableIn($key);
                 throw new TooManyRequestsHttpException($seconds, "AI provider request limit reached ({$limit} requests per minute). Please retry in {$seconds} seconds.");
             }
@@ -948,6 +1015,26 @@ class ApprovedModelGateway
             ]);
             app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordModel(
                 $principal, $stepNumber, $provider, $model, $status, $inputTokens, $outputTokens, $durationMs, $httpAttempts,
+            );
+            app(\App\Ai\Observability\AiTraceRecorder::class)->recordSpan(
+                principal: $principal,
+                spanKind: 'model',
+                name: $provider . ':' . $model,
+                durationMs: $durationMs,
+                status: $status === 'failed' ? 'error' : 'ok',
+                attributes: [
+                    'provider' => $provider,
+                    'model' => $model,
+                    'step_number' => $stepNumber,
+                    'model_purpose' => $modelPurpose,
+                    'http_attempts' => $httpAttempts,
+                    'charge_status' => $chargeStatus,
+                ],
+                errorCode: $status === 'failed' ? 'MODEL_CALL_FAILED' : null,
+                runId: $principal->requestId,
+                inputTokens: $inputTokens,
+                outputTokens: $outputTokens,
+                creditsDebited: $creditsDebited,
             );
         } catch (Throwable $e) {
             Log::warning('Failed to record AI model invocation telemetry', [

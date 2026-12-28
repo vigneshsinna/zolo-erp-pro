@@ -59,4 +59,34 @@ final class LangfuseTelemetrySink implements TelemetrySink
             throw new \RuntimeException('Langfuse rejected exported spans.');
         }
     }
+
+    /** Export anonymized numeric feedback score only (zero user comments or PII). */
+    public function sendScore(string $traceId, string $name, float $value, string $companyHash, ?string $category = null): void
+    {
+        if (!config('ai_infrastructure.langfuse.enabled', false)) {
+            return;
+        }
+        $url = rtrim((string) config('ai_infrastructure.langfuse.url'), '/');
+        $parts = parse_url($url);
+        if (($parts['scheme'] ?? '') !== 'https' || !in_array($parts['host'] ?? '', config('ai_infrastructure.langfuse.allowed_hosts', []), true)
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])
+            || isset($parts['port']) && $parts['port'] !== 443 || !empty($parts['path'])) {
+            throw new \InvalidArgumentException('Langfuse requires an approved HTTPS origin.');
+        }
+        $public = (string) config('ai_infrastructure.langfuse.public_key');
+        $secret = (string) config('ai_infrastructure.langfuse.secret_key');
+        if ($public === '' || $secret === '') {
+            throw new \LogicException('Langfuse credentials are not configured.');
+        }
+        $safeCategory = $category !== null ? mb_substr(preg_replace('/[^a-z0-9_.-]/i', '', $category) ?? '', 0, 40) : null;
+        Http::withoutRedirecting()->connectTimeout(2)->timeout(5)->withBasicAuth($public, $secret)
+            ->post($url.'/api/public/scores', [
+                'traceId' => mb_substr($traceId, 0, 64),
+                'name' => mb_substr($name, 0, 64),
+                'value' => $value,
+                'dataType' => 'NUMERIC',
+                'comment' => $safeCategory !== '' ? $safeCategory : null,
+                'metadata' => ['erp_company_hash' => $companyHash],
+            ])->throw();
+    }
 }

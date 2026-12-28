@@ -10,9 +10,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "finance-domain",
-      "summary": "Authoritative customer credit limit and ageing enforcement in CreditControlService",
+      "summary": "For a completed sale adding credit, check configured credit limits and overdue invoices. An override needs sales.override_credit and a documented reason.",
       "source_refs": ["app/Services/Commercial/CreditControlService.php"],
-      "enforcer_ref": "app/Services/Commercial/CreditControlService.php"
+      "enforcer_ref": "app/Services/Commercial/CreditControlService.php",
+      "impacted_workflows": ["process.direct_stock_sale.v1", "process.order_to_cash.v1", "process.order_to_invoice.v1", "process.opticals.direct_stock_sale.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.direct_commercial_routes.v1",
@@ -23,9 +25,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "commercial",
-      "summary": "Direct purchase bills and direct sales invoices do not require dummy PO/SO/quotation predecessors",
-      "source_refs": ["app/Services/Commercial/CommercialApplicationService.php"],
-      "enforcer_ref": "app/Services/Commercial/CommercialApplicationService.php"
+      "summary": "Direct bills and sales invoices can proceed without an upstream order or quotation. Validate any supplied links and remaining quantities.",
+      "source_refs": ["app/Services/Commercial/CommercialApplicationService.php", "app/Ai/Adapters/PurchaseBillPreviewAdapter.php", "app/Ai/Adapters/CommercialDocumentAdapter.php"],
+      "enforcer_ref": "app/Services/Commercial/CommercialApplicationService.php",
+      "impacted_workflows": ["process.direct_goods_bill.v1", "process.direct_stock_sale.v1", "process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "policy.stock_transfer_authorization.v1",
@@ -36,9 +40,11 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Internal stock transfers require actor authorization on both source and destination locations and matching GST registration",
-      "source_refs": ["app/Services/Inventory/InventoryMovementService.php"],
-      "enforcer_ref": "app/Services/Inventory/InventoryMovementService.php"
+      "summary": "Use distinct authorized warehouses. Cross-branch AI transfers require the cross-store gate and branch authorization. Different known GST registrations require a tax route.",
+      "source_refs": ["app/Services/Inventory/InventoryMovementService.php", "app/Ai/Adapters/ExtendedActionAdapter.php", "app/Services/Optical/OpticalTransferPolicyService.php"],
+      "enforcer_ref": "app/Ai/Adapters/ExtendedActionAdapter.php",
+      "impacted_workflows": ["process.stock_transfer.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

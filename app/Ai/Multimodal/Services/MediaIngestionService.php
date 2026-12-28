@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Ai\Multimodal\Services;
 
+use App\Ai\Multimodal\DTOs\VerifiedMediaAsset;
+
 use App\Ai\DTOs\AiPrincipal;
 use App\Ai\Gateway\ApprovedModelGateway;
 use App\Ai\Multimodal\Exceptions\MultimodalException;
@@ -125,6 +127,11 @@ final class MediaIngestionService
 
             $retentionHours = max(1, (int) config('ai_multimodal.retention_hours', 24));
 
+            $verified = new VerifiedMediaAsset(
+                $validated['source_kind'], $validated['sanitized_name'], $validated['original_mime'],
+                $preprocessed['canonical_mime'], $validated['size_bytes'], $validated['sha256'],
+                $diskName, $primaryKey, $storedDerivatives, $preprocessed['page_count'], $preprocessed['duration_seconds'],
+            );
             $asset = AiMediaAsset::query()->create([
                 'id' => $mediaId,
                 'company_id' => $principal->companyId,
@@ -133,19 +140,15 @@ final class MediaIngestionService
                 'actor_id' => $principal->actorId,
                 'thread_id' => $threadId,
                 'workflow_task_id' => $workflowTaskId,
-                'source_kind' => $validated['source_kind'],
-                'original_file_name_sanitized' => $validated['sanitized_name'],
-                'original_mime' => $validated['original_mime'],
-                'canonical_mime' => $preprocessed['canonical_mime'],
-                'size_bytes' => $validated['size_bytes'],
-                'sha256' => $validated['sha256'],
-                'private_disk' => $diskName,
-                'private_key' => $primaryKey,
-                'raw_private_key' => $primaryKey,
-                'derivatives_json' => $storedDerivatives,
+                'source_kind' => $verified->sourceKind,
+                'original_file_name_sanitized' => $verified->sanitizedFileName,
+                'original_mime' => $verified->originalMime,
+                'size_bytes' => $verified->sizeBytes,
+                'sha256' => $verified->sha256,
+                'private_disk' => $verified->privateDisk,
+                'raw_private_key' => $verified->privateKey,
+                ...$verified->processedAttributes(),
                 'preprocessing_metrics_json' => $preprocessed['metrics'] ?? null,
-                'page_count' => $preprocessed['page_count'],
-                'duration_seconds' => $preprocessed['duration_seconds'],
                 'idempotency_key' => $cleanKey,
                 'state' => 'uploaded',
                 'expires_at' => now('UTC')->addHours($retentionHours),
@@ -405,13 +408,14 @@ final class MediaIngestionService
                 ];
             }
 
+            $verified = new VerifiedMediaAsset(
+                $validated['source_kind'], $validated['sanitized_name'], $validated['original_mime'],
+                $preprocessed['canonical_mime'], (int) $asset->size_bytes, $asset->sha256,
+                $asset->private_disk, $primaryKey, $storedDerivatives, $preprocessed['page_count'], $preprocessed['duration_seconds'],
+            );
             $asset->update([
-                'canonical_mime' => $preprocessed['canonical_mime'],
-                'private_key' => $primaryKey,
-                'derivatives_json' => $storedDerivatives,
+                ...$verified->processedAttributes(),
                 'preprocessing_metrics_json' => $preprocessed['metrics'] ?? $asset->preprocessing_metrics_json,
-                'page_count' => $preprocessed['page_count'],
-                'duration_seconds' => $preprocessed['duration_seconds'],
                 'state' => 'preprocessed',
                 'last_error_code' => null,
             ]);

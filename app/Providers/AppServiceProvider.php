@@ -32,6 +32,21 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->app->extend('view.engine.resolver', static function ($resolver, $app) {
+                $resolver->register('blade', static function () use ($app) {
+                    $engine = new \Illuminate\View\Engines\CompilerEngine(
+                        new \App\Support\WindowsViewCompiler($app->make('blade.compiler')),
+                        $app->make('files'),
+                    );
+                    $app->terminating(static fn () => $engine->forgetCompiledOrNotExpired());
+
+                    return $engine;
+                });
+
+                return $resolver;
+            });
+        }
         $this->app->singleton(LegacyStockShadow::class);
         // Company / branch scoping consults these on almost every query; both are dropped as soon as what they hold can change.
         $this->app->singleton(\App\Support\Database\SchemaCache::class);

@@ -10,6 +10,53 @@ namespace App\Ai\Conversation;
  */
 final class ConversationQuestionPlanner
 {
+    /** Keep the full issue list for review. Ask only for the next actionable fact. */
+    public function focus(array $issues): ?array
+    {
+        $order = ['supplier_id', 'customer_id', 'source_warehouse_id', 'destination_warehouse_id',
+            'warehouse_id', 'date', 'items', 'product_id', 'bom_id', 'unit_id', 'qty',
+            'net_unit_cost', 'net_unit_price', 'payment_terms_type', 'credit_days'];
+        $available = array_filter($issues, static fn ($i) => in_array($i['status'] ?? '',
+            ['missing', 'invalid', 'ambiguous', 'unverified'], true));
+        if (!$available) {
+            return null;
+        }
+        $rank = static function ($issue) use ($order) {
+            $field = preg_replace('/^.*\./', '', $issue['field']);
+            $position = array_search($field, $order, true);
+            return $position === false ? count($order) : $position;
+        };
+        usort($available, static fn ($a, $b) => $rank($a) <=> $rank($b));
+        $issue = $available[0];
+        $label = trim((string) ($issue['label'] ?? '')) ?: str_replace('_', ' ', $issue['field']);
+        $reason = trim((string) ($issue['reason'] ?? ''));
+        $text = match (true) {
+            $issue['status'] === 'invalid' && $reason !== '' => $reason,
+            !empty($issue['candidates']) => "Which {$label} should I use?",
+            $issue['status'] === 'unverified' => "Can you confirm the {$label}?",
+            default => "What should I use for {$label}?",
+        };
+        return ['field' => $issue['field'], 'message' => $text, 'issue' => $issue];
+    }
+
+    public function guide(array $task, array $result): array
+    {
+        if (!\App\Ai\Planning\BatchIntake::enabled((int) ($task['company_id'] ?? 0))
+            || ($result['status'] ?? '') !== 'needs_input') {
+            return $result;
+        }
+        $focus = $this->focus($result['required_inputs'] ?? []);
+        if (!$focus) {
+            return $result;
+        }
+        $skill = app(\App\Ai\Skills\RuntimeSkillRegistry::class)->get('guided-clarification');
+        $result['question'] = $focus + ['skill' => $skill->id, 'version' => $skill->version];
+        $result['message'] = $focus['message'];
+        $result['missing_field'] = $focus['field'];
+        $result['candidates'] = $focus['issue']['candidates'] ?? [];
+        return $result;
+    }
+
     private const PROFILES = [
         'setup.supplier.create.v1' => [
             'name' => 'What is the supplier name?',

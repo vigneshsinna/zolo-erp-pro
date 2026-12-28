@@ -126,7 +126,12 @@ final class NormalizedInputBuilder
         $capabilityReason = null;
         $isActionable = false;
 
-        if ($decision->decisionStatus === 'ready' && $intentKey !== null && $intentKey !== 'query_readonly') {
+        if (!empty($extracted['optical_orders'])) {
+            $intentKey = 'query_readonly';
+            $slots = [];
+            $capabilityReason = 'Review each optical order separately before creating invoices.';
+            $warnings[] = $capabilityReason;
+        } elseif ($decision->decisionStatus === 'ready' && $intentKey !== null && $intentKey !== 'query_readonly') {
             $allowDirectPurchaseBill = (bool) config('ai_multimodal.allow_direct_purchase_bill', false);
             $allowDirectSalesInvoice = (bool) config('ai_multimodal.allow_direct_sales_invoice', false);
             $disallowed = [];

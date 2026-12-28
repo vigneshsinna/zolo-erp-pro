@@ -11,9 +11,12 @@
       "effective_from": "2026-11-25",
       "owner": "optical-commercial",
       "profiles": ["opticals"],
-      "summary": "Optical lens prescription and technical parameters (SPH, CYL, AXIS, ADD, Base, Eye, DIA, coating, index)",
-      "source_refs": ["app/Models/Product_Sale.php", "app/Models/Product.php"],
-      "aliases": ["lens power", "rx spec"]
+      "summary": "A lens specification preserves signed powers, cylinder, axis, addition, eye, diameter and material attributes. Confirm missing clinical details with the user.",
+      "source_refs": ["app/Models/Product_Sale.php", "app/Models/Product.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php"],
+      "aliases": ["lens power", "rx spec"],
+      "policy_refs": ["policy.opticals.no_clinical_inference.v1"],
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.opticals.lens_stock_identity.v1",
@@ -25,9 +28,12 @@
       "effective_from": "2026-11-25",
       "owner": "optical-inventory",
       "profiles": ["opticals"],
-      "summary": "Canonical power-specific stock SKU identity distinguishing sign, cylinder, coating, index, and diameter",
-      "source_refs": ["app/Models/Product.php", "app/Services/Inventory/InventoryAvailabilityService.php"],
-      "aliases": ["power sku", "lens identity"]
+      "summary": "A company lens identity uses a normalized optical signature tied to a product and optional variant. Preserve power signs and distinguishing attributes.",
+      "source_refs": ["app/Models/Product.php", "app/Services/Inventory/InventoryAvailabilityService.php", "app/Services/Optical/OpticalSpecNormalizer.php", "app/Services/Optical/OpticalCatalogService.php"],
+      "aliases": ["power sku", "lens identity"],
+      "policy_refs": ["policy.opticals.exact_power_identity.v1"],
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.opticals.rx_job.v1",
@@ -40,9 +46,12 @@
       "owner": "optical-lab",
       "profiles": ["opticals"],
       "subtypes": ["lens_manufacturing"],
-      "summary": "Custom Rx optical lab processing job with explicit QC, packing, and remake lineage",
-      "source_refs": ["app/Services/Industry/IndustryCatalog.php"],
-      "aliases": ["rx job", "lab order"]
+      "summary": "An Rx job tracks a customer order through lab processing, QC, packing and dispatch. Remakes retain a link to the original job.",
+      "source_refs": ["app/Services/Industry/IndustryCatalog.php", "app/Services/Optical/OpticalRxJobService.php", "app/Models/OpticalRxJob.php"],
+      "aliases": ["rx job", "lab order"],
+      "policy_refs": ["policy.opticals.wearer_privacy.v1"],
+      "impacted_workflows": ["process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.opticals.dealer.v1",
@@ -54,9 +63,11 @@
       "effective_from": "2026-11-25",
       "owner": "optical-commercial",
       "profiles": ["opticals"],
-      "summary": "B2B optical shop, clinic, or lab customer billed independently from end wearer",
-      "source_refs": ["app/Models/Customer.php"],
-      "aliases": ["optical dealer", "optician"]
+      "summary": "The dealer is the company customer billed for an optical order. Wearer details do not establish the billing identity.",
+      "source_refs": ["app/Models/Customer.php", "app/Services/Optical/OpticalRxJobService.php", "app/Models/OpticalRxJob.php"],
+      "aliases": ["optical dealer", "optician"],
+      "impacted_workflows": ["process.opticals.direct_stock_sale.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "entity.opticals.store.v1",
@@ -68,9 +79,11 @@
       "effective_from": "2026-11-25",
       "owner": "optical-inventory",
       "profiles": ["opticals"],
-      "summary": "Authorized distribution branch or stockroom warehouse mapped to explicit company/branch/GST scope",
-      "source_refs": ["app/Models/Warehouse.php", "app/Ai/Knowledge/IndustryContextResolver.php"],
-      "aliases": ["optical branch", "distribution store"]
+      "summary": "A store uses branch and warehouse scope. Check access to both locations before cross-store movement.",
+      "source_refs": ["app/Models/Warehouse.php", "app/Ai/Knowledge/IndustryContextResolver.php", "app/Services/Optical/OpticalPowerMatrixService.php"],
+      "aliases": ["optical branch", "distribution store"],
+      "impacted_workflows": ["process.opticals.direct_stock_purchase.v1", "process.opticals.direct_stock_sale.v1", "process.opticals.multistore_replenishment.v1", "process.opticals.rx_lab_job.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

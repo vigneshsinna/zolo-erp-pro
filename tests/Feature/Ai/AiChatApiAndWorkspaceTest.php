@@ -132,12 +132,15 @@ class AiChatApiAndWorkspaceTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_supplier_setup_can_preview_and_approve_in_the_same_chat_as_erp_reads(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function test_supplier_setup_can_preview_and_approve_in_the_same_chat_as_erp_reads(bool $guided): void
     {
         config([
             'erp_ai.conversation_enabled' => true, 'ai_actions.foundation_enabled' => true,
             'ai_actions.execution_enabled' => true, 'ai_infrastructure.async_execution_enabled' => false,
         ]);
+        config(['ai_business_knowledge.enabled' => $guided, 'ai_business_knowledge.semantic_enabled' => $guided]);
         Http::fake();
         $this->actingAs($this->adminUser)->withSession($this->workspaceContext());
         $threadId = $this->postJson(route('ai.chat'), ['message' => 'Show stock summary'])
@@ -153,7 +156,14 @@ class AiChatApiAndWorkspaceTest extends TestCase
         $details = $send('Supplier name is '.$supplierName.'. Phone number is 98653210. E-mail is receiving@example.com. City is Tiruppur. GST and you can put anything.', $context)
             ->assertOk()->assertSee('GSTIN checksum is invalid')->json('workflow');
         $context['expected_task_revision'] = $details['task_revision'];
-        $corrected = $send('no GSTIN', $context)->assertOk()->assertSee('preview supplier')->json('workflow');
+        $correction = $send('no GSTIN', $context)->assertOk();
+        if ($guided) {
+            // Missing GSTIN does not establish registration status. Explicitly skip optional fields.
+            $correction->assertSee('skip address')->assertJsonPath('workflow.knowledge.definitions', []);
+            $context['expected_task_revision'] = $correction->json('workflow.task_revision');
+            $correction = $send('skip remaining details', $context)->assertOk();
+        }
+        $corrected = $correction->assertSee('preview supplier')->json('workflow');
         $context['expected_task_revision'] = $corrected['task_revision'];
         $proposal = $send('preview supplier', $context)->assertOk()->assertJsonPath('workflow.preview.city', 'Tiruppur')
             ->assertJsonPath('workflow.preview.email', 'receiving@example.com')
@@ -984,7 +994,7 @@ class AiChatApiAndWorkspaceTest extends TestCase
     public function test_workspace_stylesheet_enforces_full_width_assistant_cards_and_no_shrink(): void
     {
         $css = file_get_contents(public_path('css/pages/ai-workspace.css'));
-        $this->assertStringContainsString('width: min(100%, 960px);', $css);
+        $this->assertStringContainsString('width: min(100%, 780px);', $css);
         $this->assertStringContainsString('.ai-workspace-container .chat-bubble.chat-assistant', $css);
         $this->assertStringContainsString('.ai-workspace-container .erp-fact-card', $css);
         $this->assertStringContainsString('width: 100%;', $css);
@@ -1140,6 +1150,25 @@ class AiChatApiAndWorkspaceTest extends TestCase
         app(AiFeatureGate::class)->setCompanySetting($this->company->id, false, true);
         $this->postJson(route('ai.chat.stream'), ['message' => 'Disabled'])->assertStatus(503);
         Http::assertNothingSent();
+    }
+
+    public function test_web_ai_session_routes_enforce_ai_web_rate_limiter(): void
+    {
+        config()->set('erp_ai.web_rate_limit_per_minute', 2);
+
+        $this->actingAs($this->adminUser)->withSession($this->workspaceContext());
+        $first = $this->getJson('/ai/settings')->assertOk();
+        $this->assertSame('2', (string) $first->headers->get('X-RateLimit-Limit'));
+
+        $second = $this->getJson('/ai/settings')->assertOk();
+        $this->assertSame('2', (string) $second->headers->get('X-RateLimit-Limit'));
+
+        $this->getJson('/ai/settings')->assertStatus(429);
+
+        // Separate user ID gets an independent rate-limit bucket.
+        $this->actingAs($this->unpermittedUser)->withSession($this->workspaceContext());
+        $other = $this->getJson('/ai/settings');
+        $this->assertNotSame(429, $other->getStatusCode());
     }
 
     private function configureProvider(): void

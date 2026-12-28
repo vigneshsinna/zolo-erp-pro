@@ -27,6 +27,8 @@ class ErpToolExecutor
 {
     private array $toolAttempts = [];
 
+    private ?AiPrincipal $lastExecutedPrincipal = null;
+
     public function __construct(
         protected AiToolManifest $manifest,
         protected AiPrincipalAuthorizerInterface $authorizer,
@@ -48,6 +50,7 @@ class ErpToolExecutor
 
         // 1. Live Principal Revalidation
         $principal = $this->authorizer->refresh($principal);
+        $this->lastExecutedPrincipal = $principal;
         if (!$principal->isActive) {
             $result = ErpToolResult::denied($toolKey, 'Principal is inactive, deleted, or unauthorized.', 'AI_PRINCIPAL_INACTIVE');
             $this->recordTelemetry($runId, $toolKey, $rawInput, $result, $startTime);
@@ -138,6 +141,14 @@ class ErpToolExecutor
         return $result;
     }
 
+    /** Validate a planned read without executing it or consuming an invocation. */
+    public function acceptsReadInput(string $toolKey, array $input): bool
+    {
+        return $this->manifest->has($toolKey)
+            && $this->manifest->get($toolKey)->risk() === 'read_only'
+            && $this->validateInputSchema($this->manifest->get($toolKey)->schema(), $input) === null;
+    }
+
     /**
      * Validate raw input against tool handler declared JSON schema.
      */
@@ -195,6 +206,23 @@ class ErpToolExecutor
             result: $result,
             durationMs: $durationMs
         );
+
+        if (function_exists('app') && app()->bound(\App\Ai\Observability\AiTraceRecorder::class)) {
+            app(\App\Ai\Observability\AiTraceRecorder::class)->recordSpan(
+                principal: $this->lastExecutedPrincipal,
+                spanKind: 'tool',
+                name: $toolKey,
+                durationMs: $durationMs,
+                status: $result->status,
+                attributes: [
+                    'tool_key' => $toolKey,
+                    'authorization_decision' => $result->status === 'denied' ? 'denied' : 'authorized',
+                    'reconciled' => $result->reconciled,
+                ],
+                errorCode: $result->errorCode,
+                runId: $runId,
+            );
+        }
     }
 }
 

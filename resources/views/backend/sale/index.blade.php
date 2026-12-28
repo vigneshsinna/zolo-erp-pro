@@ -2311,6 +2311,7 @@
         autoFocus: false,
         source: function(request, response) {
             CommercialProductLookup.search(request.term, allProducts, 'sale', matchesProductMode).then(function(matches) {
+                if (matches.stale) return response([]);
                 var term = (request.term || '').trim();
                 var results = (matches || []).slice(0, 20);
                 if (term) {
@@ -2324,18 +2325,7 @@
                 }
                 response(results);
             }).catch(function(error) {
-                var term = (request.term || '').trim();
-                if (term) {
-                    response([{
-                        is_create_action: true,
-                        term: term,
-                        value: '',
-                        name: term,
-                        label: '+ Create "' + term + '" as new product'
-                    }]);
-                } else {
-                    response([]);
-                }
+                response([]);
                 console.warn(error.message);
             });
         },
@@ -2424,11 +2414,13 @@
             if (val) {
                 if (this.dataset.productLookupPending) return;
                     this.dataset.productLookupPending = '1';
+                    var lookupParty = () => document.querySelector('[name="customer_id"]')?.value || '';
+                    var requestedParty = lookupParty();
                     var matches;
                     try { matches = await CommercialProductLookup.search(val, allProducts, 'sale', matchesProductMode); }
                     catch (error) { alert(error.message); return; }
                     finally { delete this.dataset.productLookupPending; }
-                    if (CommercialProductLookup.normalize(this.value) !== CommercialProductLookup.normalize(val)) return;
+                    if (matches.stale || lookupParty() !== requestedParty || CommercialProductLookup.normalize(this.value) !== CommercialProductLookup.normalize(val)) return;
                     var exact = CommercialProductLookup.exact(matches, val);
                     if (!exact && matches.length) {
                         $(this).autocomplete('search', val);
@@ -2657,6 +2649,7 @@
             autoFocus: false,
             source: function(request, response) {
                 CommercialProductLookup.search(request.term, allProducts, 'sale', matchesProductMode).then(function(matches) {
+                    if (matches.stale) return response([]);
                     var term = (request.term || '').trim();
                     var results = (matches || []).slice(0, 20);
                     if (term) {
@@ -2670,18 +2663,7 @@
                     }
                     response(results);
                 }).catch(function(error) {
-                    var term = (request.term || '').trim();
-                    if (term) {
-                        response([{
-                            is_create_action: true,
-                            term: term,
-                            value: '',
-                            name: term,
-                            label: '+ Create "' + term + '" as new product'
-                        }]);
-                    } else {
-                        response([]);
-                    }
+                    response([]);
                     console.warn(error.message);
                 });
             },
@@ -2802,7 +2784,7 @@
                 var partyId = document.querySelector('[name="customer_id"]')?.value || '';
                 try {
                     var matches = await CommercialProductLookup.search(val, allProducts, 'sale', matchesProductMode);
-                    if (CommercialProductLookup.normalize(this.value) !== normVal ||
+                    if (matches.stale || CommercialProductLookup.normalize(this.value) !== normVal ||
                         (document.querySelector('[name="customer_id"]')?.value || '') !== partyId) return;
                     exact = CommercialProductLookup.exact(matches, val);
                 } catch (error) {
@@ -2833,11 +2815,13 @@
                 if (val) {
                     if (this.dataset.productLookupPending) return;
                     this.dataset.productLookupPending = '1';
+                    var lookupParty = () => document.querySelector('[name="customer_id"]')?.value || '';
+                    var requestedParty = lookupParty();
                     var matches;
                     try { matches = await CommercialProductLookup.search(val, allProducts, 'sale', matchesProductMode); }
                     catch (error) { alert(error.message); return; }
                     finally { delete this.dataset.productLookupPending; }
-                    if (CommercialProductLookup.normalize(this.value) !== CommercialProductLookup.normalize(val)) return;
+                    if (matches.stale || lookupParty() !== requestedParty || CommercialProductLookup.normalize(this.value) !== CommercialProductLookup.normalize(val)) return;
                     var exact = CommercialProductLookup.exact(matches, val);
                     if (!exact && matches.length) {
                         $(this).autocomplete('search', val);
@@ -2847,11 +2831,15 @@
                         applyProductToRow(tr, exact);
                         tr.find('.row-qty').focus().select();
                     } else {
+                        var rowInput = this;
+                        var staleLookup = () => lookupParty() !== requestedParty ||
+                            CommercialProductLookup.normalize(rowInput.value) !== CommercialProductLookup.normalize(val);
                         $.ajax({
                             type: 'GET',
                             url: '{{ route("product_sale.search") }}',
                             data: { data: val },
                             success: function(data) {
+                                if (staleLookup()) return;
                                 if (data && data.length) {
                                     applyProductToRow(tr, {
                                         id: data[9],
@@ -2870,6 +2858,7 @@
                                 tr.find('.row-qty').focus().select();
                             },
                             error: function(xhr) {
+                                if (staleLookup()) return;
                                 if (xhr.status === 404) {
                                     if (window.zoloOpenQuickCreateProduct && window.zoloOpenQuickCreateProduct(val, tr)) return;
                                     if (window.zoloUnknownProduct && window.zoloUnknownProduct(val, tr, true)) return;
@@ -5000,6 +4989,9 @@
     });
 
     $(document).on('click', '.btn-side-copy', function(e) {
+        // The shared workspace owns cloning. Never race its draft with a legacy form reload.
+        var config = window.zoloDocumentWorkspace?.config;
+        if (config?.shared && config.aids?.clone_invoice) return;
         e.preventDefault();
         e.stopPropagation();
         var id = $(this).data('id');

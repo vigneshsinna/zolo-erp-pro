@@ -164,6 +164,22 @@ class AiDataClassificationPolicy
                     ? $this->sanitizeOutboundPrompt($msg->content)
                     : null;
 
+                // The SDK drops generic messages with the tool_result role. Preserve the
+                // call pairing and sanitize a copy so local evidence remains unchanged.
+                if ($msg instanceof \Laravel\Ai\Messages\ToolResultMessage) {
+                    $sanitized[] = new \Laravel\Ai\Messages\ToolResultMessage($msg->toolResults->map(function ($result) {
+                        $copy = clone $result;
+                        $copy->arguments = $this->sanitizePayload($result->arguments);
+                        $text = $result->text();
+                        $data = json_decode($text, true, flags: JSON_BIGINT_AS_STRING);
+                        $copy->result = is_array($data)
+                            ? json_encode($this->sanitizePayload($data), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+                            : $this->sanitizeOutboundPrompt($text);
+                        return $copy;
+                    }));
+                    continue;
+                }
+
                 if ($msg instanceof UserMessage) {
                     $sanitized[] = new UserMessage($cleanContent ?? '', $msg->attachments);
                 } elseif ($msg instanceof AssistantMessage) {

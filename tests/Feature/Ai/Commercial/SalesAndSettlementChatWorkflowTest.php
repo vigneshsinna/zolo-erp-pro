@@ -131,6 +131,7 @@ final class SalesAndSettlementChatWorkflowTest extends TestCase
 
     public function test_erp_copilot_registers_sales_and_settlement_tools(): void
     {
+        config(['ai_capabilities.shared_discovery_enabled' => true, 'ai_capabilities.max_sdk_tools' => 25]);
         $copilot = new ErpCopilot($this->principal);
         $toolNames = array_map(fn ($tool) => is_object($tool) ? (method_exists($tool, 'name') ? $tool->name() : get_class($tool)) : (string) $tool, (array) $copilot->tools());
 
@@ -225,6 +226,11 @@ final class SalesAndSettlementChatWorkflowTest extends TestCase
         $this->assertSame('completed', $execution['status']);
         $this->assertSame('sale', $execution['receipt']['resource_type']);
         $saleId = $execution['receipt']['resource_id'];
+        $pricing = app(\App\Services\Optical\OpticalRegisterRules::class);
+        $lens = ['product_id' => $this->product->id, 'unit_id' => $this->product->sale_unit_id, 'price' => 0];
+        $date = now()->toDateString();
+        $this->assertEquals(30, $pricing->prices($this->context, $this->customer->id, $lens, $date, 1, true)['history']['amount']);
+        $this->assertSame([], $pricing->prices($this->context, $this->customer->id, $lens, $date, 1, false));
 
         $this->assertDatabaseHas('sales', [
             'id' => $saleId,

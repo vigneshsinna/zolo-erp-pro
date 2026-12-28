@@ -111,6 +111,9 @@ return [
             'driver' => 'gemini',
             'key' => env('GEMINI_API_KEY'),
             'url' => env('GEMINI_URL', 'https://generativelanguage.googleapis.com/v1beta/'),
+            'headers' => [
+                'Api-Revision' => env('GEMINI_API_REVISION', '2026-05-20'),
+            ],
         ],
 
         'groq' => [

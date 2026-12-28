@@ -56,13 +56,15 @@ class ProductQueryService
             $alias->normalized_name === $normalized ? ($alias->party_type === 'company' ? 2 : 1) : 3));
 
         $pattern = ($substring ? '%' : '').$escapedTerm.'%';
-        $query = $base->where(function ($query) use ($pattern, $rank) {
-            $query->whereRaw("products.code LIKE ? ESCAPE '!'", [$pattern])
-                ->orWhereRaw("products.name LIKE ? ESCAPE '!'", [$pattern]);
-            if ($rank->isNotEmpty()) {
-                $query->orWhereIn('products.id', $rank->keys());
-            }
-        });
+        // Separate prefix scans let MySQL use both company indexes before fetching wide rows.
+        // Keep the full eligibility and bill filters on the outer query.
+        $ids = Product::forCompany($context)->select('products.id');
+        $hits = (clone $ids)->whereRaw("products.code LIKE ? ESCAPE '!'", [$pattern])
+            ->union((clone $ids)->whereRaw("products.name LIKE ? ESCAPE '!'", [$pattern]));
+        if ($rank->isNotEmpty()) {
+            $hits->union((clone $ids)->whereIn('products.id', $rank->keys()));
+        }
+        $query = $base->joinSub($hits, 'matching_products', 'matching_products.id', '=', 'products.id');
 
         // Optimize candidate retrieval: order exact code/SKU matches first, bound SQL candidates to 80 rows
         $candidates = $query->orderByRaw(

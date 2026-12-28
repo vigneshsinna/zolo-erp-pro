@@ -319,6 +319,16 @@ class InventoryMovementService
                 throw new StockPolicyException('Quarantined stock cannot be sold or transferred through ordinary stock operations.');
             }
 
+            // Products are locked. Seed once, then postLine advances each balance in line order.
+            if (count($products) > 1) {
+                $run->valuation = array_fill_keys(array_keys($products), ['qty' => 0.0, 'value' => 0.0]);
+                $balances = DB::table('stock_movement_lines')->whereIn('product_id', array_keys($products))
+                    ->selectRaw('product_id, SUM(qty_base) AS qty, SUM(value) AS value')
+                    ->groupBy('product_id')->get();
+                foreach ($balances as $balance) {
+                    $run->valuation[$balance->product_id] = ['qty' => (float) $balance->qty, 'value' => (float) $balance->value];
+                }
+            }
             foreach ($command->lines as $line) {
                 $product = $products[$line->productId];
                 foreach ($this->expand($type, $command, $line, $product, $run) as $posting) {
@@ -515,7 +525,7 @@ class InventoryMovementService
     /** Weighted average of the product's ledger value, or the product master cost when there is no positive balance. */
     private function averageCost(PostingRun $run, Product $product): float
     {
-        if ($this->policy->valuation($run->companyId) === 'standard') {
+        if (($run->valuationMethod ??= $this->policy->valuation($run->companyId)) === 'standard') {
             return round((float) $product->cost, 6);
         }
         $balance = $run->valuation[$product->id] ??= $this->ledgerBalance($product->id);

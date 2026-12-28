@@ -71,6 +71,15 @@ final class PrepareStockAdjustment implements Tool
 
     public function handle(Request $request): string
     {
+        $actionKey = app(ActionRequirementsRegistry::class)->has('stock_adjustment.create.v1')
+            ? 'stock_adjustment.create.v1'
+            : 'stock_adjust.create.v1';
+        try {
+            app(\App\Ai\Services\PrepareOperationGuard::class)->assertAllowed($this->principal, $actionKey, 'sdk');
+        } catch (\Illuminate\Auth\Access\AuthorizationException) {
+            return json_encode(\App\Ai\Services\PrepareOperationGuard::deniedToolResponse(), JSON_THROW_ON_ERROR);
+        }
+
         $args = $request->all();
 
         // Authority protection: Never trust caller-supplied authority overrides

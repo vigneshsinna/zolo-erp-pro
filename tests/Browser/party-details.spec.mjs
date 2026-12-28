@@ -1,6 +1,6 @@
 /* Party details strip (GSTIN / address / credit) stays in sync with the party picker on /purchases and /sales,
    through real picks, draft tabs, tab switches, reload and reset. See README.md. */
-import { check, context, errors, watch, login, openKind, resetDrafts, partyId, pickParty, SLOW, BASE, finish } from './support.mjs';
+import { check, context, errors, watch, login, openKind, resetDrafts, partyId, pickParty, addRow, SLOW, BASE, finish } from './support.mjs';
 
 const page = await context.newPage();
 watch(page);
@@ -61,9 +61,8 @@ for (const kind of ['purchase', 'sale']) {
 
     await page.locator('#order-table-body, body').first().press('Tab').catch(() => {});
     await page.evaluate(() => document.dispatchEvent(new Event('input', { bubbles: true })));
-    await page.locator('#btn-add-item-row').click();
-    await page.locator('#order-table-body tr.order-item-row .row-item-name').last().fill('PARTY-SYNC');
-    await waitSaved().catch(() => {});
+    await addRow(page, 'PARTY-SYNC', 1, 1);
+    await waitSaved();
 
     await page.click('#document-tab-add');
     await page.waitForFunction(() => window.zoloDocumentWorkspace.tabs.length === 2, null, { timeout: SLOW });

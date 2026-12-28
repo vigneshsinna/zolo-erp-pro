@@ -103,6 +103,7 @@ class ReadGstSummary
                 'total_cgst' => (string) $totalCgst->toScale(2, RoundingMode::HalfUp),
                 'total_sgst' => (string) $totalSgst->toScale(2, RoundingMode::HalfUp),
                 'total_igst' => (string) $totalIgst->toScale(2, RoundingMode::HalfUp),
+                'total_cess' => (string) $totalCess->toScale(2, RoundingMode::HalfUp),
                 'total_tax_liability' => (string) $totalTaxLiability->toScale(2, RoundingMode::HalfUp),
                 'sections_count' => count($sectionsBreakdown),
                 'sections' => $sectionsBreakdown,

@@ -72,7 +72,10 @@ class AiPrincipalAuthorizer implements AiPrincipalAuthorizerInterface
                     permittedToolNames: [],
                     requestId: $principal->requestId,
                     effectiveRole: null,
-                    isActive: false
+                    tenantBoundaryId: $principal->tenantBoundaryId,
+                    isActive: false,
+                    threadId: $principal->threadId,
+                    turnScope: $principal->turnScope,
                 );
             }
 
@@ -96,7 +99,10 @@ class AiPrincipalAuthorizer implements AiPrincipalAuthorizerInterface
                 permittedToolNames: $permittedTools,
                 requestId: $principal->requestId,
                 effectiveRole: $user->role_id ? (string) $user->role_id : null,
-                isActive: true
+                tenantBoundaryId: $principal->tenantBoundaryId,
+                isActive: true,
+                threadId: $principal->threadId,
+                turnScope: $principal->turnScope,
             );
         } catch (\Throwable) {
             // Fail closed on any tenancy revocation, permission revocation, or database mismatch
@@ -108,7 +114,10 @@ class AiPrincipalAuthorizer implements AiPrincipalAuthorizerInterface
                 permittedToolNames: [],
                 requestId: $principal->requestId,
                 effectiveRole: null,
-                isActive: false
+                tenantBoundaryId: $principal->tenantBoundaryId,
+                isActive: false,
+                threadId: $principal->threadId,
+                turnScope: $principal->turnScope,
             );
         }
     }

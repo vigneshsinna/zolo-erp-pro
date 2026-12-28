@@ -21,12 +21,16 @@ final class ActionApprovalService
         private readonly ActionApprovalSignature $signatures,
     ) {}
 
-    public function approve(AiPrincipal $approver, string $proposalId, int $expectedVersion): array
-    {
+    public function approve(
+        AiPrincipal $approver,
+        string $proposalId,
+        int $expectedVersion,
+        bool $verifyFreshSourceState = false,
+    ): array {
         $this->security->assertEnabled($approver);
         $this->security->context($approver);
         app(\App\Services\Commercial\CommercialPermission::class)->assert('ai.action.approve', $this->security->context($approver), $approver->actorId);
-        return DB::transaction(function () use ($approver, $proposalId, $expectedVersion): array {
+        return DB::transaction(function () use ($approver, $proposalId, $expectedVersion, $verifyFreshSourceState): array {
             $proposal = DB::table('ai_action_proposals')
                 ->where('id', $proposalId)
                 ->where('company_id', $approver->companyId)
@@ -38,15 +42,30 @@ final class ActionApprovalService
             if (!$proposal) {
                 throw new AuthorizationException('Action proposal not accessible.');
             }
-            $this->security->definition($proposal->action_key, $approver);
+            $definition = $this->security->definition($proposal->action_key, $approver);
             $isExpired = !$proposal->expires_at || \Illuminate\Support\Carbon::parse($proposal->expires_at, 'UTC')->isPast();
             if ($proposal->status !== 'pending' || (int) $proposal->version !== $expectedVersion || $isExpired) {
                 throw ValidationException::withMessages(['proposal' => 'The proposal is stale or already decided.']);
             }
 
+            if (($proposal->source_channel ?? null) === 'guided') {
+                app(\App\Ai\Planning\BatchDependencies::class)->assertCurrent($approver, $proposal);
+                $verifyFreshSourceState = true;
+            }
             $payload = json_decode($proposal->payload_json, true, flags: JSON_THROW_ON_ERROR);
             if (!hash_equals($proposal->payload_hash, CanonicalActionPayload::hash($payload))) {
                 throw ValidationException::withMessages(['proposal' => 'Proposal contents do not match the sealed version.']);
+            }
+
+            $opticalInvoice = $proposal->action_key === 'sales_invoice.create.v1'
+                && array_filter(array_column($payload['items'] ?? [], 'optical_spec'));
+            if ($verifyFreshSourceState || $opticalInvoice || $proposal->action_key === \App\Ai\Adapters\OpticalLabAdapter::KEY || ($proposal->source_channel ?? null) === 'handoff') {
+                $freshPreview = app($definition->previewAdapterClass)->preview($definition, $payload, $this->security->context($approver));
+                if (!hash_equals((string) $proposal->source_state_hash, $freshPreview->sourceStateHash)) {
+                    throw ValidationException::withMessages([
+                        'proposal' => 'Source prices or master records changed since preview; regenerate the proposal before approving.',
+                    ]);
+                }
             }
 
             $timestamp = now('UTC')->format('Y-m-d H:i:s');
@@ -67,6 +86,40 @@ final class ActionApprovalService
                 'status' => 'approved',
                 'updated_at' => now(),
             ]);
+
+            if (\Illuminate\Support\Facades\Schema::hasTable('optical_register_matches')
+                && \Illuminate\Support\Facades\Schema::hasColumn('optical_register_matches', 'approved_by')) {
+                DB::table('optical_register_matches')
+                    ->where('proposal_id', $proposalId)
+                    ->whereNull('approved_at')
+                    ->update([
+                        'approved_by' => $approver->actorId,
+                        'approved_at' => $timestamp,
+                    ]);
+            }
+
+            if (function_exists('app') && app()->bound(\App\Ai\Telemetry\TelemetryDispatcher::class)) {
+                app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordApprovalDecision(
+                    (string) $proposal->action_key,
+                    $proposalId,
+                    'approved',
+                    $approver,
+                );
+            }
+            if (function_exists('app') && app()->bound(\App\Ai\Observability\AiTraceRecorder::class)) {
+                app(\App\Ai\Observability\AiTraceRecorder::class)->recordSpan(
+                    principal: $approver,
+                    spanKind: 'approval',
+                    name: (string) $proposal->action_key,
+                    durationMs: 0,
+                    status: 'approved',
+                    attributes: [
+                        'proposal_id' => $proposalId,
+                        'proposal_version' => $expectedVersion,
+                        'action_key' => (string) $proposal->action_key,
+                    ],
+                );
+            }
 
             return ['proposal_id' => $proposalId, 'version' => $expectedVersion, 'status' => 'approved'];
         });

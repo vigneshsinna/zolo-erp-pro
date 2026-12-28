@@ -10,12 +10,25 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Direct dealer/customer sales invoice without mandatory SO or quotation",
-      "source_refs": ["app/Services/Commercial/CommercialApplicationService.php"],
+      "summary": "Resolve customer and items, then prepare the direct sales invoice. An order and quotation are optional. Apply stock, tax and credit checks.",
+      "source_refs": ["app/Services/Commercial/CommercialApplicationService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Services/Commercial/CreditControlService.php"],
       "steps": [
-        {"id": "resolve_customer_and_items", "kind": "read_or_clarify", "depends_on": []},
-        {"id": "sales_invoice", "kind": "reviewed_action", "action_key": "sales_invoice.create.v1", "depends_on": ["resolve_customer_and_items"]}
-      ]
+        {
+          "id": "resolve_customer_and_items",
+          "kind": "read_or_clarify",
+          "depends_on": []
+        },
+        {
+          "id": "sales_invoice",
+          "kind": "reviewed_action",
+          "action_key": "sales_invoice.create.v1",
+          "depends_on": ["resolve_customer_and_items"]
+        }
+      ],
+      "requires_capabilities": ["sales_invoice.create.v1"],
+      "policy_refs": ["policy.tax_determination.v1", "policy.credit_control.v1", "policy.direct_commercial_routes.v1"],
+      "impacted_workflows": ["process.direct_stock_sale.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.order_to_cash.v1",
@@ -26,15 +39,43 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Sales order allocation, delivery challan dispatch, sales invoice, and payment receipt",
-      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php"],
+      "summary": "For the dispatch-first route, prepare an order, challan and linked invoice. Apply a receipt only to an open balance. Partial payment does not prove settlement.",
+      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Ai/Adapters/CustomerCollectionAdapter.php", "app/Services/Commercial/CreditControlService.php"],
       "steps": [
-        {"id": "identify_customer", "kind": "read_or_clarify", "depends_on": []},
-        {"id": "sales_order", "kind": "reviewed_action", "action_key": "sales_order.create.v1", "depends_on": ["identify_customer"]},
-        {"id": "delivery_challan", "kind": "reviewed_action", "action_key": "delivery_challan.create.v1", "depends_on": ["sales_order"]},
-        {"id": "sales_invoice", "kind": "reviewed_action", "action_key": "sales_invoice.create.v1", "depends_on": ["delivery_challan"]},
-        {"id": "payment_receipt", "kind": "reviewed_action", "action_key": "payment_receipt.create.v1", "depends_on": ["sales_invoice"]}
-      ]
+        {
+          "id": "identify_customer",
+          "kind": "read_or_clarify",
+          "depends_on": []
+        },
+        {
+          "id": "sales_order",
+          "kind": "reviewed_action",
+          "action_key": "sales_order.create.v1",
+          "depends_on": ["identify_customer"]
+        },
+        {
+          "id": "delivery_challan",
+          "kind": "reviewed_action",
+          "action_key": "delivery_challan.create.v1",
+          "depends_on": ["sales_order"]
+        },
+        {
+          "id": "sales_invoice",
+          "kind": "reviewed_action",
+          "action_key": "sales_invoice.create.v1",
+          "depends_on": ["delivery_challan"]
+        },
+        {
+          "id": "payment_receipt",
+          "kind": "reviewed_action",
+          "action_key": "payment_receipt.create.v1",
+          "depends_on": ["sales_invoice"]
+        }
+      ],
+      "requires_capabilities": ["sales_order.create.v1", "delivery_challan.create.v1", "sales_invoice.create.v1", "payment_receipt.create.v1"],
+      "policy_refs": ["policy.tax_determination.v1", "policy.credit_control.v1"],
+      "impacted_workflows": ["process.order_to_cash.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.order_to_invoice.v1",
@@ -45,13 +86,31 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "sales",
-      "summary": "Sales order directly billed via sales invoice without separate delivery challan",
-      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php"],
+      "summary": "Resolve the customer, create the order and bill eligible remaining lines directly without a separate challan. A receipt is outside this route.",
+      "source_refs": ["app/Services/Commercial/OrderLifecycleService.php", "app/Ai/Adapters/CommercialDocumentAdapter.php", "app/Services/Commercial/CreditControlService.php"],
       "steps": [
-        {"id": "identify_customer", "kind": "read_or_clarify", "depends_on": []},
-        {"id": "sales_order", "kind": "reviewed_action", "action_key": "sales_order.create.v1", "depends_on": ["identify_customer"]},
-        {"id": "sales_invoice", "kind": "reviewed_action", "action_key": "sales_invoice.create.v1", "depends_on": ["sales_order"]}
-      ]
+        {
+          "id": "identify_customer",
+          "kind": "read_or_clarify",
+          "depends_on": []
+        },
+        {
+          "id": "sales_order",
+          "kind": "reviewed_action",
+          "action_key": "sales_order.create.v1",
+          "depends_on": ["identify_customer"]
+        },
+        {
+          "id": "sales_invoice",
+          "kind": "reviewed_action",
+          "action_key": "sales_invoice.create.v1",
+          "depends_on": ["sales_order"]
+        }
+      ],
+      "requires_capabilities": ["sales_order.create.v1", "sales_invoice.create.v1"],
+      "policy_refs": ["policy.tax_determination.v1", "policy.credit_control.v1"],
+      "impacted_workflows": ["process.order_to_invoice.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     },
     {
       "id": "process.stock_transfer.v1",
@@ -62,12 +121,25 @@
       "reviewed_by": null,
       "effective_from": "2026-11-25",
       "owner": "inventory",
-      "summary": "Authorized intra-company warehouse stock transfer",
-      "source_refs": ["app/Services/Inventory/InventoryMovementService.php"],
+      "summary": "Check stock and warehouse access before approving an internal movement. Reject identical locations and route cross-registration cases separately.",
+      "source_refs": ["app/Services/Inventory/InventoryMovementService.php", "app/Ai/Adapters/ExtendedActionAdapter.php", "app/Ai/Knowledge/BusinessWorkflowProgress.php", "app/Services/Optical/OpticalTransferPolicyService.php"],
       "steps": [
-        {"id": "verify_stock_and_locations", "kind": "read_only_validation", "depends_on": []},
-        {"id": "stock_transfer", "kind": "reviewed_action", "action_key": "stock_transfer.create.v1", "depends_on": ["verify_stock_and_locations"]}
-      ]
+        {
+          "id": "verify_stock_and_locations",
+          "kind": "read_only_validation",
+          "depends_on": []
+        },
+        {
+          "id": "stock_transfer",
+          "kind": "reviewed_action",
+          "action_key": "stock_transfer.create.v1",
+          "depends_on": ["verify_stock_and_locations"]
+        }
+      ],
+      "requires_capabilities": ["stock_transfer.create.v1"],
+      "policy_refs": ["policy.stock_transfer_authorization.v1"],
+      "impacted_workflows": ["process.stock_transfer.v1"],
+      "rollback_policy": "Withdraw this revision, restore the last approved pack if available and revalidate affected workflows before resuming."
     }
   ]
 }

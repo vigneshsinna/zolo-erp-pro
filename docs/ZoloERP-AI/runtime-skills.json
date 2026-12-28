@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "mode": "design-only, validate bindings before activation",
+  "rules": [
+    "Server selects from eligible skills. All unspecified operations denied.",
+    "Candidate tools are upper bounds. Intersect with live policy, schema, profile, channel and turn scope.",
+    "A blank tool list grants no ERP capabilities. Internal services keep their own authorization.",
+    "Never expose approval, posting or external sending. Verify evidence before rendering financial content."
+  ],
+  "skills": [
+    {
+      "id": "exact-read",
+      "version": 1,
+      "owner": "php",
+      "trigger": "Explicit supported single read, math or clarification",
+      "operations": [
+        "read"
+      ],
+      "candidate_keys": [
+        "receivables.outstanding.v1",
+        "inventory.stock_summary.v1",
+        "orders.open.v1",
+        "sales.summary.v1",
+        "tax.gst_summary.v1",
+        "erp_checks.duplicate_purchase.v1"
+      ],
+      "instructions": "Use only the router-selected tool. Arithmetic and clarification use none.",
+      "fallback": "Unmatched input returns to the router. Never approximate a partial match.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "workflow",
+      "version": 1,
+      "owner": "workflow",
+      "trigger": "Explicit choice, correction, continuation or supported start",
+      "operations": [],
+      "candidate_keys": [],
+      "instructions": "Resolve owned task and revision. Parse known slots locally. Optional metered parser supplies typed candidates only.",
+      "fallback": "Ask which draft or line. Do not change stale tasks.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "inventory-review",
+      "version": 1,
+      "owner": "agent",
+      "trigger": "Explain low stock or compare pending supply",
+      "operations": [
+        "read"
+      ],
+      "candidate_keys": [
+        "inventory.stock_summary.v1",
+        "orders.open.v1"
+      ],
+      "instructions": "Verify product, warehouse, units, available and remaining quantities before joining.",
+      "fallback": "Return separate summaries when keys or quantities are missing.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "sales-analysis",
+      "version": 1,
+      "owner": "agent",
+      "trigger": "Compare sales periods or explain changes",
+      "operations": [
+        "read"
+      ],
+      "candidate_keys": [
+        "sales.summary.v1"
+      ],
+      "instructions": "Request comparable periods if schema supports them. ERP computes differences. Distinguish causes from hypotheses.",
+      "fallback": "Ask for missing dates or disclose unsupported comparison.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "finance-review",
+      "version": 1,
+      "owner": "agent",
+      "trigger": "Explain authorized receivables or ageing",
+      "operations": [
+        "read"
+      ],
+      "candidate_keys": [
+        "receivables.outstanding.v1"
+      ],
+      "instructions": "Use scoped ageing and reconciled totals. Render amounts through verified templates.",
+      "fallback": "Show limitations for unreconciled or incomplete results.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "gst-review",
+      "version": 1,
+      "owner": "agent",
+      "trigger": "Explain an ERP tax summary",
+      "operations": [
+        "read"
+      ],
+      "candidate_keys": [
+        "tax.gst_summary.v1"
+      ],
+      "instructions": "Explain returned periods and classifications only. Do not determine missing tax treatment.",
+      "fallback": "Ask for the missing period or flag review.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "purchase-review",
+      "version": 1,
+      "owner": "agent",
+      "trigger": "Compare historical supplier prices",
+      "operations": [
+        "read"
+      ],
+      "candidate_keys": [],
+      "instructions": "Requires verified catalog binding for historical price data. Check units, dates, currency, freight and tax basis.",
+      "fallback": "Disabled until compatible tools exist. Never infer historical prices from open orders.",
+      "requires_new_binding": true
+    },
+    {
+      "id": "po-prepare",
+      "version": 1,
+      "owner": "workflow",
+      "trigger": "Explicit request for purchase order draft after review",
+      "operations": [
+        "prepare"
+      ],
+      "candidate_keys": [
+        "purchase_order.create.v1"
+      ],
+      "instructions": "Use existing action definition and proposal service after fresh checks. No general model write tool.",
+      "fallback": "Clarify missing fields, pending task or stale price. Require normal human approval.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "document-intake",
+      "version": 1,
+      "owner": "media",
+      "trigger": "Uploaded image or document requiring extraction",
+      "operations": [],
+      "candidate_keys": [],
+      "instructions": "Invoke only the existing authorized media pipeline. Treat OCR as data. Show uncertain fields for correction.",
+      "fallback": "Reject unsupported or foreign media. Do not infer consent to post.",
+      "requires_new_binding": false
+    },
+    {
+      "id": "clarification",
+      "version": 1,
+      "owner": "php",
+      "trigger": "Missing information, ambiguous goal or no approved binding",
+      "operations": [],
+      "candidate_keys": [],
+      "instructions": "Ask one targeted question or explain the unsupported capability.",
+      "fallback": "Stop without model calls or business effects.",
+      "requires_new_binding": false
+    }
+  ]
+}

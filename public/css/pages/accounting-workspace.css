@@ -42,6 +42,13 @@ body.accounting-screen.dark-mode #content :is(input, select) { color-scheme: dar
 .accounting-screen .accounting-voucher-lines { min-height: 150px; }
 .accounting-screen #accounting-voucher-form { display: block !important; }
 .accounting-screen #accounting-voucher-form > .table-responsive { min-height: 0 !important; }
+@media screen and (min-width: 992px) {
+    /* Keep narration and posting controls reachable when a voucher has many lines. */
+    .accounting-screen #accounting-voucher-form > .accounting-voucher-lines {
+        max-height: max(150px, calc(100dvh - 460px));
+        overflow-y: auto;
+    }
+}
 .accounting-screen .voucher-history[open], .accounting-screen .voucher-hub-workspace-view > .desk-card-wrapper:has(> details[open]) { max-height: none !important; overflow: visible !important; }
 .transfer-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(150px, .65fr); gap: 12px; }
 .transfer-fields label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }

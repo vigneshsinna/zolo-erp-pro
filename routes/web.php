@@ -220,6 +220,8 @@ Route::middleware(['auth', 'active', 'company.context', 'common'])->group(functi
         ->whereUuid('id')->name('ai.builder.runs');
     Route::get('ai/operations/performance', [\App\Http\Controllers\Ai\AiAutomationPerformanceController::class, 'index'])
         ->name('ai.performance.index');
+    Route::get('ai/operations/observability', [\App\Http\Controllers\Ai\AiObservabilityWebController::class, 'index'])
+        ->name('ai.observability.index');
     Route::post('ai/operations/performance/reviews', [\App\Http\Controllers\Ai\AiAutomationPerformanceController::class, 'review'])
         ->middleware('throttle:10,1')->name('ai.performance.review');
     Route::get('ai/operations/reversals', [\App\Http\Controllers\Ai\AiReversalReviewController::class, 'index'])->name('ai.reversals.index');
@@ -233,12 +235,23 @@ Route::middleware(['auth', 'active', 'company.context', 'common'])->group(functi
 });
 
 // Session-authenticated endpoints used by the workspace.
-Route::middleware(['auth', 'company.context'])->prefix('ai')->name('ai.')->group(function () {
+Route::middleware(['auth', 'company.context', 'throttle:ai-web'])->prefix('ai')->name('ai.')->group(function () {
     require __DIR__ . '/ai-documents.php';
     Route::controller(\App\Http\Controllers\Api\V1\AiChatController::class)->group(function () {
         Route::post('chat/stream', 'stream')->name('chat.stream');
         Route::get('settings', 'settings')->name('settings');
         Route::get('monitoring', 'monitoring')->name('monitoring');
+        Route::post('feedback', [\App\Http\Controllers\Api\V1\AiObservabilityController::class, 'submitFeedback'])->name('feedback.store');
+        Route::prefix('observability')->controller(\App\Http\Controllers\Api\V1\AiObservabilityController::class)->group(function () {
+            Route::get('summary', 'summary')->name('observability.summary');
+            Route::get('traces', 'traces')->name('observability.traces');
+            Route::get('traces/{runId}', 'traceDetail')->name('observability.traces.show');
+            Route::get('evals', 'evals')->name('observability.evals');
+            Route::post('evals/run', 'runEvals')->name('observability.evals.run');
+            Route::get('feedback', 'feedback')->name('observability.feedback');
+            Route::post('feedback/{id}/review', 'reviewFeedback')->whereUuid('id')->name('observability.feedback.review');
+            Route::post('rules/{id}/revoke', 'revokeRule')->whereUuid('id')->name('observability.rules.revoke');
+        });
         Route::get('threads', 'threads')->name('threads.index');
         Route::post('threads', 'createThread')->name('threads.store');
         Route::get('threads/{id}', 'showThread')->whereUuid('id')->name('threads.show');
@@ -279,11 +292,33 @@ Route::middleware(['auth', 'company.context'])->prefix('ai')->name('ai.')->group
         Route::post('{id}/dependent-masters/approve-and-execute', 'approveAndExecuteDependentMaster')->whereUuid('id')->name('workflow-tasks.dependent-masters.approve-and-execute');
     });
 
+    // Session-authenticated business workflow plans routes (matches API v1 parity)
+    Route::prefix('business-workflows')->controller(\App\Http\Controllers\Api\V1\AiBusinessWorkflowController::class)->group(function () {
+        Route::get('/', 'index')->name('business-workflows.index');
+        Route::get('metrics', 'metrics')->name('business-workflows.metrics');
+        Route::get('definitions/{processId}', 'preview')->where('processId', '[a-z0-9_.]+')->name('business-workflows.preview');
+        Route::post('/', 'store')->name('business-workflows.store');
+        Route::get('{id}', 'show')->whereUuid('id')->name('business-workflows.show');
+        Route::patch('{id}/facts', 'correct')->whereUuid('id')->name('business-workflows.correct');
+        Route::post('{id}/pause', 'pause')->whereUuid('id')->name('business-workflows.pause');
+        Route::post('{id}/resume', 'resume')->whereUuid('id')->name('business-workflows.resume');
+        Route::post('{id}/cancel', 'cancel')->whereUuid('id')->name('business-workflows.cancel');
+        Route::post('{id}/clarify', 'clarify')->whereUuid('id')->name('business-workflows.clarify');
+        Route::post('{id}/validate', 'validateStep')->whereUuid('id')->name('business-workflows.validate');
+        Route::post('{id}/verify-event', 'verifyEvent')->whereUuid('id')->name('business-workflows.verify-event');
+        Route::post('{id}/link-proposal', 'linkProposal')->whereUuid('id')->name('business-workflows.link-proposal');
+        Route::post('{id}/verify-return', 'verifyReturn')->whereUuid('id')->name('business-workflows.verify-return');
+        Route::post('{id}/reconcile', 'reconcile')->whereUuid('id')->name('business-workflows.reconcile');
+    });
+
     // Phase 2.3: Multimodal Uploads, Preview & Extractions (Session-authenticated workspace routes)
     Route::prefix('media')->controller(\App\Http\Controllers\Api\V1\AiMediaController::class)->group(function () {
         Route::get('processing-tasks', 'listProcessingTasks')->name('media.processing-tasks.index');
         Route::post('processing-tasks', 'createProcessingTask')->name('media.processing-tasks.store');
         Route::get('processing-tasks/{taskId}', 'showProcessingTask')->whereUuid('taskId')->name('media.processing-tasks.show');
+        Route::post('processing-tasks/{taskId}/conversation', 'batchTurn')->whereUuid('taskId')->name('media.batch-turn');
+        Route::post('processing-tasks/{taskId}/orders/{index}', 'opticalOrder')->whereUuid('taskId')->whereNumber('index')->name('media.optical-order');
+        Route::post('register-aliases/{matchId}/revoke', 'revokeRegisterAlias')->whereNumber('matchId')->name('media.register-alias.revoke');
         Route::post('processing-tasks/{taskId}/retry', 'retryProcessingTask')->whereUuid('taskId')->name('media.processing-tasks.retry');
         Route::post('processing-tasks/{taskId}/cancel', 'cancelProcessingTask')->whereUuid('taskId')->name('media.processing-tasks.cancel');
         Route::post('/', 'store')->name('media.store');
@@ -328,6 +363,7 @@ Route::middleware(['auth', 'active', 'common'])->prefix('developer')->name('deve
     Route::post('admins/{user}/companies', 'companies')->whereNumber('user')->name('admins.companies');
     Route::delete('admins/{user}', 'destroyAdmin')->whereNumber('user')->name('admins.destroy');
     Route::post('switches', 'switches')->name('switches');
+    Route::post('ai-engine', 'updateAiEngine')->name('ai-engine.update');
 });
 
 Route::group(['middleware' => 'auth'], function () {

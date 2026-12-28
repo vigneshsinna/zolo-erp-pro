@@ -12,7 +12,7 @@ watch(page);
 const json = body => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 const stubs = {
     previous: { data: [{ net_unit_cost: 1000, net_unit_price: 1249, qty: 2 }] },
-    party: { data: { party: { id: 1, name: 'John Doe' }, outstanding: 250, credit: { credit_limit: 1000, available_credit: 750 },
+    party: { data: { party: { id: 1, name: 'John Doe' }, balance_kind: 'Outstanding', outstanding: 250, credit: { credit_limit: 1000, available_credit: 750 },
         items: [{ document_date: '2026-09-01', document_no: 'PUR-0001', due_date: '2026-10-01', original_amount: 400, open_amount: 250 }], next_page: null } },
     clone: { data: { supplier_id: 1, customer_id: 1, warehouse_id: 1, items: [{ product_id: 1, name: 'Copied item', code: 'CP-1', qty: 4, net_unit_cost: 12.5, net_unit_price: 15 }] } },
 };
@@ -40,7 +40,7 @@ try {
         check(`${kind}: ? opens a help dialog listing the document keys and the form keys`, ['F2', 'F12', 'Shift+F2', 'Alt+F12', 'F6', 'Alt+I'].every(k => help.includes(k)) && !help.includes('Ctrl+F2'), help.slice(0, 200));
         await page.keyboard.press('Escape');
         check(`${kind}: Escape closes the help dialog`, (await page.$('dialog#document-shortcut-help')) === null);
-        await page.click('.topbar-shortcuts');
+        await page.click('[data-shortcut-help]');
         check(`${kind}: the visible Shortcuts button opens it too`, await page.isVisible('dialog#document-shortcut-help'));
         await page.keyboard.press('Escape');
 
@@ -55,11 +55,11 @@ try {
 
         /* -------------------------------------------- outstanding + pending bills */
         await pickParty(page, kind, '1');
-        await page.waitForSelector('#party-outstanding-badge:not([hidden])', { timeout: SLOW });
-        check(`${kind}: party outstanding and available credit are shown`, /Outstanding ₹ 250\.00/.test(await page.textContent('#party-outstanding-badge')), await page.textContent('#party-outstanding-badge'));
-        await page.click('#party-pending-link');
-        await page.waitForSelector('dialog.document-pending-dialog[open]', { timeout: SLOW });
-        const pending = await page.textContent('dialog.document-pending-dialog');
+        await page.keyboard.press('Control+b');
+        const bills = page.locator('dialog.commercial-aid-dialog[open]');
+        await bills.getByText('PUR-0001').waitFor({timeout: SLOW});
+        const pending = await bills.innerText();
+        check(kind + ': pending bills show the party balance', pending.includes('Outstanding: \u20b9 250.00'), pending);
         check(`${kind}: pending bills list the open documents`, pending.includes('PUR-0001') && pending.includes('₹ 250.00'), pending);
         await page.keyboard.press('Escape');
 
@@ -83,7 +83,7 @@ try {
         if (kind === 'purchase') { await page.fill('#trk-hsn', '4407'); await page.fill('#trk-weight', '2.5'); await page.fill('#trk-freight', '10'); }
         await page.click('#btn-save-row-detail');
         await page.waitForSelector('#row-detail-modal', { state: 'hidden' });
-        const extras = await page.evaluate(() => window.zoloDocumentAids.lineExtras(document.querySelector('#order-table-body tr.order-item-row')));
+        const extras = await row.evaluate(element => window.zoloDocumentAids.lineExtras(element));
         check(`${kind}: tracking is mapped to engine line fields`, extras.variant_id === 7 && (kind === 'sale' || (extras.hsn_code === '4407' && extras.weight === 2.5 && extras.landed_cost === 10)), JSON.stringify(extras));
 
         /* tracking survives a tab switch (per-tab isolation) */
@@ -93,7 +93,7 @@ try {
         check(`${kind}: a second tab carries no tracking from the first`, (await snap(page)).form.lines.length === 0);
         await page.locator('.document-tab-open').first().click();
         await page.waitForFunction(() => window.zoloDocumentWorkspace.snapshot().form.lines.length === 1);
-        const back = await page.evaluate(() => window.zoloDocumentAids.lineExtras(document.querySelector('#order-table-body tr.order-item-row')));
+        const back = await page.evaluate(() => window.zoloDocumentAids.lineExtras(document.querySelector('#order-table-body tr.order-item-row[data-tracking]')));
         check(`${kind}: tracking is restored with the tab`, back.variant_id === 7, JSON.stringify(back));
         await resetDrafts(page, kind);
 

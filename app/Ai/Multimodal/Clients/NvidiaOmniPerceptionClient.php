@@ -230,10 +230,9 @@ final class NvidiaOmniPerceptionClient implements PerceptionClientInterface
                             ->connectTimeout(min($connectTimeout, $timeout))
                             ->timeout($timeout)
                             ->withHeaders(['Expect' => ''])
-                            ->withOptions([
+                            ->withOptions(PerceptionUpload::transportOptions() + [
                                 'curl' => [
                                     CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-                                    CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
                                 ],
                             ])
                             ->acceptJson()
@@ -270,6 +269,7 @@ final class NvidiaOmniPerceptionClient implements PerceptionClientInterface
                             throw MultimodalException::providerUnavailable("Perception provider returned HTTP {$status}.", ['http_attempts' => $attempts, 'request_sent' => in_array($status, [500, 502, 503], true)]);
                         }
                     } catch (ConnectionException $e) {
+                        PerceptionUpload::checkIncomplete($e, $attempts);
                         $classified = $this->classifyConnectionException($e);
                         if (!$classified['retryable'] || $attempts > $maxRetries) {
                             throw MultimodalException::extractionFailed(

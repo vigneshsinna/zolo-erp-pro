@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Ai\Telemetry;
 
 use App\Ai\DTOs\AiPrincipal;
+use App\Ai\Jobs\ExportFeedbackScore;
 use App\Ai\Jobs\ExportModelTelemetry;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
@@ -105,5 +106,28 @@ final class TelemetryDispatcher
             'idempotency_key' => $idempotencyKey,
             'status' => 'recovered',
         ], $principal);
+    }
+
+    public function recordFeedbackScore(AiPrincipal $principal, string $rating, ?string $category = null): void
+    {
+        if (!config('ai_infrastructure.langfuse.enabled', false)) {
+            return;
+        }
+        try {
+            $connection = config('ai_infrastructure.queue_connection', 'redis');
+            if (config("queue.connections.{$connection}.driver") === 'sync') {
+                throw new \LogicException('External telemetry requires an isolated asynchronous queue.');
+            }
+            $salt = (string) config('app.key');
+            if ($salt === '') {
+                return;
+            }
+            $traceId = substr(hash_hmac('sha256', 'run:' . ($principal->requestId ?: 'untracked'), $salt), 0, 32);
+            $companyHash = hash_hmac('sha256', 'company:' . $principal->companyId, $salt);
+            $score = $rating === 'positive' ? 1.0 : 0.0;
+            Bus::dispatch(new ExportFeedbackScore($traceId, 'user_feedback', $score, $companyHash, $category));
+        } catch (Throwable $error) {
+            Log::warning('AI feedback score export could not be queued.', ['exception_type' => $error::class]);
+        }
     }
 }
