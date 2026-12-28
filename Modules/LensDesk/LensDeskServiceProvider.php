@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\LensDesk;
+
+use Illuminate\Support\Facades\View;
+use Illuminate\Support\ServiceProvider;
+
+final class LensDeskServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->bind(\App\Services\Commercial\OrderLifecycleService::class, GuardedOrders::class);
+    }
+
+    public function boot(): void
+    {
+        $this->loadViewsFrom(__DIR__.'/views', 'lensdesk');
+        $this->loadMigrationsFrom(__DIR__.'/migrations');
+        $this->loadRoutesFrom(__DIR__.'/routes.php');
+        if ($this->app->runningInConsole()) {
+            $this->commands([Configure::class]);
+        }
+        View::composer('backend.optical.order_sheet', static function (): void {
+            if (!request()->routeIs('commercial.optical.order_sheet.index')) {
+                return;
+            }
+            try {
+                $ctx = Access::context(request());
+                $simple = Access::table('preferences', $ctx)->where('user_id', auth()->id())->value('mode') === 'simple';
+                View::startPush('scripts', view('lensdesk::switch', compact('simple'))->render());
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface | \Illuminate\Auth\Access\AuthorizationException) {
+                // Disabled for this company.
+            } catch (\Throwable $error) {
+                report($error); // The original sheet must remain usable during module maintenance.
+            }
+        });
+        View::composer('backend.layout.main', static function (): void {
+            if (!request()->routeIs('sales.index', 'sales.create', 'delivery-challans.index', 'lensdesk.stock')) {
+                return;
+            }
+            try {
+                Access::context(request());
+                View::startPush('scripts', view('lensdesk::recovery')->render());
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface | \Illuminate\Auth\Access\AuthorizationException) {
+                // No controls outside the enabled optical company.
+            } catch (\Throwable $error) {
+                report($error);
+            }
+        });
+    }
+}

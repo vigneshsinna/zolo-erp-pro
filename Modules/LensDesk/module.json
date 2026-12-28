@@ -1,0 +1,10 @@
+{
+    "name": "LensDesk",
+    "alias": "lensdesk",
+    "description": "Optional optical order entry and receiving",
+    "priority": 0,
+    "providers": [
+        "Modules\\LensDesk\\LensDeskServiceProvider"
+    ],
+    "files": []
+}

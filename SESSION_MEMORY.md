@@ -1,5 +1,31 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+- LensDesk work moved to `feat/lensdesk-receipt-enforcement` from `1276f021` for GitHub review on origin.
+
+## LensDesk enforcement passed and local lenz enabled — 2026-12-27
+
+- Supersedes the previous failed gate below. User confirmed local lenz only. Ran lens-desk:configure 7 on --receiving after checks. Verified local salepro_db company 7 lenz opticals enabled=1 receiving=1. No live site change or test postings to lenz. Core unchanged.
+- Modules/LensDesk now binds GuardedOrders for receipt checks and supplies correction and stock dialogs. The tests with LENS_DESK_RECEIPT_GATE=1 passed all 6 module tests (56 assertions) and 12 optical, print and token checks (102 assertions). Linked billing, direct billing and dispatch each returned 422 with no issue before receipt and 201 with one piece after. Missing Rx and backdated sales stayed blocked.
+- Disposable authenticated Edge tests verified both layouts and switches, AXIS correction, wrong bill correction, confirmation, queue removal and zero-stock replenishment preserving PL. Checked sales and DC dialogs and isolated browser tests. See Modules/LensDesk/README.md. Keep receiving enabled while outsourced orders are open.
+
+## LensDesk receipt gate and authenticated UI verification — 2026-12-27
+
+- Receiving remains OFF. The opt-in LENS_DESK_RECEIPT_GATE check failed. With unrelated left-eye stock on another bill, the linked invoice, direct invoice and delivery challan all issued one piece before the ordered right-eye receipt. After receipt, all three issued one piece as expected. Probes rolled back individually.
+- Verified both order views against a full disposable schema with synthetic credentials and real HTTP in Edge. Fixed LensDesk picker refresh and supplier visibility. Simple saved a ₹225 right eye and Default a ₹450 pair. Checked both preferences, quantities, normalized prescriptions and the read-only queue. A test-only receipt preview and confirmation posted one piece and cleared the matching pending row. An ERP sale also succeeded before this receipt in the full fixture. No live company settings or core files changed.
+- Test instructions are in [Modules/LensDesk/README.md](Modules/LensDesk/README.md). Do not enable receiving until every early issue path fails closed, including direct sales, and the post-receipt checks pass.
+
+## LensDesk implementation — 2026-12-27
+
+- Added [Modules/LensDesk](Modules/LensDesk/README.md) on `perf/ci-sharding-and-brand-type-filter`. Enabled the module through the nwidart registry. Core controllers, routes, views, scripts, services and migrations remain unchanged.
+- Applied only the eight additive LensDesk tables to the local ERP database on 127.0.0.1:3306. No companies opted in. An optical admin can open https://zolo-erp.test/lens-desk/settings and enable Simple entry. Receiving remains a separate, disabled CLI option. Settings and Create redirect unsigned users to login.
+- Tests on a dedicated disposable MySQL schema passed for preferences, isolation, customer prices, order retries, blank receipts and exact Rx matching. Workbook parsing covered 1,200 distinct rows. Edge passed switching, saved drafts, editing, blank lookup, repricing and mobile width with rendered Blade fixtures and mocked responses. Route and view cache checks passed. Existing optical sheet, lab print and design tests passed. The pre-existing profile test at OpticalProfileIsolationAndProductBoxesTest.php:201 still expects a company-only cache key.
+- Next steps are an authenticated pilot with approved SKU/unit mappings and receipt-before-sale checks on every existing sales path. External routes cannot enforce add-on receipt links. Photo/WhatsApp uses the existing Default intake when deployed on main. No production deployment.
+
+## Lens Desk add-on plan — 2026-12-26
+
+- [Implementation plan](docs/optical/LENS_DESK_IMPLEMENTATION.md) captures the client call and optional Simple/Default optical order views. Documentation only. No core changes.
+- Prepared on `perf/ci-sharding-and-brand-type-filter` against `main` at `c02f908d`. Next step after plan review is to verify module-only switching, draft safety, SKU units and receipt enforcement before implementation.
+
 ## Fast Optical Order Sheet (Strictly Optical Profile Isolated) — 2026-12-21 (`main`)
 
 - **Built keyboard-first live phone intake order sheet (`commercial/optical/order-sheet`):**
