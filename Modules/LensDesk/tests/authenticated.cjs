@@ -90,6 +90,7 @@ const { chromium } = require("playwright"),
             await p.click("#ld-sheet-open");
             const seen = new Set();
             for(let i=0;i<await rows.count();i++){
+                await rows.nth(i).scrollIntoViewIfNeeded();
                 await ready(i);
                 const f=editor(i);
                 const wearer=await f.locator("#inline-end-user-name").inputValue();

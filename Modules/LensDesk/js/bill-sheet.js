@@ -63,6 +63,19 @@
         const shared = node("div", "ld-sheet-common");
         const controls = new Map();
         const rows = new Set();
+        // Restore only visible bills. Once opened, keep each editor mounted so it
+        // retains its selection, validation and draft version during scrolling.
+        const visible = new IntersectionObserver(
+            (entries) => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    visible.unobserve(entry.target);
+                    const row = [...rows].find((r) => r.el === entry.target);
+                    row?.start();
+                }
+            },
+            { root: list }
+        );
         const max =
             Number(byId("document-tab-count").textContent.split("/")[1]) || 10;
         let serial = 0;
@@ -192,6 +205,7 @@
             }
         }
         function remove(row, message) {
+            visible.unobserve(row.el);
             rows.delete(row);
             row.el.remove();
             status.textContent = message;
@@ -234,7 +248,7 @@
                 details,
                 info
             );
-            el.append(side, loading, frame);
+            el.append(side, loading);
             rows.add(row);
             update();
             function expand(open) {
@@ -460,7 +474,11 @@
             };
             const url = new URL(config.sales);
             url.searchParams.set(row.draft ? "draft" : "new", row.draft || "1");
-            frame.src = url.href;
+            row.start = () => {
+                frame.src = url.href;
+                el.append(frame);
+            };
+            visible.observe(el);
             list.append(el);
             if (scroll) el.scrollIntoView({ block: "nearest" });
         }
