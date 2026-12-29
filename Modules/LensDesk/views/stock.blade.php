@@ -1,6 +1,6 @@
 @extends('backend.layout.main')
 @section('content')
-<div class="container-fluid py-3">
+<div id="ld-stock" class="container-fluid py-3">
     <div class="comm-bar d-flex flex-wrap align-items-center mb-3">
         <h1 class="h4 mr-auto">Lens stock &amp; prices</h1>
         @if($report)<a class="btn btn-link" href="{{ route('report.stock') }}">ERP stock report</a>@endif

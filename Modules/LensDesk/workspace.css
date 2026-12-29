@@ -1,3 +1,4 @@
+#ld-recovery:not([open]) { display: none !important; }
 #ld-recovery {
     width: min(34rem, 95vw);
     max-height: 92dvh;
@@ -164,4 +165,101 @@
             white-space: normal;
         }
     }
+}
+
+@media screen {
+    html body.ld-desk-focus nav.side-navbar,
+    html.app-shell body.ld-desk-focus .page > header.container-fluid,
+    html body.ld-desk-focus #reveal-topbar-strip,
+    html body.ld-desk-focus .page > footer,
+    html body.ld-desk-focus #comm-split-grid > .desk-bill-list-panel,
+    html body.ld-desk-focus .due-hub-header .small {
+        display: none !important;
+    }
+    html body.ld-desk-focus .page {
+        margin-inline: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-bottom: 0 !important;
+    }
+    html body.ld-desk-focus #comm-split-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+        gap: 0 !important;
+    }
+    body.ld-desk-focus :is(.due-hub-workspace, .due-hub-header, #ld-stock, .command-center-nav) {
+        padding: .3rem .5rem !important;
+        gap: .3rem;
+    }
+    body.ld-desk-focus .due-hub-header { margin-bottom: .35rem; }
+    body.ld-desk-focus .due-hub-title { font-size: 1rem; }
+    body.ld-desk-focus :is(.due-hub-nav, .comm-command-bar, .bottom-action-buttons) {
+        flex-wrap: wrap !important;
+        max-width: 100%;
+    }
+    body.ld-desk-focus .doc-primary-fields .fields-compact-row.doc-row-b {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: .3rem !important;
+    }
+    body.ld-desk-focus .doc-row-b > .field-compact-item:not(.doc-seg-item) {
+        flex: 1 1 110px;
+        min-width: 0;
+    }
+    body.ld-desk-focus #ld-billing { gap: .3rem; }
+    body.ld-desk-focus .comm-entry-workspace > form {
+        overflow-y: auto !important;
+    }
+    body.ld-desk-focus .comm-entry-workspace > form > :not(.items-container) {
+        flex-shrink: 0 !important;
+    }
+    body.ld-desk-focus .comm-entry-workspace .desk-card.items-container {
+        min-height: 12rem !important;
+    }
+    body.ld-desk-focus .desk-summary-bottom-bar {
+        position: sticky !important;
+        bottom: 0;
+        z-index: 5;
+        height: auto !important;
+        flex-wrap: wrap !important;
+    }
+}
+
+@media screen {
+    body.ld-desk-focus #comm-entry-workspace:not(.is-view-mode) .view-mode-actions,
+    body.ld-desk-focus #comm-entry-workspace.is-view-mode .standard-mode-actions {
+        display: none !important;
+    }
+    body.ld-desk-focus #sale-entry-form .doc-row-c > .field-compact-item {
+        flex: 1 1 118px !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+    }
+    body.ld-desk-focus #sale-entry-form .doc-row-c {
+        gap: .3rem !important;
+    }
+    body.ld-desk-focus #sale-entry-form #order-table { min-width: 930px !important; }
+    body.ld-desk-focus #sale-entry-form .optical-rx-strip {
+        flex-wrap: wrap !important;
+        row-gap: .2rem;
+    }
+    body.ld-desk-focus #sale-entry-form .optical-rx-strip .form-control {
+        flex: 1 0 54px !important;
+        min-width: 54px !important;
+        max-width: 74px !important;
+    }
+    body.ld-desk-focus .due-hub-nav { gap: .25rem; }
+    body.ld-desk-focus .due-hub-nav a { padding-inline: .45rem; height: 32px; }
+    body:not(.ld-desk-focus) #ld-show-list { display: none !important; }
+}
+@media screen and (max-width: 600px) {
+    body.ld-desk-focus .due-hub-header > div:first-of-type { flex: 1; }
+    body.ld-desk-focus .due-hub-nav, body.ld-desk-focus .comm-command-bar ul {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        max-width: 100%;
+    }
+    body.ld-desk-focus .comm-command-bar ul li { flex-shrink: 0; }
+    body.ld-desk-focus .desk-summary-bottom-bar { gap: .25rem !important; }
+    body.ld-desk-focus .desk-summary-bottom-bar .bottom-action-buttons { gap: .2rem !important; }
 }

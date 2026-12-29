@@ -130,7 +130,7 @@ const { chromium } = require("playwright"),
         }
         await nav("[data-lens-switch=default]");
         assert.ok(await p.locator(".ld-compact").count());
-        await p.getByText("Focus", { exact: true }).click();
+        await p.getByText("Exit focus", { exact: true }).waitFor();
         assert.ok(await p.locator(".ld-focus").count());
         for (const [width,height] of [[1024,640],[1280,720],[1366,768]]) {
             await p.setViewportSize({width,height});
@@ -205,6 +205,20 @@ const { chromium } = require("playwright"),
                 document.querySelector("tr[data-order-item-id] .row-sph")
                     ?.value === "-1.25"
         );
+        const exitFocus = p.getByRole("button", { name: "Exit focus", exact: true });
+        await exitFocus.waitFor();
+        for (const [width, height] of [[1024,640],[1280,720],[1366,768],[390,844]]) {
+            await p.setViewportSize({width,height});
+            await p.waitForFunction(() => {
+                const entry = document.querySelector("#comm-entry-workspace");
+                return entry.clientWidth > innerWidth * .9 &&
+                    !document.querySelector(".desk-bill-list-panel").getClientRects().length &&
+                    document.documentElement.scrollWidth <= innerWidth + 1;
+            });
+        }
+        await p.setViewportSize({width:1280,height:720});
+        await exitFocus.click();
+        await p.getByRole("button", { name: "Focus", exact: true }).click();
         await p.locator("#ld-shipping").fill("12.50");
         await p.locator("#ld-extras").fill("2.25");
         assert.equal(await p.inputValue("#hidden-shipping-cost"), "14.75");

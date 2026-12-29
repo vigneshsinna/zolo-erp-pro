@@ -54,6 +54,10 @@ const defaultPage = '<meta charset=utf-8><meta name=csrf-token content=test><lin
                 return grid.scrollWidth<=grid.clientWidth+1 && [...document.querySelectorAll('tbody td')].every(c=>c.offsetWidth>0);
             }));
         }
+        assert.ok(await page.locator('.oos-page.ld-focus').count());
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.oos-page.ld-focus').count(),0);
+        await page.getByRole('button',{name:'Focus',exact:true}).click();
         await page.locator('.oos-discount').first().fill('12');
         await page.getByText('Wide columns',{exact:true}).click();
         assert.equal(await page.locator('.oos-row-re .oos-discount').first().inputValue(),'12');
@@ -86,6 +90,7 @@ const defaultPage = '<meta charset=utf-8><meta name=csrf-token content=test><lin
         page.once('dialog', dialog => dialog.accept());
         await page.click('[data-lens-switch=simple]');
         await page.waitForURL(simpleUrl);
+        assert.equal(await page.locator('#ld-page.ld-focus').count(),1);
         await page.selectOption('[name=customer]','11');
         await page.selectOption('[name=product]','101');
         await page.fill('[name=re_sph]','-2');

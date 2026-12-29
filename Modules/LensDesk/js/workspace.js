@@ -173,6 +173,62 @@
             if (current(rev)) error.textContent = e.message;
         }
     };
+    const narrow = matchMedia("(max-width: 1440px), (max-height: 820px)");
+    function bindFocus(control, target, className) {
+        let automatic = true;
+        const set = state => {
+            target.classList.toggle(className, state);
+            control.textContent = state ? "Exit focus" : "Focus";
+            control.setAttribute("aria-pressed", String(state));
+            window.dispatchEvent(new Event("resize"));
+        };
+        const choose = state => {
+            automatic = false;
+            set(state);
+        };
+        narrow.addEventListener("change", event => {
+            if (automatic) set(event.matches);
+        });
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape" && !event.defaultPrevented && !dialog.open &&
+                !find(".modal.show,.dropdown-menu.show,dialog[open]") &&
+                find(".ld-focus,.ld-desk-focus")) choose(false);
+        }, true);
+        control.onclick = () => choose(!target.classList.contains(className));
+        set(narrow.matches);
+        return choose;
+    }
+
+    // Commercial controls and modals stay in their original DOM and stacking contexts.
+    const deskBar = find(".commercial-workspace-view .command-center-nav, .material-document-workspace .comm-command-bar, .due-hub-header, #ld-stock .comm-bar");
+    if (deskBar) {
+        const focusButton = document.createElement("button");
+        focusButton.type = "button";
+        focusButton.className = "btn btn-sm btn-outline-primary flex-shrink-0";
+        deskBar.prepend(focusButton);
+        const focus = bindFocus(focusButton, document.body, "ld-desk-focus");
+        const list = find("#btn-header-toggle-list");
+        if (list) {
+            const showList = document.createElement("button");
+            showList.id = "ld-show-list";
+            showList.type = "button";
+            showList.className = focusButton.className;
+            showList.textContent = "Bill list";
+            showList.onclick = () => list.click();
+            focusButton.after(showList);
+        }
+        // Reveal the existing register without accidentally closing an already-open drawer.
+        document.addEventListener("click", event => {
+            if (!document.body.classList.contains("ld-desk-focus") ||
+                !event.target.closest("#btn-header-toggle-list,#toggle-drawer-btn,#material-list-link")) return;
+            const open = find("#comm-split-grid:not(.drawer-collapsed)")?.getClientRects().length;
+            focus(false);
+            if (open) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        }, true);
+    }
     const sheet = find(".oos-page"),
         page = sheet || find("#ld-page");
     const toolbar = find(".oos-command-actions") || find("#ld-mode");
@@ -229,7 +285,6 @@
             update(active);
             return update;
         };
-        const narrow = matchMedia("(max-width: 1440px), (max-height: 820px)");
         const small = narrow.matches;
         const fold = toggle(
             "ld-fold",
@@ -282,15 +337,7 @@
                     }
                 }).observe(result, { childList: true });
         }
-        const focus = toggle("ld-focus", "Focus", "Exit focus", false);
-        document.addEventListener("keydown", (e) => {
-            if (
-                e.key === "Escape" &&
-                !dialog.open &&
-                !find(".modal.show,.dropdown-menu.show")
-            )
-                focus(false);
-        });
+        bindFocus(tool("Focus", null), page, "ld-focus");
         page.addEventListener("invalid", () => fold(false), true);
         tool("Order history", () => recent());
     }
