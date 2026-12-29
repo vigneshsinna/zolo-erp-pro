@@ -35,6 +35,10 @@
             <i class="dripicons-chevron-down cc-fields-caret" aria-hidden="true"></i>
         </button>
     @endif
+    @if($salesCenter && ($showFieldCustomizer ?? true))
+        <button type="button" class="btn btn-sm btn-secondary" id="z-bill-details" aria-expanded="true" aria-controls="z-bill-fields">Less detail</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="z-bill-summary" aria-haspopup="dialog">Summary</button>
+    @endif
 </nav>
 @if($withDrafts ?? true)
 @include('backend.partials.document-draft-tabs', ['draftLabel' => $salesCenter ? 'sales' : 'purchase', 'draftKey' => $salesCenter ? 'F2' : 'F12'])

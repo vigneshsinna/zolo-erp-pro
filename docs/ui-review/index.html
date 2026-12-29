@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zoloERP · Design review</title>
+<link rel="stylesheet" href="../../public/vendor/bootstrap/css/bootstrap.min.css">
+<link rel="stylesheet" href="../../public/css/zolo-tokens.css">
+<link rel="stylesheet" href="../../public/css/zolo-components.css">
+<link rel="stylesheet" href="../../public/css/zolo-display.css">
+<style>
+main{max-width:1420px;margin:auto;padding:var(--z-gutter)}
+header,section{display:flex;align-items:center;flex-wrap:wrap;gap:var(--z-space-3)}
+h1,h2{color:var(--z-text);font-size:var(--z-page-title);margin:0 auto 0 0}
+h2{font-size:var(--z-section-title)}
+section,figure{margin-block:var(--z-space-4)}
+figure img{width:100%;border:1px solid var(--z-border);border-radius:var(--z-radius-md)}
+figcaption{margin-top:var(--z-space-2)}
+label{margin:0}
+article{background:var(--z-surface);padding:var(--z-gutter);border-radius:var(--z-radius-md)}
+</style>
+<main>
+<header><h1>zoloERP · Design review</h1><a class="btn btn-secondary" href="#components">Components</a></header>
+<section aria-label="Compare screens">
+<label for="screen">Page</label>
+<select id="screen" class="form-control w-auto">
+<option value="sales">Sales Billing</option><option value="sheet">Fast Order Sheet</option>
+<option value="dashboard">Dashboard</option><option value="products">Products</option>
+<option value="purchase">Purchases</option><option value="dues">Dues</option>
+<option value="stock">Lens stock</option><option value="settings">LensDesk settings</option><option value="login">Sign in</option>
+</select>
+<button class="btn btn-secondary" id="before">Before</button>
+<button class="btn btn-primary" id="after">After</button>
+</section>
+<figure><a id="full"><img id="shot" alt=""></a><figcaption aria-live="polite"></figcaption></figure>
+<article id="components">
+<header><h2>Shared controls</h2><button class="btn btn-secondary" data-z-density>Compact</button>
+<button class="btn btn-secondary" id="dark" aria-pressed="false">Dark theme</button></header>
+<section aria-label="Field examples">
+<label>Customer<input class="form-control" value="Sample optical shop"></label>
+<label>Branch<select class="form-control"><option>Central</option></select></label>
+<label>Reference<input class="form-control" disabled value="Automatic"></label>
+<label>Axis<input class="form-control is-invalid" aria-invalid="true" aria-describedby="hint" value="200"><span class="invalid-feedback" id="hint">Enter 0–180°</span></label>
+</section>
+<div class="table-responsive"><table class="table table-sm table-striped table-hover">
+<thead><tr><th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>Status</th><th class="text-right">Amount</th></tr></thead>
+<tbody><tr><th scope="row">RE</th><td>+1.00</td><td>−0.25</td><td>90°</td><td><span class="badge badge-success">Ready</span></td><td class="text-right">₹225.00</td></tr>
+<tr><th scope="row">LE</th><td>+1.00</td><td>−0.50</td><td>90°</td><td><span class="badge badge-warning">Pending</span></td><td class="text-right">₹225.00</td></tr></tbody></table></div>
+<section aria-label="Action examples"><button class="btn btn-primary" id="open">Summary</button><button class="btn btn-outline-secondary" disabled>Save</button><a href="#screen" class="btn btn-secondary">Back to comparison</a></section>
+<dialog class="z-dialog" aria-labelledby="title"><form method="dialog"><h2 id="title">Example summary</h2><dl class="z-money-list"><dt>Pair</dt><dd>₹450.00</dd><dt>GST</dt><dd>₹54.00</dd><dt>Total</dt><dd>₹504.00</dd></dl><button class="btn btn-primary">Close</button></form></dialog>
+</article>
+</main>
+<script src="../../public/js/zolo-display.js"></script>
+<script>
+const el=id=>document.getElementById(id);
+let version='after';
+function show(next){
+ version=next;
+ const name=el('screen').selectedOptions[0];
+ el('full').href=el('shot').src=version+'/'+name.value+'.png';
+ el('shot').alt=name.text+' · '+el(version).textContent;
+ document.querySelector('figcaption').textContent=el('shot').alt+' · Local test data · Open image for full size';
+ for(const key of ['before','after']){
+ el(key).className=key===version?'btn btn-primary':'btn btn-secondary';
+ el(key).setAttribute('aria-pressed',String(key===version));
+ }
+}
+el('before').onclick=()=>show('before');
+el('after').onclick=()=>show('after');
+el('screen').onchange=()=>show(version);
+el('open').onclick=()=>document.querySelector('dialog').showModal();
+el('dark').onclick=()=>el('dark').setAttribute('aria-pressed',document.body.classList.toggle('dark-mode'));
+show(version);
+</script>
+</html>

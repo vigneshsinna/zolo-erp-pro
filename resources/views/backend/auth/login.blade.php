@@ -25,23 +25,20 @@ $siteLogo = $general_setting->site_logo ?? 'zolo_erp_logo.png';
 
     @if(!empty($general_setting->font_css))
       {!! $general_setting->font_css !!}
-    @else
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     @endif
 
     @if(!empty($general_setting->auth_css))
       {!! $general_setting->auth_css !!}
     @endif
-  </head>
+      @include('backend.partials.display-system')
+</head>
   <body class="zolo-auth-body">
     <main class="auth-viewport login-page">
       <div class="auth-shell">
         <aside class="auth-rail" aria-label="Workspace overview">
           <div>
             <a href="{{ url('/') }}" class="auth-rail-brand" title="{{ $siteTitle }}">
-              <img src="{{ asset('logo/zolo_erp_logo_dark.png') }}?v={{ $authCssVer }}"
+              <img src="{{ asset('logo/zolo_erp_logo.png') }}?v={{ $authCssVer }}"
                    alt="{{ $siteTitle }}"
                    class="auth-rail-logo"
                    height="44">

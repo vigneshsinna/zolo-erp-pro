@@ -41,11 +41,11 @@
 .dash-command {
   position: relative;
   z-index: 20;
-  background: linear-gradient(135deg, var(--zp-800, #631f64) 0%, var(--z-primary, #7d287e) 48%, var(--z-ink, #022051) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  padding: 20px 28px;
-  box-shadow: 0 6px 24px -2px rgb(var(--z-primary-rgb) / 0.4), 0 2px 8px -1px rgba(0, 0, 0, 0.2);
+  background: var(--z-surface);
+  border: 1px solid var(--z-border);
+  border-radius: var(--z-radius-md);
+  padding: var(--z-gutter);
+  box-shadow: var(--z-shadow);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -53,11 +53,7 @@
   color: #ffffff;
 }
 
-body.dark-mode .dash-command {
-  background: linear-gradient(135deg, #172033 0%, rgba(var(--z-primary-rgb) / 0.2) 100%);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 6px 24px -2px rgba(0, 0, 0, 0.5);
-}
+
 
 .dash-hero-vector-art {
   position: absolute;
@@ -1300,4 +1296,49 @@ body.dark-mode .dash-company-star {
   .dash-command { padding: 16px; }
   .dash-command-dock { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .dash-footer-strip { flex-direction: column; align-items: flex-start; }
+}
+
+@media screen {
+  .erp-dashboard .dash-command, .erp-dashboard .dash-metric {
+    background: var(--z-surface) !important;
+    color: var(--z-text);
+    border: 1px solid var(--z-border);
+    border-radius: var(--z-radius-md);
+    box-shadow: var(--z-shadow);
+    gap: var(--z-space-2);
+  }
+  .erp-dashboard :is(.dash-hero-vector-art,.dash-company-star,.dash-mini-kpi-bar,.dash-pulse-badge) { display: none; }
+  .erp-dashboard .dash-company-name {
+    font-size: var(--z-page-title);
+    font-weight: 600;
+    color: var(--z-text) !important;
+    text-shadow: none;
+  }
+  .erp-dashboard .dash-command :is(.dash-company-submeta,.dash-company-submeta *, .dash-mini-kpi-label, .dash-filter-group i, .dash-filter-group select) {
+    color: var(--z-text-2) !important;
+    text-shadow: none;
+  }
+  .erp-dashboard .dash-command :is(.dash-company-code,.dash-pill-badge,.dash-company-monogram,.dash-hero-expand-btn) {
+    color: var(--z-primary-text) !important;
+    background: var(--z-primary-soft) !important;
+    border-color: var(--z-primary-border);
+    box-shadow: none;
+  }
+  .erp-dashboard .dash-command :is(.dash-cockpit-kpis,.dash-filter-group,.dash-filter-group select) {
+    background: var(--z-surface-2) !important;
+    border-color: var(--z-border) !important;
+    border-radius: var(--z-radius-sm);
+  }
+  .erp-dashboard .dash-command .dash-mini-kpi-val.text-white { color: var(--z-secondary) !important; }
+  .erp-dashboard .dash-metric-main { flex-wrap: wrap; gap: var(--z-space-2); }
+  .erp-dashboard .dash-value { font-size: var(--z-page-title); font-weight: 700; color: var(--z-text); font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+  .erp-dashboard .dash-metric-head h3 { color: var(--z-text-2); letter-spacing: normal; text-transform: none; font-weight: 600; }
+  .erp-dashboard .dash-hero-expand-btn:hover { background: var(--z-primary-soft-strong) !important; }
+}
+
+@media screen {
+  .erp-dashboard .dash-command .dash-mini-kpi-val.text-success { color: var(--z-success) !important; }
+  .erp-dashboard .dash-command .dash-mini-kpi-val.text-warning { color: var(--z-warning) !important; }
+  .erp-dashboard .dash-company-logo-emblem { background: var(--z-primary-soft); box-shadow: none; border: 1px solid var(--z-primary-border); }
+  .erp-dashboard .dash-command .dash-filter-group select { font-size: var(--z-data-size); }
 }

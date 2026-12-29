@@ -46,6 +46,53 @@ const { chromium } = require("playwright"),
             await p.getByText("Disable LensDesk", { exact: true }).count(),
             1
         );
+        if (process.env.LENS_DESK_TEST_CARDS === "1") {
+            await go("/sales");
+            await p.setViewportSize({width:1113,height:625});
+            await p.waitForSelector("#ld-extra");
+            const room = async () => {
+                const grid = p.locator("#sale-entry-form .items-container > .table-responsive");
+                await p.waitForFunction(() => document.querySelector("#sale-entry-form .items-container > .table-responsive").clientHeight >= 200);
+                assert.ok((await grid.boundingBox()).height >= 200);
+                assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1));
+            };
+            await room();
+            await p.click("#ld-cards");
+            await p.click("#document-tab-add");
+            const party = async name => p.evaluate(text => {
+                const field = document.getElementById("customer_id");
+                const option = Array.from(field.options).find(o=>o.text.includes(text));
+                window.jQuery(field).val(option.value).trigger("change").selectpicker("refresh");
+            },name);
+            await party("Second Optical");
+            await p.click("#ld-extra");
+            await p.fill("#inline-end-user-name","First wearer");
+            await p.fill("#inline-fitting-charge","22.50");
+            await p.fill("#ld-shipping","12");
+            const date = await p.inputValue("#bill_date");
+            await p.click("#document-tab-add");
+            await p.waitForFunction(()=>document.getElementById("customer_id").value==="");
+            assert.equal(await p.inputValue("#bill_date"),date);
+            assert.equal(await p.inputValue("#inline-end-user-name"),"");
+            assert.equal(await p.inputValue("#hidden-shipping-cost"),"0");
+            await party("Lens Gate Customer");
+            await p.click("#ld-extra");
+            await p.fill("#inline-end-user-name","Second wearer");
+            await Promise.all([p.waitForResponse(r=>r.url().endsWith("/sale/drafts") && r.request().method()==="POST" && r.ok()),p.click("#btn-form-save-as")]);
+            await p.locator(".document-tab-open").filter({hasText:"Second Optical"}).last().click();
+            await p.waitForFunction(()=>document.getElementById("inline-end-user-name").value==="First wearer");
+            assert.equal(await p.inputValue("#inline-fitting-charge"),"22.50");
+            assert.equal(await p.inputValue("#hidden-shipping-cost"),"12.00");
+            if(await p.isVisible("#inline-end-user-name")) await p.click("#ld-extra");
+            for(const [width,height] of [[1366,768],[1113,625],[390,844]]) {
+                await p.setViewportSize({width,height});
+                await room();
+            }
+            await p.click("#ld-cards");
+            assert.equal(await p.inputValue("#inline-end-user-name"),"First wearer");
+            assert.equal(await p.locator("#ld-cards").getAttribute("aria-pressed"),"false");
+            await p.setViewportSize({width:1280,height:720});
+        }
         await go("/commercial/optical/order-sheet?desk=default");
         await p.click("[data-lens-switch=simple]");
         await p.waitForURL("**/lens-desk/orders/create");
@@ -207,6 +254,13 @@ const { chromium } = require("playwright"),
         );
         const exitFocus = p.getByRole("button", { name: "Exit focus", exact: true });
         await exitFocus.waitFor();
+        if (process.env.LENS_DESK_TEST_CARDS === "1") {
+            await p.setViewportSize({width:1113,height:625});
+            await p.click("#ld-cards");
+            await p.waitForFunction(()=>document.body.classList.contains("ld-cards") &&
+                document.querySelector("#sale-entry-form .items-container > .table-responsive").clientHeight >= 200);
+            assert.equal(await p.locator("tr[data-order-item-id]").count(),2);
+        }
         for (const [width, height] of [[1024,640],[1280,720],[1366,768],[390,844]]) {
             await p.setViewportSize({width,height});
             await p.waitForFunction(() => {
@@ -252,6 +306,11 @@ const { chromium } = require("playwright"),
             assert.ok(sale.sale_note.includes("Delivery [Shipping ₹12.50, extras ₹2.25]"));
             assert.equal(Number(sale.shipping_cost), 0);
             assert.ok(Number(sale.total_tax) > 0);
+            const invoice = await p.request.get(base + "/sales/gen_invoice/" + sale.id);
+            assert.equal(invoice.status(), 200);
+            const print = await invoice.text();
+            assert.match(print, /TAX INVOICE/i);
+            assert.match(print, /Delivery charges/i);
             await p.waitForURL(base + "/sales");
             for (const view of ["party_wise", "bill_wise"]) {
                 const response = await go("/transactions/dues?tab=sales&view=" + view);

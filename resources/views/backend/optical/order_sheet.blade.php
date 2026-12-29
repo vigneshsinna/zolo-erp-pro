@@ -6,6 +6,19 @@
 
 @section('content')
 <div class="oos-page">
+    <dialog class="z-dialog" id="z-sheet-layout" aria-labelledby="z-layout-title">
+        <form method="dialog">
+            <h2 id="z-layout-title">Order sheet layout</h2>
+            <label>Customer and brand width <input type="range" min="120" max="400" step="10" data-z-width="customer"></label>
+            <label>Lens and type width <input type="range" min="120" max="400" step="10" data-z-width="product"></label>
+            <label>Reference and notes width <input type="range" min="100" max="320" step="10" data-z-width="remark"></label>
+            <div class="d-flex flex-wrap align-items-center justify-content-between">
+                <button type="button" class="btn btn-secondary" data-z-density aria-pressed="false">Compact</button>
+                <button type="button" class="btn btn-secondary" id="z-reset-widths">Auto widths</button>
+                <button class="btn btn-primary">Done</button>
+            </div>
+        </form>
+    </dialog>
     <div class="oos-command-bar d-print-none">
         <div class="oos-command-title">
             <div class="z-icon-tile z-tone-primary">
@@ -27,6 +40,7 @@
             <a href="{{ route('sales.index', ['orders' => 1]) }}" class="btn btn-sm btn-outline-light">
                 <i class="dripicons-document mr-1"></i> Sales Orders
             </a>
+            <button type="button" class="btn btn-sm btn-outline-light" id="z-sheet-settings" aria-haspopup="dialog">Layout</button>
             <button type="button" id="oos-add-row" class="btn btn-sm btn-outline-light">
                 <i class="dripicons-plus mr-1"></i> Add Order <span class="oos-shortcut-pill">Alt+N</span>
             </button>
@@ -142,7 +156,7 @@
                 <span>Est. Total: <strong id="oos-summary-total">&#8377;0.00</strong></span>
             </div>
             <div class="oos-command-actions">
-                <button type="button" id="oos-btn-clear" class="btn btn-sm btn-outline-secondary">
+                <button type="button" id="oos-btn-clear" class="btn btn-sm btn-outline-danger">
                     <i class="dripicons-trash mr-1"></i> Clear Sheet
                 </button>
                 @if($canCreate)

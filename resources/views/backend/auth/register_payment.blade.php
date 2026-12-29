@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="{{ asset('vendor/bootstrap/css/bootstrap.min.css') }}" type="text/css">
     <link rel="stylesheet" href="{{ asset('vendor/font-awesome/css/font-awesome.min.css') }}" type="text/css">
     <link rel="stylesheet" href="{{ asset('css/auth.css') . '?v=' . $authCssVer }}" type="text/css">
+    @include('backend.partials.display-system')
 </head>
 <body>
 <div class="page register-page">

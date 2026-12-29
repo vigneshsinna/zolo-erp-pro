@@ -1,0 +1,414 @@
+Blade view,Layout or exposure,Tables,Controls,Literal colours before,Inline styles before
+Modules/LensDesk/views/create.blade.php,backend.layout.main,1,24,0,0
+Modules/LensDesk/views/paper.blade.php,Standalone,1,0,0,0
+Modules/LensDesk/views/recovery.blade.php,Embedded or fragment,0,2,0,0
+Modules/LensDesk/views/review.blade.php,backend.layout.main,1,1,0,0
+Modules/LensDesk/views/settings.blade.php,backend.layout.main,0,3,0,0
+Modules/LensDesk/views/stock.blade.php,backend.layout.main,3,20,0,0
+Modules/LensDesk/views/switch.blade.php,Embedded or fragment,0,0,0,0
+Modules/Manufacturing/Resources/views/index.blade.php,manufacturing::layouts.master,0,0,0,0
+Modules/Manufacturing/Resources/views/layouts/master.blade.php,Standalone,0,0,0,0
+Modules/Manufacturing/Resources/views/production/create.blade.php,backend.layout.main,2,39,3,2
+Modules/Manufacturing/Resources/views/production/details.blade.php,Embedded or fragment,1,0,0,0
+Modules/Manufacturing/Resources/views/production/index.blade.php,backend.layout.main,2,12,0,2
+Modules/Manufacturing/Resources/views/production/ingredients.blade.php,Embedded or fragment,0,10,0,2
+Modules/Manufacturing/Resources/views/recipe/create.blade.php,backend.layout.main,2,25,3,2
+Modules/Manufacturing/Resources/views/recipe/edit.blade.php,backend.layout.main,2,34,3,4
+Modules/Manufacturing/Resources/views/recipe/index.blade.php,backend.layout.main,4,5,0,4
+Modules/Manufacturing/Resources/views/recipe/ingredients.blade.php,Embedded or fragment,0,9,0,2
+resources/views/backend/account/account_statement.blade.php,backend.layout.main,1,2,0,0
+resources/views/backend/account/index.blade.php,backend.layout.main,1,22,0,0
+resources/views/backend/accounting/ageing.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/accounting/balance_sheet.blade.php,backend.layout.main,3,3,0,0
+resources/views/backend/accounting/bill-payments.blade.php,backend.layout.main,2,20,0,0
+resources/views/backend/accounting/book.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/accounting/cash_flow_statement.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/accounting/chart_of_accounts.blade.php,backend.layout.main,1,21,0,0
+resources/views/backend/accounting/collections.blade.php,backend.layout.main,1,33,0,0
+resources/views/backend/accounting/general_ledger.blade.php,backend.layout.main,1,5,0,0
+resources/views/backend/accounting/inventory_close.blade.php,backend.layout.main,1,5,0,0
+resources/views/backend/accounting/journal_entries.blade.php,backend.layout.main,3,36,0,0
+resources/views/backend/accounting/monthly_ledger.blade.php,backend.layout.main,1,1,0,0
+resources/views/backend/accounting/partials/branch_scope.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/accounting/payment-document.blade.php,backend.layout.main,2,1,0,0
+resources/views/backend/accounting/profit_loss.blade.php,backend.layout.main,3,4,0,0
+resources/views/backend/accounting/semantic_mappings.blade.php,backend.layout.main,1,6,0,0
+resources/views/backend/accounting/trial_balance.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/accounting/voucher-document.blade.php,backend.layout.main,1,1,0,0
+resources/views/backend/accounting/voucher_entry.blade.php,backend.layout.main,1,68,0,0
+resources/views/backend/accounting/vouchers.blade.php,backend.layout.main,3,39,0,0
+resources/views/backend/addonlist.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/adjustment/create.blade.php,backend.layout.main,1,14,0,0
+resources/views/backend/adjustment/edit.blade.php,backend.layout.main,1,24,0,0
+resources/views/backend/adjustment/index.blade.php,backend.layout.main,1,2,0,0
+resources/views/backend/ai/action_review_center.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/ai/automation_builder.blade.php,backend.layout.main,0,28,0,0
+resources/views/backend/ai/automation_performance.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/ai/automation_runs.blade.php,backend.layout.main,1,0,0,0
+resources/views/backend/ai/autonomy_policies.blade.php,backend.layout.main,0,5,0,0
+resources/views/backend/ai/documents.blade.php,backend.layout.main,2,21,0,0
+resources/views/backend/ai/events.blade.php,backend.layout.main,0,0,0,0
+resources/views/backend/ai/exceptions.blade.php,backend.layout.main,0,0,0,0
+resources/views/backend/ai/operations.blade.php,backend.layout.main,0,0,0,0
+resources/views/backend/ai/partials/action-details.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/ai/partials/optical_lens_panel.blade.php,Embedded or fragment,1,9,0,0
+resources/views/backend/ai/reversals.blade.php,backend.layout.main,0,3,0,0
+resources/views/backend/ai/workspace.blade.php,backend.layout.main,9,66,0,0
+resources/views/backend/attendance/index.blade.php,backend.layout.main,1,21,0,0
+resources/views/backend/auth/login.blade.php,Standalone,0,11,0,0
+resources/views/backend/auth/passwords/email.blade.php,Standalone,0,5,0,0
+resources/views/backend/auth/passwords/reset.blade.php,backend.layouts.app,0,5,0,0
+resources/views/backend/auth/register-backup.blade.php,layouts.app,0,5,0,0
+resources/views/backend/auth/register.blade.php,Standalone,0,13,0,0
+resources/views/backend/auth/register_payment.blade.php,Standalone,0,5,1,0
+resources/views/backend/auth/verify.blade.php,layouts.app,0,1,0,0
+resources/views/backend/barcode/create.blade.php,Check output / print,0,2,0,0
+resources/views/backend/barcode/edit.blade.php,Check output / print,0,1,0,0
+resources/views/backend/barcode/index.blade.php,Check output / print,1,2,0,1
+resources/views/backend/biller/create.blade.php,backend.layout.main,0,12,0,0
+resources/views/backend/biller/edit.blade.php,backend.layout.main,0,12,0,0
+resources/views/backend/biller/index.blade.php,backend.layout.main,1,6,0,0
+resources/views/backend/bookings/calendar.blade.php,backend.layout.main,1,12,0,0
+resources/views/backend/brand/create.blade.php,backend.layout.main,1,15,0,1
+resources/views/backend/cafe/index.blade.php,backend.layout.main,2,17,0,0
+resources/views/backend/cafe/quick_pos.blade.php,backend.layout.main,1,6,0,0
+resources/views/backend/cash_register/index.blade.php,backend.layout.main,2,6,0,0
+resources/views/backend/category/create.blade.php,backend.layout.main,1,18,0,0
+resources/views/backend/challan/create.blade.php,backend.layout.main,1,9,0,0
+resources/views/backend/challan/finalize.blade.php,backend.layout.main,1,8,0,0
+resources/views/backend/challan/index.blade.php,backend.layout.main,1,5,0,0
+resources/views/backend/challan/invoice.blade.php,Check output / print,2,1,1,3
+resources/views/backend/challan/money_reciept.blade.php,Check output / print,2,1,1,0
+resources/views/backend/charts.blade.php,Standalone,0,0,0,0
+resources/views/backend/commercial/dispatch-register.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/commercial/orders.blade.php,Embedded or fragment,1,11,0,0
+resources/views/backend/commercial/returns-side.blade.php,Embedded or fragment,1,4,0,0
+resources/views/backend/commercial/returns-workspace.blade.php,Embedded or fragment,1,10,0,0
+resources/views/backend/commercial/reversal.blade.php,Standalone,0,3,0,0
+resources/views/backend/company/create.blade.php,Standalone,0,25,5,0
+resources/views/backend/company/financial_year_setup.blade.php,Standalone,1,4,0,0
+resources/views/backend/company/profile.blade.php,backend.layout.main,0,29,0,0
+resources/views/backend/company/select.blade.php,Standalone,0,77,0,0
+resources/views/backend/compliance/document.blade.php,Check output / print,1,5,0,0
+resources/views/backend/compliance/gst_returns.blade.php,Check output / print,4,3,0,0
+resources/views/backend/compliance/layout.blade.php,Check output / print,0,0,0,0
+resources/views/backend/compliance/print.blade.php,Check output / print,1,1,3,0
+resources/views/backend/compliance/report.blade.php,Check output / print,3,3,0,0
+resources/views/backend/compliance/setup.blade.php,Check output / print,0,31,0,0
+resources/views/backend/compliance/tax-invoice.blade.php,Check output / print,12,1,4,45
+resources/views/backend/coupon/index.blade.php,backend.layout.main,1,23,0,0
+resources/views/backend/courier/index.blade.php,backend.layout.main,1,18,0,0
+resources/views/backend/currency/index.blade.php,backend.layout.main,1,21,0,0
+resources/views/backend/custom_field/create.blade.php,backend.layout.main,0,13,0,0
+resources/views/backend/custom_field/edit.blade.php,backend.layout.main,0,13,0,0
+resources/views/backend/custom_field/index.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/customer/create.blade.php,backend.layout.main,0,34,0,6
+resources/views/backend/customer/edit.blade.php,backend.layout.main,0,32,0,2
+resources/views/backend/customer/index.blade.php,backend.layout.main,3,38,0,0
+resources/views/backend/customer/view.blade.php,backend.layout.main,4,2,0,0
+resources/views/backend/customer_group/create.blade.php,backend.layout.main,1,16,0,0
+resources/views/backend/customer_index.blade.php,backend.layout.main,7,17,0,0
+resources/views/backend/delivery/index.blade.php,backend.layout.main,3,20,0,0
+resources/views/backend/delivery/index_new.blade.php,backend.layout.main,3,19,0,0
+resources/views/backend/delivery_challan/index.blade.php,backend.layout.main,2,46,0,3
+resources/views/backend/demo/sweet_soil_report.blade.php,Standalone,16,0,0,3
+resources/views/backend/department/index.blade.php,backend.layout.main,1,11,0,0
+resources/views/backend/developer/blocked.blade.php,Standalone,0,1,0,0
+resources/views/backend/developer/dashboard.blade.php,Embedded or fragment,4,0,0,1
+resources/views/backend/developer/index.blade.php,backend.developer.layout.main,4,166,0,0
+resources/views/backend/developer/layout/main.blade.php,Standalone,0,3,0,0
+resources/views/backend/developer/layout/sidebar.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/discount/create.blade.php,backend.layout.main,1,21,0,0
+resources/views/backend/discount/edit.blade.php,backend.layout.main,1,24,0,0
+resources/views/backend/discount/index.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/discount_plan/create.blade.php,backend.layout.main,0,5,0,0
+resources/views/backend/discount_plan/edit.blade.php,backend.layout.main,0,6,0,0
+resources/views/backend/discount_plan/index.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/dues/index.blade.php,backend.layout.main,3,25,0,0
+resources/views/backend/employee/create.blade.php,backend.layout.main,0,38,0,1
+resources/views/backend/employee/index.blade.php,backend.layout.main,1,26,0,0
+resources/views/backend/exchange/create.blade.php,backend.layout.main,2,19,0,0
+resources/views/backend/exchange/index.blade.php,backend.layout.main,1,10,0,0
+resources/views/backend/expense/index.blade.php,backend.layout.main,1,20,0,1
+resources/views/backend/expense_category/index.blade.php,backend.layout.main,1,19,0,0
+resources/views/backend/forms.blade.php,Standalone,0,63,0,0
+resources/views/backend/fulfillment/lab_settings.blade.php,backend.layout.main,0,14,2,0
+resources/views/backend/fulfillment/shipping_settings.blade.php,backend.layout.main,0,13,0,0
+resources/views/backend/gift_card/index.blade.php,backend.layout.main,1,31,0,0
+resources/views/backend/goods_received_note/index.blade.php,backend.layout.main,2,42,0,3
+resources/views/backend/gst/settings.blade.php,backend.layout.main,5,85,0,1
+resources/views/backend/home.blade.php,backend.layouts.app,0,0,0,0
+resources/views/backend/hrm/designation/index.blade.php,backend.layout.main,1,11,0,0
+resources/views/backend/hrm/holiday/index.blade.php,backend.layout.main,1,20,0,0
+resources/views/backend/hrm/holiday/my_holiday.blade.php,backend.layout.main,1,0,0,0
+resources/views/backend/hrm/leave/index.blade.php,backend.layout.main,1,25,0,0
+resources/views/backend/hrm/leave_type/index.blade.php,backend.layout.main,1,11,0,0
+resources/views/backend/hrm/overtime/index.blade.php,backend.layout.main,1,13,0,0
+resources/views/backend/hrm/panel/attendance.blade.php,backend.layout.main,1,16,0,0
+resources/views/backend/hrm/panel/leave.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/hrm/panel.blade.php,backend.layout.main,0,0,0,0
+resources/views/backend/hrm/payroll/generate-payroll.blade.php,backend.layout.main,1,19,0,0
+resources/views/backend/hrm/payroll/index.blade.php,backend.layout.main,1,44,0,0
+resources/views/backend/hrm/sale_agent/create.blade.php,backend.layout.main,0,27,0,0
+resources/views/backend/hrm/sale_agent/index.blade.php,backend.layout.main,1,38,0,3
+resources/views/backend/hrm/shift/index.blade.php,backend.layout.main,1,15,0,0
+resources/views/backend/income/index.blade.php,backend.layout.main,1,18,0,0
+resources/views/backend/income_category/index.blade.php,backend.layout.main,1,15,0,0
+resources/views/backend/index.blade.php,backend.layout.main,3,8,5,10
+resources/views/backend/installment_plans/index.blade.php,backend.layout.main,1,10,0,0
+resources/views/backend/installment_plans/show.blade.php,backend.layout.main,1,16,0,0
+resources/views/backend/labels/print_label.blade.php,Check output / print,1,0,0,15
+resources/views/backend/labels/show.blade.php,backend.layout.main,1,1,0,0
+resources/views/backend/layout/main.blade.php,Standalone,0,92,0,4
+resources/views/backend/layout/partials/print-letterhead.blade.php,Check output / print,0,0,0,0
+resources/views/backend/layout/sidebar.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/layout/top-head-rtl.blade.php,Standalone,0,31,0,1
+resources/views/backend/layout/top-head.blade.php,Standalone,0,0,0,0
+resources/views/backend/layouts/app.blade.php,Standalone,0,1,0,1
+resources/views/backend/mail/biller_create.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/contact_form.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/customer_create.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/customer_deposit.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/delivery_challan.blade.php,Check output / print,6,0,4,29
+resources/views/backend/mail/delivery_details.blade.php,Check output / print,4,0,4,13
+resources/views/backend/mail/gift_card_create.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/gift_card_recharge.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/holiday_approve.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/log_message.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/payment_details.blade.php,Check output / print,4,0,4,13
+resources/views/backend/mail/payroll_details.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/quotation_details.blade.php,Check output / print,5,0,4,36
+resources/views/backend/mail/return_details.blade.php,Check output / print,5,0,4,32
+resources/views/backend/mail/sale_details.blade.php,Check output / print,5,0,4,43
+resources/views/backend/mail/supplier_create.blade.php,Check output / print,0,0,0,0
+resources/views/backend/mail/transfer_details.blade.php,Check output / print,5,0,4,38
+resources/views/backend/mail/user_details.blade.php,Check output / print,0,0,0,0
+resources/views/backend/master/agent.blade.php,backend.layout.main,1,13,0,0
+resources/views/backend/master/area.blade.php,backend.layout.main,1,12,0,0
+resources/views/backend/master/bill_sundry.blade.php,backend.layout.main,1,14,0,0
+resources/views/backend/master/partials/active-toggle.blade.php,Embedded or fragment,0,2,0,0
+resources/views/backend/master/partials/edit-script.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/master/purchase_type.blade.php,backend.layout.main,1,11,0,0
+resources/views/backend/master/sale_type.blade.php,backend.layout.main,1,11,0,0
+resources/views/backend/master/series.blade.php,backend.layout.main,1,21,0,0
+resources/views/backend/master/standard_remark.blade.php,backend.layout.main,1,10,0,0
+resources/views/backend/money_transfer/index.blade.php,backend.layout.main,1,18,0,0
+resources/views/backend/money_transfer/workspace.blade.php,backend.layout.main,2,4,0,0
+resources/views/backend/notification/index.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/operations/date.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/operations/detail.blade.php,backend.operations.layout,4,30,0,0
+resources/views/backend/operations/form_start.blade.php,Embedded or fragment,0,2,0,0
+resources/views/backend/operations/hub.blade.php,backend.operations.layout,11,59,2,2
+resources/views/backend/operations/job_work_challan.blade.php,Standalone,7,1,0,0
+resources/views/backend/operations/job_work_grn.blade.php,Standalone,8,1,0,0
+resources/views/backend/operations/job_work_workspace.blade.php,Embedded or fragment,10,78,0,0
+resources/views/backend/operations/layout.blade.php,backend.layout.main,0,2,0,0
+resources/views/backend/operations/reverse.blade.php,Embedded or fragment,0,2,0,0
+resources/views/backend/operations/stock_line.blade.php,Embedded or fragment,0,16,0,0
+resources/views/backend/operations/warehouse.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/optical/order_sheet.blade.php,backend.layout.main,1,17,0,0
+resources/views/backend/packing_slip/index.blade.php,backend.layout.main,1,6,0,0
+resources/views/backend/packing_slip/invoice.blade.php,Check output / print,6,17,103,28
+resources/views/backend/partials/bill-fields-toggle-card.blade.php,Embedded or fragment,0,3,0,0
+resources/views/backend/partials/command-center-form.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/partials/command-center-nav.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/partials/document-draft-tabs.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/partials/document-entry-layout.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/partials/document-shortcuts.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/partials/form-drafts.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/partials/gst-entry.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/partials/gstin-autofill.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/partials/job-work-direction.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/partials/material-party-modal.blade.php,Embedded or fragment,0,5,0,1
+resources/views/backend/printer/create.blade.php,Check output / print,1,26,0,0
+resources/views/backend/product/aliases.blade.php,backend.layout.main,1,8,0,0
+resources/views/backend/product/create.blade.php,backend.layout.main,6,117,0,11
+resources/views/backend/product/edit.blade.php,backend.layout.main,5,144,0,7
+resources/views/backend/product/gallery_image.blade.php,backend.layout.main,0,3,0,0
+resources/views/backend/product/history.blade.php,backend.layout.main,5,14,0,0
+resources/views/backend/product/import.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/product/index.blade.php,backend.layout.main,5,13,0,2
+resources/views/backend/product/partials/gst-fields.blade.php,Embedded or fragment,0,2,0,1
+resources/views/backend/product/partials/quick_create_modal.blade.php,Embedded or fragment,4,69,0,2
+resources/views/backend/product/partials/stock-policy.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/product/partials/usage-options.blade.php,Embedded or fragment,0,1,0,0
+resources/views/backend/product/print_barcode.blade.php,Check output / print,1,44,2,0
+resources/views/backend/product/print_barcode_rongta.blade.php,Check output / print,2,11,0,8
+resources/views/backend/project_management/categories.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/project_management/projects.blade.php,backend.layout.main,1,14,0,1
+resources/views/backend/project_management/tasks.blade.php,backend.layout.main,1,13,0,0
+resources/views/backend/purchase/deleted-data.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/purchase/duplicate.blade.php,backend.layout.main,2,87,0,0
+resources/views/backend/purchase/edit.blade.php,backend.layout.main,4,119,0,0
+resources/views/backend/purchase/import.blade.php,backend.layout.main,2,19,0,0
+resources/views/backend/purchase/index.blade.php,backend.layout.main,5,259,6,32
+resources/views/backend/qr/index.blade.php,backend.layout.main,0,10,1,0
+resources/views/backend/qr/public_menu.blade.php,Standalone,0,0,10,0
+resources/views/backend/qr/public_menu_item.blade.php,Embedded or fragment,0,0,0,0
+resources/views/backend/quotation/create.blade.php,backend.layout.main,3,45,0,0
+resources/views/backend/quotation/edit.blade.php,backend.layout.main,3,74,0,0
+resources/views/backend/quotation/index.blade.php,backend.layout.main,2,14,0,0
+resources/views/backend/repair/dashboard.blade.php,backend.layout.main,1,1,0,0
+resources/views/backend/repair/device_types.blade.php,backend.layout.main,1,8,0,0
+resources/views/backend/repair/services.blade.php,backend.layout.main,1,17,0,0
+resources/views/backend/report/best_seller.blade.php,backend.layout.main,0,4,5,0
+resources/views/backend/report/biller_report.blade.php,backend.layout.main,3,13,0,0
+resources/views/backend/report/challan_report.blade.php,backend.layout.main,1,5,0,0
+resources/views/backend/report/customer_group_report.blade.php,backend.layout.main,4,14,0,0
+resources/views/backend/report/customer_group_summary_print.blade.php,Check output / print,1,1,0,0
+resources/views/backend/report/customer_report.blade.php,backend.layout.main,1,13,0,0
+resources/views/backend/report/daily_purchase.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/report/daily_sale.blade.php,backend.layout.main,1,4,0,0
+resources/views/backend/report/daily_sale_objective.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/report/due_report.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/report/monthly_purchase.blade.php,backend.layout.main,0,4,0,0
+resources/views/backend/report/monthly_sale.blade.php,backend.layout.main,0,4,0,0
+resources/views/backend/report/outstanding_dues.blade.php,backend.layout.main,1,9,0,0
+resources/views/backend/report/payment_report.blade.php,backend.layout.main,1,8,0,0
+resources/views/backend/report/product_expiry_report.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/report/product_report.blade.php,backend.layout.main,1,9,0,0
+resources/views/backend/report/purchase_report.blade.php,backend.layout.main,1,9,0,0
+resources/views/backend/report/qty_alert_report.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/report/sale_report.blade.php,backend.layout.main,1,9,0,0
+resources/views/backend/report/sale_report_chart.blade.php,backend.layout.main,0,9,5,0
+resources/views/backend/report/stock_report.blade.php,backend.layout.main,1,14,0,0
+resources/views/backend/report/supplier_due_report.blade.php,backend.layout.main,1,8,0,0
+resources/views/backend/report/supplier_report.blade.php,backend.layout.main,1,13,0,0
+resources/views/backend/report/user_report.blade.php,backend.layout.main,7,21,0,0
+resources/views/backend/report/warehouse_report.blade.php,backend.layout.main,5,17,0,0
+resources/views/backend/report/warehouse_stock.blade.php,backend.layout.main,0,3,5,0
+resources/views/backend/reports/inventory-timeline.blade.php,backend.layout.main,3,11,27,0
+resources/views/backend/reports/layouts/global-pdf.blade.php,Standalone,3,0,17,1
+resources/views/backend/reports/layouts/global-print.blade.php,Check output / print,0,0,0,0
+resources/views/backend/reports/product-lifecycle.blade.php,backend.layout.main,0,14,0,0
+resources/views/backend/reports/stock-by-lot.blade.php,backend.layout.main,2,13,13,0
+resources/views/backend/return/edit.blade.php,backend.layout.main,2,51,0,0
+resources/views/backend/return_purchase/edit.blade.php,backend.layout.main,2,68,0,0
+resources/views/backend/role/create.blade.php,backend.layout.main,1,12,0,0
+resources/views/backend/role/permission.blade.php,backend.layout.main,1,262,0,0
+resources/views/backend/role_dashboards/can_driver.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/role_dashboards/cashier.blade.php,backend.layout.main,1,1,0,0
+resources/views/backend/role_dashboards/field_agent.blade.php,backend.layout.main,1,6,0,0
+resources/views/backend/role_dashboards/tanker_driver.blade.php,backend.layout.main,0,7,0,0
+resources/views/backend/sale/address_print.blade.php,Check output / print,0,1,9,0
+resources/views/backend/sale/bulk_invoices_print.blade.php,Check output / print,0,1,11,0
+resources/views/backend/sale/bulk_lab_receipts.blade.php,Check output / print,2,1,15,7
+resources/views/backend/sale/deleted-data.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/sale/display.blade.php,backend.layout.top-head,1,0,0,0
+resources/views/backend/sale/edit.blade.php,backend.layout.main,3,117,0,2
+resources/views/backend/sale/import.blade.php,backend.layout.main,0,21,0,0
+resources/views/backend/sale/index.blade.php,backend.layout.main,5,308,6,28
+resources/views/backend/sale/lab_receipt.blade.php,Check output / print,2,5,22,9
+resources/views/backend/sale/pos.blade.php,backend.layout.top-head,8,254,1,6
+resources/views/backend/setting/activity_log.blade.php,backend.layout.main,1,5,0,0
+resources/views/backend/setting/create_sms.blade.php,backend.layout.main,0,5,0,0
+resources/views/backend/setting/general_setting.blade.php,backend.layout.main,0,58,0,0
+resources/views/backend/setting/hrm_setting.blade.php,backend.layout.main,0,3,0,0
+resources/views/backend/setting/invoice_setting/58mm.blade.php,Standalone,2,1,2,46
+resources/views/backend/setting/invoice_setting/80mm.blade.php,Standalone,3,1,2,41
+resources/views/backend/setting/invoice_setting/a4.blade.php,Standalone,5,1,6,91
+resources/views/backend/setting/invoice_setting/create.blade.php,backend.layout.main,0,20,1,5
+resources/views/backend/setting/invoice_setting/edit.blade.php,backend.layout.main,0,16,0,3
+resources/views/backend/setting/invoice_setting/index.blade.php,backend.layout.main,1,2,1,1
+resources/views/backend/setting/mail_setting.blade.php,backend.layout.main,0,9,0,0
+resources/views/backend/setting/payment-gateways.blade.php,backend.layout.main,0,5,0,0
+resources/views/backend/setting/pos_setting.blade.php,backend.layout.main,0,45,0,0
+resources/views/backend/setting/reward_point_setting.blade.php,backend.layout.main,0,10,0,0
+resources/views/backend/setting/sms_setting.blade.php,backend.layout.main,0,21,0,0
+resources/views/backend/settings/workspace.blade.php,backend.layout.main,0,1,0,0
+resources/views/backend/sms_templates/index.blade.php,backend.layout.main,1,19,0,0
+resources/views/backend/stock/damage_stock.blade.php,backend.layout.main,1,10,0,0
+resources/views/backend/stock_count/index.blade.php,backend.layout.main,2,17,0,0
+resources/views/backend/stock_count/qty_adjustment.blade.php,backend.layout.main,1,21,0,0
+resources/views/backend/supplier/create.blade.php,backend.layout.main,0,1,0,0
+resources/views/backend/supplier/edit.blade.php,backend.layout.main,0,1,0,0
+resources/views/backend/supplier/index.blade.php,backend.layout.main,1,10,0,0
+resources/views/backend/supplier/partials/form.blade.php,Embedded or fragment,0,31,0,1
+resources/views/backend/supplier/view.blade.php,backend.layout.main,4,2,0,0
+resources/views/backend/table/index.blade.php,backend.layout.main,1,15,0,0
+resources/views/backend/tax/create.blade.php,backend.layout.main,1,12,0,0
+resources/views/backend/trade/brokerage.blade.php,backend.compliance.layout,1,11,0,0
+resources/views/backend/trade/customer_job.blade.php,backend.compliance.layout,1,21,0,0
+resources/views/backend/trade/customer_job_challan.blade.php,Standalone,2,1,0,0
+resources/views/backend/trade/customer_jobs.blade.php,backend.compliance.layout,1,7,0,0
+resources/views/backend/trade/routes.blade.php,backend.compliance.layout,1,4,0,0
+resources/views/backend/transfer/create.blade.php,backend.layout.main,3,42,0,0
+resources/views/backend/transfer/edit.blade.php,backend.layout.main,3,61,0,0
+resources/views/backend/transfer/import.blade.php,backend.layout.main,0,13,0,0
+resources/views/backend/transfer/index.blade.php,backend.layout.main,2,11,0,0
+resources/views/backend/unit/add_unit_modal.blade.php,Embedded or fragment,0,5,0,0
+resources/views/backend/unit/create.blade.php,backend.layout.main,1,13,0,0
+resources/views/backend/user/create.blade.php,backend.layout.main,1,23,0,0
+resources/views/backend/user/edit.blade.php,backend.layout.main,1,20,0,0
+resources/views/backend/user/index.blade.php,backend.layout.main,1,11,0,0
+resources/views/backend/user/my_transaction.blade.php,backend.layout.main,1,0,0,0
+resources/views/backend/user/profile.blade.php,backend.layout.main,0,9,0,0
+resources/views/backend/warehouse/create.blade.php,backend.layout.main,1,20,0,0
+resources/views/backend/warranty/card_print.blade.php,Check output / print,1,1,17,0
+resources/views/backend/warranty/form.blade.php,backend.layout.main,0,25,0,0
+resources/views/backend/warranty/index.blade.php,backend.layout.main,1,5,0,0
+resources/views/backend/warranty/public_verify.blade.php,Standalone,0,4,0,0
+resources/views/backend/warranty/reports/periodic_billing.blade.php,backend.layout.main,1,6,0,0
+resources/views/backend/warranty/reports/periodic_billing_print.blade.php,Check output / print,1,1,0,0
+resources/views/backend/warranty/reports/warranty_claims.blade.php,backend.layout.main,2,6,0,0
+resources/views/backend/warranty/reports/warranty_register.blade.php,backend.layout.main,1,7,0,0
+resources/views/backend/warranty/settings.blade.php,backend.layout.main,0,18,0,0
+resources/views/backend/warranty/show.blade.php,backend.layout.main,0,4,0,0
+resources/views/backend/water_logistics/credit_aging.blade.php,backend.layout.main,1,1,0,0
+resources/views/backend/water_logistics/index.blade.php,backend.layout.main,2,24,0,0
+resources/views/backend/whatsapp/send.blade.php,backend.layout.main,0,11,1,0
+resources/views/backend/whatsapp/settings.blade.php,backend.layout.main,0,4,0,0
+resources/views/backend/whatsapp/templates.blade.php,backend.layout.main,1,3,0,0
+resources/views/backend/workspace/home.blade.php,backend.layout.main,0,15,39,8
+resources/views/backend/workspace/setup.blade.php,backend.layout.main,0,15,0,0
+resources/views/components/accounting-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/amount-currency-symbol.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/error-message.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/guided-tutorial-modal.blade.php,Embedded or fragment,0,11,0,2
+resources/views/components/hrm-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/info.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/inventory-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/party-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/people-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/product-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/purchase-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/section-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/settings-command-bar.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/success-message.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/ui/action-dropdown.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/ui/action-item.blade.php,Embedded or fragment,0,4,0,0
+resources/views/components/ui/alert.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/ui/badge.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/ui/button.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/ui/card.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/ui/input.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/ui/modal.blade.php,Embedded or fragment,0,3,0,0
+resources/views/components/ui/section-box.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/ui/select.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/ui/stat-card.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/ui/table-container.blade.php,Embedded or fragment,0,0,0,0
+resources/views/components/validation-error.blade.php,Embedded or fragment,0,1,0,0
+resources/views/components/warning-message.blade.php,Embedded or fragment,0,1,0,0
+resources/views/errors/404.blade.php,Standalone,0,0,0,0
+resources/views/errors/419.blade.php,Standalone,0,0,0,0
+resources/views/errors/500.blade.php,Standalone,0,0,0,0
+resources/views/errors/503.blade.php,Standalone,0,0,0,0
+resources/views/includes/session_message.blade.php,Embedded or fragment,0,4,0,0
+resources/views/install/step_1.blade.php,Standalone,0,0,0,0
+resources/views/install/step_2.blade.php,Standalone,0,0,0,0
+resources/views/install/step_3.blade.php,Standalone,0,5,0,0
+resources/views/install/step_4.blade.php,Standalone,0,0,0,0
+resources/views/vendor/translation/forms/search.blade.php,Embedded or fragment,0,1,0,0
+resources/views/vendor/translation/forms/select.blade.php,Embedded or fragment,0,1,0,0
+resources/views/vendor/translation/forms/text.blade.php,Embedded or fragment,0,1,0,0
+resources/views/vendor/translation/icons/globe.blade.php,Embedded or fragment,0,0,0,0
+resources/views/vendor/translation/icons/translate.blade.php,Embedded or fragment,0,0,0,0
+resources/views/vendor/translation/index.blade.php,backend.layout.main,1,15,0,0
+resources/views/vendor/translation/languages/create.blade.php,backend.layout.main,0,4,0,0
+resources/views/vendor/translation/languages/index.blade.php,backend.layout.main,1,13,0,0
+resources/views/vendor/translation/languages/translations/create.blade.php,translation::layout,0,3,0,0
+resources/views/vendor/translation/languages/translations/index.blade.php,backend.layout.main,1,4,0,2
+resources/views/vendor/translation/layout.blade.php,Standalone,0,1,0,0
+resources/views/vendor/translation/nav.blade.php,Embedded or fragment,0,0,0,0
+resources/views/vendor/translation/notifications.blade.php,Embedded or fragment,0,0,0,0
+resources/views/version_upgrade/index.blade.php,Embedded or fragment,0,4,0,0

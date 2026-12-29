@@ -13,7 +13,7 @@
 
 <x-product-command-bar active="products">
     @can('products-add')
-        <a href="{{route('products.create')}}" class="btn btn-info add-product-btn btn-icon"><i class="dripicons-plus"></i> {{__('db.add_product')}}</a>
+        <a href="{{route('products.create')}}" class="btn btn-info add-product-btn btn-icon"><i class="dripicons-plus"></i> {{ __('db.add_product') === 'add_product' ? 'Add product' : __('db.add_product') }}</a>
     @endcan
     @can('products-edit')
         @if(in_array('ecommerce',explode(',',$general_setting->modules)) )
