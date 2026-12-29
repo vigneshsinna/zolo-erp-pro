@@ -3,7 +3,8 @@
         display: none !important;
     }
     dialog.ld-bill-sheet {
-        width: 100vw;
+        box-sizing: border-box;
+        width: 100%;
         max-width: none;
         height: 100dvh;
         max-height: none;
@@ -99,10 +100,32 @@
         font-size: 10px;
     }
     .ld-sheet-loading {
-        min-height: 188px;
+        min-height: 48px;
         grid-column: 2;
         grid-row: 1;
-        padding: 16px;
+        padding: 10px;
+    }
+    .ld-sheet-loading.ld-starting {
+        min-height: 110px;
+    }
+    .ld-sheet-preview {
+        display: block;
+        color: var(--z-text-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .ld-sheet-row:has(.ld-sheet-loading:not([hidden])) .ld-sheet-side {
+        flex-direction: row;
+        justify-content: center;
+    }
+    .ld-sheet-row:has(.ld-sheet-loading:not([hidden])) .ld-sheet-side button,
+    html body.ld-sheet-bill #content > .z-license-banner {
+        display: none !important;
+    }
+    dialog.ld-bill-sheet > .z-license-banner {
+        margin: 0;
+        flex: none;
     }
     .ld-sheet-editor {
         grid-column: 2;

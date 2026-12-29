@@ -2,8 +2,40 @@
 // fixed IDs, selectpickers, row handlers, draft version and posting key.
 (() => {
     "use strict";
-    if (window.frameElement?.hasAttribute("data-lens-bill")) return;
     const config = document.currentScript.dataset;
+    const host = window.frameElement;
+    if (host?.hasAttribute("data-lens-bill")) {
+        // Only the first list read for this exact Sales editor can be shared.
+        // Version checks, saves, deletes, individual reads and retries use native transport.
+        const source = host.lensDraftSource;
+        if (source && source.scope === config.billScope) {
+            let consumed = false;
+            window.jQuery.ajaxTransport("+json", (options) => {
+                if (
+                    consumed ||
+                    options.type !== "GET" ||
+                    new URL(options.url, location.href).href !== source.url
+                )
+                    return;
+                consumed = true;
+                delete host.lensDraftSource;
+                let cancelled = false;
+                return {
+                    send(_, complete) {
+                        source.data.then((text) => {
+                            if (cancelled) return;
+                            if (text) complete(200, "OK", { text });
+                            else complete(503, "Draft list unavailable");
+                        });
+                    },
+                    abort() {
+                        cancelled = true;
+                    },
+                };
+            });
+        }
+        return;
+    }
     const byId = (id) => document.getElementById(id);
     const defaults = [
         "bill_date",
@@ -66,6 +98,31 @@
         // Share one pristine same-origin response for this sheet only. Never
         // serialize the live document, which may contain edits or linked items.
         let template;
+        const draftUrl = new URL(ws.adapter.baseUrl + "/drafts", location.href);
+        // Fetch once per visible group, concurrently with the form. Keep no
+        // draft data in browser storage. Later groups request current versions.
+        function readDrafts() {
+            return fetch(draftUrl, {
+                mode: "same-origin",
+                cache: "no-store",
+                redirect: "error",
+                headers: {
+                    Accept: "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            })
+                .then((response) => {
+                    if (
+                        !response.ok ||
+                        !response.headers
+                            .get("content-type")
+                            ?.includes("application/json")
+                    )
+                        throw Error("Unable to load drafts");
+                    return response.text();
+                })
+                .catch(() => null);
+        }
         async function loadForm() {
             const source = new URL(config.sales);
             source.searchParams.set("new", "1");
@@ -89,11 +146,21 @@
         // retains its selection, validation and draft version during scrolling.
         const visible = new IntersectionObserver(
             (entries) => {
+                let group;
                 for (const entry of entries) {
-                    if (!entry.isIntersecting) continue;
+                    // Earlier editors expand in this same callback. Recheck the
+                    // current bounds before starting a row pushed below the fold.
+                    if (
+                        !entry.isIntersecting ||
+                        entry.target.getBoundingClientRect().top >=
+                            list.getBoundingClientRect().bottom
+                    )
+                        continue;
                     visible.unobserve(entry.target);
                     const row = [...rows].find((r) => r.el === entry.target);
-                    row?.start();
+                    if (!row) continue;
+                    group ??= readDrafts();
+                    row.start(group);
                 }
             },
             { root: list }
@@ -104,6 +171,8 @@
         let closing = false;
         header.append(title, status, add, leave);
         dialog.append(header, shared, list);
+        const notice = document.querySelector("#content > .z-license-banner");
+        if (notice) header.after(notice.cloneNode(true));
         dialog.addEventListener("cancel", (e) => {
             e.preventDefault();
             exit();
@@ -249,6 +318,20 @@
                 "ld-sheet-loading",
                 tab?.partyName || "Loading bill…"
             );
+            const lines = tab?.snapshot?.form?.lines || [];
+            const first = lines[0]?.controls?.find(
+                (c) => c.name === "product_name_text[]"
+            )?.value;
+            if (first)
+                loading.append(
+                    node(
+                        "small",
+                        "ld-sheet-preview",
+                        first +
+                            (lines.length > 1 ? " +" + (lines.length - 1) : "")
+                    )
+                );
+            loading.setAttribute("role", "status");
             frame.id = "ld-editor-" + number;
             const row = {
                 number,
@@ -284,6 +367,7 @@
                 row.fit?.();
             }
             function unavailable() {
+                loading.classList.remove("ld-starting");
                 loading.hidden = false;
                 loading.textContent =
                     "Bill unavailable. Return to Sales and check this draft.";
@@ -421,8 +505,9 @@
                             ? "Own settings: " + hint
                             : "Show or hide bill details";
                         if (details.title !== label) details.title = label;
-                        const height =
-                            Math.ceil(bill.getBoundingClientRect().bottom) + 6;
+                        const height = Math.ceil(
+                            bill.getBoundingClientRect().bottom
+                        );
                         const target = Math.max(height, popup, 110) + "px";
                         if (frame.style.height !== target)
                             frame.style.height = target;
@@ -503,7 +588,13 @@
             };
             const url = new URL(config.sales);
             url.searchParams.set(row.draft ? "draft" : "new", row.draft || "1");
-            row.start = async () => {
+            row.start = async (data) => {
+                loading.classList.add("ld-starting");
+                frame.lensDraftSource = {
+                    scope: config.billScope,
+                    url: draftUrl.href,
+                    data,
+                };
                 try {
                     template ??= loadForm();
                     const html = await template;

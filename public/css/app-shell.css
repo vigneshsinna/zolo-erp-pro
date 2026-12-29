@@ -306,6 +306,30 @@ html.app-shell body.dark-mode #content .dataTables_wrapper.zolo-polished .dt-but
 }
 
 @media screen {
+    /* Vertical padding on the scrollport exposes moving rows outside sticky cells. */
+    html.app-shell #content .comm-fullwidth-register .comm-register-card {
+        margin: 0 6px 6px;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-kpi-strip {
+        margin: 5px 6px;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-table-filter-bar {
+        padding: 5px 8px;
+        gap: 6px;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-table-viewport {
+        padding: 0 6px !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .dataTables_wrapper > .row:first-child {
+        padding: 4px 2px !important;
+        margin: 0 !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .dataTables_wrapper > .dataTables_info {
+        padding: 4px 0 !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .dataTables_wrapper > .dataTables_paginate {
+        padding: 0 0 4px !important;
+    }
     html.app-shell #content .comm-table-viewport table.dataTable thead th {
         position: sticky !important;
         top: 0 !important;

@@ -50,13 +50,19 @@ const { chromium } = require("playwright"),
             await go("/sales");
             await p.setViewportSize({width:1113,height:625});
             const rows = p.locator(".ld-sheet-row");
+            await p.waitForSelector("#ld-sheet-open");
             const loads=[];
+            let draftReads=0;
+            p.on("request",r=>{
+                if (new URL(r.url()).pathname==="/commercial/sale/drafts" && r.method()==="GET") draftReads++;
+            });
             p.on("request", r=>{if(new URL(r.url()).pathname==="/sales" && r.method()==="GET")loads.push(r);});
             const editor = i => rows.nth(i).frameLocator("iframe");
             const ready = i => editor(i).locator("body.ld-sheet-bill").waitFor({state:"attached"});
             await p.click("#ld-sheet-open");
             await Promise.all([ready(0),ready(1)]);
             assert.equal(await p.locator(".ld-sheet-list").evaluate(el=>el.scrollTop),0);
+            assert.equal(draftReads,1,"Opening the first two rows shares one draft list");
             assert.equal(loads.length,1,"Reuse one pristine form for both bills");
             const keys=await p.locator(".ld-sheet-editor").evaluateAll(frames=>frames.slice(0,2).map(frame=>
                 frame.contentDocument.querySelector('#sale-entry-form [name="idempotency_key"]').value));
