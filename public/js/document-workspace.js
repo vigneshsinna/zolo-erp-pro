@@ -296,7 +296,12 @@
             for (const name of ['loadPurchaseToForm', 'loadSaleToForm']) {
                 const original = window[name];
                 if (typeof original !== 'function') continue;
-                window[name] = async function (id) { if (await workspace.leaveActive()) { workspace.detachNow(); return original.call(this, id); } };
+                // Preserve the requested view, duplicate or edit mode across the draft guard.
+                window[name] = async function (...args) {
+                    if (!(await workspace.leaveActive())) return;
+                    workspace.detachNow();
+                    return original.apply(this, args);
+                };
             }
         }
         return true;

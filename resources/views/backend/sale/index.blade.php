@@ -1758,7 +1758,6 @@
                             <th>{{__('db.Amount')}}</th>
                             <th>{{__('db.Paid By')}}</th>
                             <th>{{__('db.Payment Date')}}</th>
-                            <th>{{__('db.action')}}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -2259,7 +2258,7 @@
     $(function() {
         $('#multi-item-modal, #quick-create-item-modal, #row-detail-modal, #charges-drawer, #sale-details, #view-payment, #add-payment, #edit-payment, #add-delivery, #send-sms, #quick-create-category-modal, #quick-create-brand-modal, #quick-create-party-modal').appendTo('body');
         // Register "Add Payment": the bill's id and due amount (restored after the command-center redesign dropped it).
-        $(document).on('click', 'table.sale-list tbody .add-payment, #sale-table tbody .add-payment, .bill-payment-action.add-payment', function () {
+        $(document).on('click', 'table.sale-list tbody button.add-payment, #sale-table tbody button.add-payment, .bill-payment-action.add-payment', function () {
             var due = parseFloat($(this).data('due')) || 0, $form = $('#add-payment');
             var ref = $(this).data('reference') || '';
             var party = $(this).data('party') || '';
@@ -4476,18 +4475,63 @@
     }
 
     // --- Global Row Action Listeners for Full View Register (Single View Setup: View, Edit, Duplicate) ---
-    $(document).on('click', '#sale-table .btn-table-view, #sale-table button.view, #sale-table .view', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        var id = $(this).data('id');
-        if (!id) {
-            var tr = $(this).closest('tr');
-            var rowData = $('#sale-table').DataTable().row(tr).data();
-            id = rowData ? (rowData.id || (rowData.sale && rowData.sale[13])) : null;
+    // Resolve register actions against the button that opened the menu, even after paging.
+    $('#send-sms').on('show.bs.modal', function(event) {
+        const source = event.relatedTarget;
+        if (!source?.matches('#sale-table .send-sms')) return;
+        this.querySelector('form').reset();
+        for (const key of ['customer_id','reference_no','sale_status','payment_status']) {
+            this.querySelector('[name="'+key+'"]').value = source.getAttribute('data-'+key) || '';
         }
-        if (id) {
-            openSaleDetailsModal(id);
-        }
+    });
+
+    $(document).on('click', '#sale-table .get-payment, #sale-table .add-delivery', function() {
+        const payments = this.classList.contains('get-payment');
+        const id = this.dataset.id;
+        if (!/^\d+$/.test(id) || this.disabled) return;
+        const modal = $(payments ? '#view-payment' : '#add-delivery');
+        const url = payments ? @json(url('sales/getpayment')) : @json(url('delivery/create'));
+        const button = this;
+        button.disabled = true;
+        const message = $('<p role="status" class="p-2"></p>').text('Loading…');
+        modal.find('.modal-body').prepend(message);
+        const content = modal.find(payments ? '.payment-list' : 'form').hide();
+        modal.modal('show');
+        const request = $.getJSON(url+'/'+id);
+        modal.one('hidden.bs.modal', function(){
+            request.abort();
+            message.remove();
+        });
+        request.always(()=>{button.disabled=false;}).fail((xhr,reason)=>{
+            if(reason!=='abort') message.text('Unable to load this invoice. Close and retry.');
+        }).done(data=>{
+            if (!Array.isArray(data)) {
+                message.text('Unable to load this invoice.');
+                return;
+            }
+            if (payments) {
+                const body = content.find('tbody').empty();
+                if (!data[0]?.length) {
+                    message.text('No payments recorded for this invoice.');
+                    return;
+                }
+                data[0].forEach((date,i)=>{
+                    const row = $('<tr>').appendTo(body);
+                    for (const column of [0,1,10,2,3,15]) $('<td>').text(data[column]?.[i] ?? '—').appendTo(row);
+                });
+            } else {
+                content[0].reset();
+                content.find('#dr').text(data[0]);
+                content.find('#sr').text(data[1]);
+                content.find('#customer').text(data[5]);
+                const values = {sale_id:id,reference_no:data[0],status:data[2]||1,delivered_by:data[3],
+                    recieved_by:data[4],address:data[6],note:data[7],courier_id:data[8]};
+                for(const [name,value] of Object.entries(values)) content.find('[name="'+name+'"]').val(value ?? '');
+                content.find('.selectpicker').selectpicker('refresh');
+            }
+            message.remove();
+            content.show();
+        });
     });
 
     $(document).on('click', '#sale-table .btn-table-edit, #sale-table a[href*="/edit"]', function(e) {
@@ -5391,6 +5435,7 @@
         }
 
         // Show modal immediately with loading state
+        $('#sale-details-nongst-badge, #sale-details-convert-gst-btn').prop('hidden', true);
         $('#sale-details-ref-badge').text('Loading...');
         $('#sale-details-status-badge').text('...');
         $('#sale-details-date-text').text('');
@@ -5449,14 +5494,11 @@
                 var editUrl = "{{ url('sales') }}/" + s.id + "/edit";
                 $('#sale-details-edit-btn').attr('href', editUrl);
 
-                var isNon = s.is_non_gst || (s.attributes_json && s.attributes_json.is_non_gst) || (s.tax_snapshot_json && s.tax_snapshot_json.is_non_gst) || (s.attributes_json && s.attributes_json.bill_type === 'non_gst');
-                if (isNon && !s.reversed_at) {
-                    $('#sale-details-nongst-badge').show();
-                    $('#sale-details-convert-gst-btn').data('id', s.id).data('ref', s.reference_no).show();
-                } else {
-                    $('#sale-details-nongst-badge').hide();
-                    $('#sale-details-convert-gst-btn').hide();
-                }
+                const isNon = [s.is_non_gst, s.attributes_json?.is_non_gst, s.tax_snapshot_json?.is_non_gst]
+                    .some(value => value === true || Number(value) === 1) || s.attributes_json?.bill_type === 'non_gst';
+                $('#sale-details-nongst-badge, #sale-details-convert-gst-btn')
+                    .prop('hidden', !isNon || !!s.reversed_at).toggle(isNon && !s.reversed_at);
+                $('#sale-details-convert-gst-btn').data('id', s.id).data('ref', s.reference_no);
 
                 // Customer Card
                 var c = s.customer || {};

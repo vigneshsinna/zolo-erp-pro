@@ -168,49 +168,24 @@ class DeliveryController extends Controller
         echo json_encode($json_data);
     }
 
-    public function create($id){
-        abort_unless(DB::table('sales')->where('id', $id)->whereNull('deleted_at')->exists(), 404);
-        $lims_delivery_data = Delivery::where('sale_id', $id)->first();
-        if($lims_delivery_data){
-            $customer_sale = DB::table('sales')->join('customers', 'sales.customer_id', '=', 'customers.id')->where('sales.id', $id)->whereNull('sales.deleted_at')->select('sales.reference_no','customers.name')->get();
+    public function create($id)
+    {
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $sale = Sale::visibleIn($context)->whereNull('deleted_at')->findOrFail($id);
+        $customer = Customer::forCompany($context)->findOrFail($sale->customer_id);
+        $delivery = Delivery::forCompany($context)->where('sale_id', $sale->id)->first();
+        $shipping = array_intersect(['ecommerce', 'restaurant'], explode(',', (string) config('addons')));
+        $address = $shipping
+            ? [$sale->shipping_address, $sale->shipping_city, $sale->shipping_country]
+            : [$customer->address, $customer->city, $customer->country];
 
-            $delivery_data[] = $lims_delivery_data->reference_no;
-            $delivery_data[] = $customer_sale[0]->reference_no;
-            $delivery_data[] = $lims_delivery_data->status;
-            $delivery_data[] = $lims_delivery_data->delivered_by;
-            $delivery_data[] = $lims_delivery_data->recieved_by;
-            $delivery_data[] = $customer_sale[0]->name;
-            $delivery_data[] = $lims_delivery_data->address;
-            $delivery_data[] = $lims_delivery_data->note;
-            $delivery_data[] = $lims_delivery_data->courier_id;
-        }
-        else{
-            if(in_array('ecommerce', explode(',',config('addons'))) || in_array('restaurant', explode(',',config('addons')))) {
-                $customer_sale = DB::table('sales')->join('customers', 'sales.customer_id', '=', 'customers.id')->where('sales.id', $id)->whereNull('sales.deleted_at')->select('sales.reference_no','customers.name', 'sales.shipping_address', 'sales.shipping_city', 'sales.shipping_country')->get();
-    
-                $delivery_data[] = 'Assigned on save';
-                $delivery_data[] = $customer_sale[0]->reference_no;
-                $delivery_data[] = '';
-                $delivery_data[] = '';
-                $delivery_data[] = '';
-                $delivery_data[] = $customer_sale[0]->name;
-                $delivery_data[] = $customer_sale[0]->shipping_address.' '.$customer_sale[0]->shipping_city.' '.$customer_sale[0]->shipping_country;
-                $delivery_data[] = '';
-            }else{
-            
-                $customer_sale = DB::table('sales')->join('customers', 'sales.customer_id', '=', 'customers.id')->where('sales.id', $id)->whereNull('sales.deleted_at')->select('sales.reference_no','customers.name', 'customers.address', 'customers.city', 'customers.country')->get();
-    
-                $delivery_data[] = 'Assigned on save';
-                $delivery_data[] = $customer_sale[0]->reference_no;
-                $delivery_data[] = '';
-                $delivery_data[] = '';
-                $delivery_data[] = '';
-                $delivery_data[] = $customer_sale[0]->name;
-                $delivery_data[] = $customer_sale[0]->address.' '.$customer_sale[0]->city.' '.$customer_sale[0]->country;
-                $delivery_data[] = '';
-            }
-        }
-        return $delivery_data;
+        return [
+            $delivery?->reference_no ?? 'Assigned on save', $sale->reference_no,
+            $delivery?->status ?? '', $delivery?->delivered_by ?? '', $delivery?->recieved_by ?? '',
+            $customer->name, $delivery?->address ?? implode(' ', array_filter($address)),
+            $delivery?->note ?? '', $delivery?->courier_id,
+        ];
     }
 
     public function store(Request $request)
