@@ -354,6 +354,17 @@
         if (!box || dialog.open || !box.getClientRects().length) return;
         const message = box.innerText.trim();
         if (!message) return;
+        if (/Check the Delivery income mapping/i.test(message)) {
+            show("Delivery income setup", message);
+            const link = document.createElement("a");
+            link.className = "btn btn-primary";
+            link.href = config.mappings;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.textContent = "Open account mappings in new tab";
+            actions.append(link);
+            return;
+        }
         if (/Set up GST delivery/i.test(message) && window.lensDeskRecovery.delivery) {
             window.lensDeskRecovery.delivery();
             return;

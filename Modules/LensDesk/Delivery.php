@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\LensDesk;
 
 use App\Models\Product;
+use App\Services\Commercial\PostingAccounts;
 use App\Services\ERP\CompanyWriteGuard;
 use App\Services\ERP\ProductMasterService;
 use App\Services\Platform\CompanyContextResolver;
@@ -90,6 +91,13 @@ final class Delivery extends \App\Http\Controllers\CommercialController
         if (!$service || !$service->tax_category_id || !$service->hsn_code) {
             throw ValidationException::withMessages(['shipping_cost' =>
                 'Set up GST delivery with an approved SAC and tax category before saving.']);
+        }
+        // Report missing delivery mapping during review, before attempting a journal.
+        try {
+            app(PostingAccounts::class)->account('shipping_income', $ctx, (int) $request->user()->id);
+        } catch (ValidationException | \InvalidArgumentException) {
+            throw ValidationException::withMessages(['shipping_cost' =>
+                'Check the Delivery income mapping. An administrator must map freight to one active revenue leaf account, then review this bill again.']);
         }
         $hits = array_keys(array_filter($items, fn ($line) => (int) ($line['product_id'] ?? 0) === $service->id));
         if ($hits) {

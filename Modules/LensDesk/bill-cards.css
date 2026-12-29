@@ -1,0 +1,341 @@
+@media screen {
+    .ld-lines,
+    #ld-extra,
+    .ld-common,
+    body.ld-cards #z-bill-details,
+    body:has(.ld-small) #z-bill-details {
+        display: none !important;
+    }
+    body.ld-cards #ld-cards {
+        background: var(--z-primary-soft) !important;
+        color: var(--z-primary-text) !important;
+    }
+    body.ld-cards #comm-entry-workspace {
+        position: relative;
+    }
+    body.ld-cards #document-tabs {
+        background: var(--z-secondary-soft, var(--z-success-soft));
+        border: 1px solid var(--z-secondary-light, var(--z-success-border));
+        border-radius: var(--z-radius-sm);
+        padding: 4px;
+        min-height: 38px;
+        gap: 4px;
+    }
+    body.ld-cards #document-tab-list {
+        min-width: 0;
+        overflow: auto;
+    }
+    body.ld-cards #document-tabs .document-tab {
+        background: var(--z-surface);
+        border: 1px solid var(--z-border-strong);
+        border-radius: var(--z-radius-sm);
+        color: var(--z-text);
+    }
+    body.ld-cards #document-tabs .document-tab.is-active {
+        background: var(--z-primary);
+        border-color: var(--z-primary);
+    }
+    body.ld-cards
+        #document-tabs
+        .is-active
+        :is(.document-tab-open, .document-tab-close) {
+        color: var(--z-primary-contrast) !important;
+    }
+    body.ld-cards #document-tabs .document-tab-open {
+        color: var(--z-text);
+    }
+    body.ld-cards #document-tabs .document-tab-text {
+        overflow-wrap: anywhere;
+    }
+    body.ld-cards #document-tab-add {
+        order: -1;
+    }
+    body.ld-cards #document-tab-status {
+        font-size: var(--z-label-size, 12px);
+    }
+    body.ld-cards #sale-entry-form {
+        min-height: 0;
+        overflow-y: auto !important;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields {
+        display: flex !important;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: end;
+        flex: none !important;
+        padding: 6px !important;
+        max-height: min(38dvh, 19rem);
+        overflow-y: auto;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        .fields-compact-row {
+        display: contents !important;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field] {
+        flex: 1 1 126px !important;
+        min-width: 0 !important;
+        width: auto !important;
+        max-width: none !important;
+        order: 4;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="customer_id"] {
+        order: 2;
+        flex: 2 1 190px !important;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        :is(
+            [data-bill-field="payment_mode"],
+            [data-bill-field="bill_mode"],
+            [data-bill-field="customer_order_no"]
+        ) {
+        order: 2;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        :is(
+            [data-bill-field="bill_date"],
+            [data-bill-field="entry_date"],
+            [data-bill-field="series_id"],
+            [data-bill-field="warehouse_id"],
+            [data-bill-field="biller_id"]
+        ) {
+        order: 0;
+    }
+    body.ld-cards .ld-common {
+        display: block !important;
+        color: var(--z-secondary, var(--z-primary-text));
+        align-self: center;
+    }
+    body.ld-cards .doc-primary-fields::before {
+        content: "";
+        flex-basis: 100%;
+        order: 1;
+        border-top: 1px solid var(--z-border);
+    }
+    body:is(.ld-cards, :has(.ld-small)) #ld-extra {
+        display: inline-flex !important;
+        order: 3;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form:not(.ld-expanded)
+        .doc-primary-fields
+        [data-bill-field]:not(
+            [data-bill-field="bill_date"],
+            [data-bill-field="entry_date"],
+            [data-bill-field="series_id"],
+            [data-bill-field="warehouse_id"],
+            [data-bill-field="biller_id"],
+            [data-bill-field="customer_id"],
+            [data-bill-field="bill_mode"],
+            [data-bill-field="payment_mode"],
+            [data-bill-field="customer_order_no"],
+            [data-bill-required="1"],
+            :has(.is-invalid, [aria-invalid="true"])
+        ) {
+        display: none !important;
+    }
+    html body:is(.ld-cards, :has(.ld-small)) #sale-entry-form .items-container {
+        flex: 1 0 245px !important;
+        min-height: 245px !important;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .items-container
+        > .table-responsive {
+        min-height: 0 !important;
+        height: auto !important;
+    }
+    body:has(#ld-cards) #comm-split-grid .desk-bill-list-panel {
+        background-color: var(
+            --z-secondary-soft,
+            var(--z-success-soft)
+        ) !important;
+    }
+    body:has(#ld-cards) .command-center-nav {
+        overflow-x: auto;
+        flex-wrap: nowrap !important;
+    }
+    body:has(#ld-cards) .command-center-nav > * {
+        flex-shrink: 0;
+    }
+}
+@media screen and (min-width: 1200px) {
+    body.ld-cards #comm-entry-workspace {
+        padding-inline-start: 180px !important;
+    }
+    body.ld-cards #document-tabs {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 0;
+        width: 174px;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 8px;
+    }
+    body.ld-cards #document-tab-list {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+    body.ld-cards #document-tabs .document-tab {
+        height: auto;
+        min-height: 52px;
+        flex: none;
+        max-width: none;
+    }
+    body.ld-cards .document-tab-text {
+        white-space: normal;
+        text-align: start;
+    }
+    body.ld-cards #document-tab-status {
+        white-space: normal;
+    }
+    body.ld-cards #document-tabs .document-tab-open {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        flex: 1;
+    }
+    body.ld-cards #document-tabs .ld-lines {
+        display: block !important;
+        text-align: start;
+        grid-column: 2;
+        font-size: 11px;
+    }
+    body.ld-cards #document-tab-list {
+        overflow-y: auto;
+        min-height: 0;
+    }
+    body.ld-cards #document-tabs .document-tab.has-conflict {
+        border-color: var(--z-warning);
+    }
+    body.ld-cards #document-tabs .document-tab-open:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+}
+@media screen and (max-width: 1199px), screen and (max-height: 700px) {
+    html body:has(#ld-cards) #sale-entry-form .items-section-header {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        justify-content: start !important;
+        padding: 4px !important;
+    }
+    body:has(#ld-cards) .items-section-header > * {
+        flex: none !important;
+        flex-wrap: nowrap !important;
+    }
+    body.ld-cards #document-tab-status:empty {
+        display: none;
+    }
+}
+
+@media screen {
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="items_nature"] {
+        flex-basis: 195px !important;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="party_details"] {
+        flex-basis: 290px !important;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        #party-info-card {
+        max-width: 100%;
+        overflow-x: auto;
+    }
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form
+        .doc-primary-fields
+        #bill-field-tax-slot {
+        order: 4;
+    }
+    html body.ld-cards #sale-entry-form .doc-primary-fields::after {
+        content: "";
+        flex-basis: 100%;
+        order: 3;
+    }
+    html
+        body.ld-cards
+        #sale-entry-form:not(.ld-expanded)
+        .doc-primary-fields::after {
+        display: none;
+    }
+}
+@media screen and (max-width: 650px) {
+    html
+        body:is(.ld-cards, :has(.ld-small))
+        #sale-entry-form:not(.ld-expanded)
+        .doc-primary-fields
+        :is(
+            [data-bill-field="entry_date"],
+            [data-bill-field="series_id"],
+            [data-bill-field="biller_id"],
+            [data-bill-field="customer_order_no"],
+            #bill-field-tax-slot
+        ) {
+        display: none !important;
+    }
+    body.ld-cards .ld-common {
+        display: none !important;
+    }
+    body:is(.ld-cards, :has(.ld-small)) #ld-billing {
+        flex-wrap: nowrap !important;
+        white-space: nowrap;
+        overflow-x: auto;
+    }
+    body:is(.ld-cards, :has(.ld-small)) #ld-billing > * {
+        flex: none;
+    }
+    body.ld-cards #document-tab-status {
+        max-width: 20vw;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media screen {
+    /* Keep both eyes visible on short laptops. Wrap only when the cell needs it. */
+    html body:is(.ld-cards,:has(.ld-small)) #sale-entry-form .optical-rx-strip {
+        flex-wrap: wrap !important;
+        gap: 3px;
+    }
+    html body:is(.ld-cards,:has(.ld-small)) #sale-entry-form .optical-rx-strip .form-control {
+        flex: 1 0 auto !important;
+        min-width: 0 !important;
+        width: 50px !important;
+        padding-inline: 2px !important;
+    }
+    html body:is(.ld-cards,:has(.ld-small)) #sale-entry-form .optical-rx-strip :is(.row-lr,.row-axis) {
+        width: 38px !important;
+    }
+}
