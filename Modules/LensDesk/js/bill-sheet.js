@@ -2,6 +2,7 @@
 // fixed IDs, selectpickers, row handlers, draft version and posting key.
 (() => {
     "use strict";
+    if (window.frameElement?.hasAttribute("data-lens-bill")) return;
     const config = document.currentScript.dataset;
     const byId = (id) => document.getElementById(id);
     const defaults = [
@@ -33,7 +34,6 @@
             form.dataset.ordersMode === "1"
         )
             return;
-        if (window.frameElement?.hasAttribute("data-lens-bill")) return;
         const params = new URLSearchParams(location.search);
         const bills = document.querySelector(
             '.command-center-nav [data-nav-tab="bills"]'
@@ -292,9 +292,6 @@
                     if (!row.draft && editor.activeDraftId())
                         return unavailable();
                     row.ws = editor;
-                    frame.inert = false;
-                    loading.hidden = true;
-                    details.disabled = false;
                     const get = (id) => d.getElementById(id);
                     const bill = get("sale-entry-form");
                     const fields = bill.querySelector(".doc-primary-fields");
@@ -352,6 +349,11 @@
                         editor.markClean();
                     }
                     bill.addEventListener("invalid", () => expand(true), true);
+                    // The native form focuses newly inserted item rows. Keep background
+                    // editors inert through initialization so they cannot steal the cursor.
+                    frame.inert = false;
+                    loading.hidden = true;
+                    details.disabled = false;
                     const resize = () => {
                         const full = !!d.querySelector(
                             "dialog[open],.modal.show,.modal.in,.swal2-container,.modal-backdrop"

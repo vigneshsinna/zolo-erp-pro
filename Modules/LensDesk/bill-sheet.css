@@ -103,10 +103,10 @@
         width: 100%;
         height: 145px;
         border: none;
-        visibility: hidden;
+        display: none !important;
     }
     .ld-sheet-loading[hidden] + .ld-sheet-editor {
-        visibility: visible;
+        display: block !important;
     }
     .ld-overlay .ld-sheet-editor {
         position: fixed;

@@ -54,6 +54,7 @@ const { chromium } = require("playwright"),
             const ready = i => editor(i).locator("body.ld-sheet-bill").waitFor({state:"attached"});
             await p.click("#ld-sheet-open");
             await Promise.all([ready(0),ready(1)]);
+            assert.equal(await p.locator(".ld-sheet-list").evaluate(el=>el.scrollTop),0);
             const second = await rows.nth(1).boundingBox();
             assert.ok(second.y+second.height<=625);
             const count = await rows.count();
