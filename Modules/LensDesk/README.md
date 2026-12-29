@@ -6,6 +6,8 @@ LensDesk adds a single-customer order form to optical branches. The existing Fas
 
 The compact order sheet pairs customer with brand, product with type, and rate with discount. Choose Wide columns for the original layout. Focus frees space on small screens.
 
+On screens up to 1440 pixels wide or 820 pixels high, LensDesk opens in Focus for Sales, Delivery Challans, Dues, Lens Stock and both order forms. Use Exit focus or Escape to restore navigation. Bill list opens the register alongside the bill. Wide item tables scroll within the form on phones.
+
 Sales Bill remembers a cashier's explicit GST or Non-GST choice per company and customer in this browser. New customers default to GST. Registration details alone never switch tax off. Check the selected mode before saving. Shipping and delivery extras use the existing Shipping Income account together and the bill note records the split. Use service lines for unrelated charges.
 
 GST delivery needs a company service with code LD-DELIVERY. On first review an operator with product creation permission can enter the accountant-approved SAC, category, group and unit. The ERP calculates tax on one service line. LensDesk allocates its net amount to Shipping Income before posting the voucher. Non-GST bills use the standard shipping field.
