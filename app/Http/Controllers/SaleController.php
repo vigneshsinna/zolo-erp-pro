@@ -276,9 +276,9 @@ class SaleController extends Controller
             ->get(['id', 'name', 'code'])->keyBy('id');
         $units = Unit::forCompany($context)->whereKey($lims_product_sale_data->pluck('sale_unit_id')->all())
             ->get(['id', 'unit_code', 'unit_name'])->keyBy('id');
-        $batches = ProductBatch::where('company_id', $context->companyId)
-            ->whereKey($lims_product_sale_data->pluck('product_batch_id')->filter()->all())
-            ->get(['id', 'expired_date', 'batch_no'])->keyBy('id');
+        $batchIds = $lims_product_sale_data->pluck('product_batch_id')->filter()->unique();
+        $batches = $batchIds->isEmpty() ? collect() : ProductBatch::where('company_id', $context->companyId)
+            ->whereKey($batchIds->all())->get(['id', 'expired_date', 'batch_no'])->keyBy('id');
         $items = [];
         foreach ($lims_product_sale_data as $ps) {
             $product = $products->get($ps->product_id);
