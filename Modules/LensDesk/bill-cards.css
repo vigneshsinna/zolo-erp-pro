@@ -322,3 +322,20 @@
         overflow-wrap: anywhere;
     }
 }
+
+@media screen {
+    /* Keep both eyes visible on short laptops. Wrap only when the cell needs it. */
+    html body:is(.ld-cards,:has(.ld-small)) #sale-entry-form .optical-rx-strip {
+        flex-wrap: wrap !important;
+        gap: 3px;
+    }
+    html body:is(.ld-cards,:has(.ld-small)) #sale-entry-form .optical-rx-strip .form-control {
+        flex: 1 0 auto !important;
+        min-width: 0 !important;
+        width: 50px !important;
+        padding-inline: 2px !important;
+    }
+    html body:is(.ld-cards,:has(.ld-small)) #sale-entry-form .optical-rx-strip :is(.row-lr,.row-axis) {
+        width: 38px !important;
+    }
+}

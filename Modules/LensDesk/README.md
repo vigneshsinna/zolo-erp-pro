@@ -94,7 +94,7 @@ The browser test renders module Blade views in a minimal shell with the real Def
 
 In Sales, choose **Bill cards** to switch from the standard draft tabs. Choose **Draft tabs** to switch back. The preference uses the company and user in this browser. The teal panel lists separate ERP drafts and becomes a horizontal strip on narrower screens. Only the selected bill is editable. **Details** reveals the extra fields enabled in Bill Fields, including wearer information. Small screens start with the extra fields collapsed.
 
-**New bill** or F2 carries the current bill date, entry date, series, warehouse and biller into the next blank draft. Check these defaults before saving. Opening an existing draft restores its own values. Customers, delivery, GST and item details remain per bill. Review and save each bill individually. Order-linked entry retains the standard order workflow.
+**New bill** or F2 carries the current bill date, entry date, series, warehouse and biller into the next blank draft. Check these defaults before saving. Opening an existing draft restores its own values. Customers, delivery, GST and item details remain per bill. Review and save each bill individually. Order-linked bills keep their original lines and references in either view.
 
 For taxable delivery, configure the approved delivery service and map **Delivery income** (freight) to an active revenue leaf in the same company. A missing mapping stops review and offers a link to the mapping screen. No accounts are automatically assigned.
 

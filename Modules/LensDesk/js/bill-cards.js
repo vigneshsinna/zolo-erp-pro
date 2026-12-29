@@ -18,8 +18,6 @@
             [
                 "returns",
                 "orders",
-                "sales_order_id",
-                "delivery_challan_id",
                 "edit",
             ].some((k) => params.get(k)) ||
             params.get("view") === "orders" ||
@@ -123,10 +121,7 @@
             const editable =
                 !entry.classList.contains("is-view-mode") &&
                 !byId("edit-sale-id")?.value &&
-                form.dataset.ordersMode !== "1" &&
-                !form.querySelector(
-                    '[name="sales_order_id"][value]:not([value=""])'
-                );
+                form.dataset.ordersMode !== "1";
             const on = cards && editable;
             if (on && tabs.parentElement !== entry) entry.prepend(tabs);
             if (!on && tabs.parentElement === entry) marker.after(tabs);

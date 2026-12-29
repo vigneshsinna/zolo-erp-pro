@@ -254,6 +254,13 @@ const { chromium } = require("playwright"),
         );
         const exitFocus = p.getByRole("button", { name: "Exit focus", exact: true });
         await exitFocus.waitFor();
+        if (process.env.LENS_DESK_TEST_CARDS === "1") {
+            await p.setViewportSize({width:1113,height:625});
+            await p.click("#ld-cards");
+            await p.waitForFunction(()=>document.body.classList.contains("ld-cards") &&
+                document.querySelector("#sale-entry-form .items-container > .table-responsive").clientHeight >= 200);
+            assert.equal(await p.locator("tr[data-order-item-id]").count(),2);
+        }
         for (const [width, height] of [[1024,640],[1280,720],[1366,768],[390,844]]) {
             await p.setViewportSize({width,height});
             await p.waitForFunction(() => {
