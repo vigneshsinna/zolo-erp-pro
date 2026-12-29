@@ -80,6 +80,22 @@
             arrow.textContent = open ? "▴ Less" : "▾ Details";
             arrow.setAttribute("aria-expanded", String(open));
         }
+        // Each draft has two independently focusable buttons (open and discard).
+        // A tablist cannot contain the discard buttons, so expose an ordinary list.
+        const list = byId("document-tab-list");
+        function labelDrafts() {
+            list.setAttribute("role", "list");
+            for (const item of list.querySelectorAll(".document-tab")) {
+                item.setAttribute("role", "listitem");
+                const open = item.querySelector(".document-tab-open");
+                open.removeAttribute("role");
+                open.removeAttribute("aria-selected");
+                open.setAttribute(
+                    "aria-current",
+                    String(item.classList.contains("is-active"))
+                );
+            }
+        }
         function describeCards() {
             for (const card of tabs.querySelectorAll(".document-tab")) {
                 const tab = workspace.tabs.find(
@@ -140,7 +156,26 @@
                 fields.classList.add("ld-small");
             } else fields.classList.remove("ld-small");
             expand(folded.get(current()) === false);
-            if (on) describeCards();
+            labelDrafts();
+            if (on) {
+                describeCards();
+                const active = list.querySelector(".is-active");
+                if (active) {
+                    const box = active.getBoundingClientRect();
+                    const area = list.getBoundingClientRect();
+                    if (
+                        box.top < area.top ||
+                        box.bottom > area.bottom ||
+                        box.left < area.left ||
+                        box.right > area.right
+                    ) {
+                        active.scrollIntoView({
+                            block: "nearest",
+                            inline: "nearest",
+                        });
+                    }
+                }
+            }
         }
         mode.onclick = () => {
             cards = !cards;
