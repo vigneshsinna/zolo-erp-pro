@@ -477,6 +477,42 @@
         initSearchablePicker(brandSel, 'All Brands');
         initSearchablePicker(typeSel, 'All Types');
 
+        // Keep the picker blank until an operator confirms a current ERP option.
+        if (initialData && initialData.matches) {
+            var pickers = { customer_id: custSel, product_type_id: typeSel, brand_id: brandSel };
+            Object.keys(pickers).forEach(function (field) {
+                var picker = pickers[field];
+                var match = initialData.matches[field];
+                if (!picker || picker.value || !match || match.status !== 'needs_confirmation') return;
+                var choices = document.createElement('div');
+                choices.className = 'small mt-1';
+                match.candidates.forEach(function (item) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'btn btn-sm btn-outline-primary mr-1 mb-1';
+                    btn.textContent = 'Use ' + [item.name, item.city, '#' + item.id].filter(Boolean).join(' · ');
+                    btn.title = item.reason || 'Verify against the original';
+                    btn.addEventListener('click', function () {
+                        var current = Array.from(picker.options).find(function (opt) { return opt.value === String(item.id); });
+                        if (!current || current.disabled) {
+                            btn.disabled = true;
+                            btn.textContent = 'Unavailable · choose manually';
+                            return;
+                        }
+                        picker.value = current.value;
+                        refreshPicker(picker);
+                        picker.dispatchEvent(new Event('change', { bubbles: true }));
+                    });
+                    choices.appendChild(btn);
+                });
+                picker.addEventListener('change', function () {
+                    choices.hidden = !!picker.value;
+                    picker.classList.toggle('oos-cell-uncertain', !picker.value);
+                });
+                picker.closest('td').appendChild(choices);
+            });
+        }
+
         var presetProduct = (initialData && initialData.product_id) ? {
             id: initialData.product_id,
             text: initialData.product_text || ('Product #' + initialData.product_id),

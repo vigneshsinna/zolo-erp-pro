@@ -10,6 +10,27 @@ use Illuminate\Support\Str;
 /** Intake precedes a reviewed process. It can collect evidence but grants no action. */
 final class BatchIntake
 {
+    public const ORDER = 'sales_order.create.v1';
+
+    public static function action(array $intake): string
+    {
+        return ($intake['goal'] ?? '') === 'sales_order' ? self::ORDER : 'sales_invoice.create.v1';
+    }
+
+    /** Only explicit user instructions may add a purchasing goal to a sales register. */
+    public static function requestsShortage(string $instruction): bool
+    {
+        return (bool) preg_match('/^(?:please )?(?:create|prepare|draft) sales orders?(?: for (?:these|the) customers)?[.,;]? if stock is insufficient,? (?:prepare|draft) (?:a )?(?:purchase order|po) for (?:the )?shortage[.]?$/iD',
+            preg_replace('/\s+/', ' ', trim($instruction)));
+    }
+
+    public static function orderOnly(string $instruction): bool
+    {
+        if (self::requestsShortage($instruction)) return true;
+
+        return preg_match('/\borders?\b/i', $instruction) && !preg_match('/\b(?:invoices?|bills?|purchase)\b/i', $instruction);
+    }
+
     public static function enabled(int $companyId): bool
     {
         return config('erp_ai.guided_workflows', false)
@@ -25,6 +46,7 @@ final class BatchIntake
             || preg_match('/\b(?:only|do not|don.t|without|read.only)\b/i', $instruction)) {
             return [];
         }
+        $orderOnly = self::orderOnly($instruction);
         $children = [];
         foreach (array_keys($rows) as $index) {
             $children['row-'.$index] = ['id' => (string) Str::uuid(), 'revision' => 1, 'state' => 'resolving'];
@@ -49,8 +71,8 @@ final class BatchIntake
         }
 
         return ['intake' => [
-            'source' => $source, 'version' => 1,
-            'goal' => preg_match('/\b(?:invoices?|bills?)\b/i', $instruction) ? 'invoice' : 'process',
+            'source' => $source, 'version' => 1, 'procure_shortage' => self::requestsShortage($instruction),
+            'goal' => preg_match('/\b(?:invoices?|bills?)\b/i', $instruction) ? 'invoice' : ($orderOnly ? 'sales_order' : 'process'),
             'rows' => $children, 'dependencies' => $dependencies,
             'waiting' => [],
         ]];

@@ -114,6 +114,8 @@ final class PreparePurchaseBill implements Tool
                 ->description('Optional bill remarks or notes'),
             'task_id' => $schema->string()
                 ->description('Optional active workflow task ID to resume an existing session'),
+            'expected_revision' => $schema->integer()
+                ->description('Current task revision from the server when resuming a purchase bill draft'),
         ];
     }
 
@@ -126,7 +128,16 @@ final class PreparePurchaseBill implements Tool
         }
 
         $args = $request->all();
+        if (\App\Ai\Planning\PurchaseBillIntake::enabled($this->principal->companyId, 'purchase_bill.create.v1')) {
+            $id = $args['task_id'] ?? null;
+            $revision = $args['expected_revision'] ?? null;
+            unset($args['task_id'], $args['expected_revision']);
+            return json_encode(app(\App\Ai\Services\ActionPreparationService::class)->prepare(
+                $this->principal, 'purchase_bill.create.v1', $args, $id, $revision, 'sdk',
+                threadId: $this->principal->threadId), JSON_THROW_ON_ERROR);
+        }
 
+        unset($args['expected_revision']);
         $context = new CompanyContext(
             $this->principal->companyId,
             $this->principal->branchId,

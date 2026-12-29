@@ -458,7 +458,11 @@
                             $('#chat-messages').empty();
                             if (res.messages && res.messages.length > 0) {
                                 res.messages.forEach(function (msg) {
-                                    appendMessage(msg.role, msg.content, msg.sources, msg.warnings, msg.facts);
+                                    appendMessage(msg.role, msg.content, msg.sources, msg.warnings, msg.facts, null, {
+                                        run_id: msg.run_id || null,
+                                        trace_id: msg.trace_id || null,
+                                        feedback: msg.feedback || null,
+                                    });
                                 });
                             } else {
                                 $('#chat-messages').html(welcomeMarkup);
@@ -597,7 +601,7 @@
                 }
 
                 // Append Message helper
-                function appendMessage(role, text, sources, warnings, facts, attachments) {
+                function appendMessage(role, text, sources, warnings, facts, attachments, meta) {
                     if (role === 'assistant' && window.zoloAiConversation && Array.isArray(facts)) {
                         facts = facts.filter(function (fact) {
                             if (fact.tool === 'workflow.clarification.v1' && (fact.data?.task_id || fact.data?.batch_task_id || window.zoloAiMultimodalConfig?.guidedDialogue)) {
@@ -1920,6 +1924,88 @@
                         bubble.append(warnDiv);
                     }
 
+                    // Governed Feedback Bar & Trace Reference (assistant replies with run_id)
+                    if (!isUser && meta && meta.run_id) {
+                        const fbBar = $('<div class="ai-feedback-bar"></div>').attr('data-run-id', meta.run_id);
+                        const upBtn = $('<button type="button" class="ai-feedback-btn js-ai-fb-up" aria-label="Mark response helpful"><i class="dripicons-thumbs-up"></i> Helpful</button>');
+                        const downBtn = $('<button type="button" class="ai-feedback-btn js-ai-fb-down" aria-label="Report issue with response"><i class="dripicons-thumbs-down"></i> Needs work</button>');
+                        const statusSpan = $('<span class="js-ai-fb-status small"></span>');
+                        const traceRef = String(meta.trace_id || meta.run_id).slice(0, 8);
+                        const traceBadge = $('<span class="ai-feedback-trace"></span>').text('Trace: ' + traceRef);
+
+                        if (meta.feedback && meta.feedback.rating === 'positive') {
+                            upBtn.addClass('is-active');
+                            statusSpan.text('Thanks for the feedback');
+                        } else if (meta.feedback && meta.feedback.rating === 'negative') {
+                            downBtn.addClass('is-active');
+                            statusSpan.text('Reported (' + (meta.feedback.category || 'other') + ')');
+                        }
+
+                        const reasonPanel = $('<div class="ai-feedback-panel" hidden></div>');
+                        const catSelect = $('<select class="form-control form-control-sm js-ai-fb-category" aria-label="Issue category">' +
+                            '<option value="wrong_numbers">Wrong numbers</option>' +
+                            '<option value="wrong_tool_or_route">Wrong tool or route</option>' +
+                            '<option value="missing_context">Missing context</option>' +
+                            '<option value="slow_or_timeout">Slow or timeout</option>' +
+                            '<option value="unclear_format">Unclear format</option>' +
+                            '<option value="other">Other</option>' +
+                            '</select>');
+                        const noteInput = $('<input type="text" class="form-control form-control-sm js-ai-fb-note" maxlength="500" placeholder="Optional note (no passwords/PII)">');
+                        const submitFbBtn = $('<button type="button" class="btn btn-sm btn-primary js-ai-fb-submit">Submit</button>');
+                        reasonPanel.append(catSelect, noteInput, submitFbBtn);
+
+                        upBtn.on('click', function () {
+                            $.ajax({
+                                url: '{{ route("ai.feedback.store") }}',
+                                method: 'POST',
+                                headers: headers,
+                                contentType: 'application/json',
+                                data: JSON.stringify({ run_id: meta.run_id, rating: 'positive', category: 'accurate' }),
+                                success: function () {
+                                    upBtn.addClass('is-active');
+                                    downBtn.removeClass('is-active');
+                                    reasonPanel.prop('hidden', true);
+                                    statusSpan.text('Thanks for the feedback');
+                                },
+                                error: function () {
+                                    statusSpan.text('Could not save feedback');
+                                }
+                            });
+                        });
+
+                        downBtn.on('click', function () {
+                            reasonPanel.prop('hidden', !reasonPanel.prop('hidden'));
+                        });
+
+                        submitFbBtn.on('click', function () {
+                            const category = catSelect.val();
+                            const comment = noteInput.val().trim();
+                            submitFbBtn.prop('disabled', true);
+                            $.ajax({
+                                url: '{{ route("ai.feedback.store") }}',
+                                method: 'POST',
+                                headers: headers,
+                                contentType: 'application/json',
+                                data: JSON.stringify({ run_id: meta.run_id, rating: 'negative', category: category, comment: comment || null }),
+                                success: function () {
+                                    downBtn.addClass('is-active');
+                                    upBtn.removeClass('is-active');
+                                    reasonPanel.prop('hidden', true);
+                                    statusSpan.text('Feedback recorded for admin review');
+                                },
+                                error: function () {
+                                    statusSpan.text('Could not save feedback');
+                                },
+                                complete: function () {
+                                    submitFbBtn.prop('disabled', false);
+                                }
+                            });
+                        });
+
+                        fbBar.append(upBtn, downBtn, statusSpan, traceBadge, reasonPanel);
+                        bubble.append(fbBar);
+                    }
+
                     container.append(bubble);
                     $('#chat-messages').append(container);
                     $('#chat-messages').scrollTop($('#chat-messages')[0].scrollHeight);
@@ -2001,7 +2087,11 @@
                             }
 
                             $('#ai-thinking').remove();
-                            appendMessage('assistant', res.message, res.sources, res.warnings, res.facts);
+                            appendMessage('assistant', res.message, res.sources, res.warnings, res.facts, null, {
+                                run_id: res.run_id || null,
+                                trace_id: res.trace_id || null,
+                                feedback: null,
+                            });
                         },
                         error: function (xhr) {
                             let err = {};

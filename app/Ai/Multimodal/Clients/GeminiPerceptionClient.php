@@ -135,6 +135,10 @@ final class GeminiPerceptionClient implements PerceptionClientInterface
             ],
         ];
 
+        if (isset($options['response_format']) && is_array($options['response_format']) && $options['response_format'] !== []) {
+            $payload['response_format'] = $options['response_format'];
+        }
+
         // Non-negotiable invariant: perception calls never declare ERP write tools.
         unset($payload['tools'], $payload['tool_choice'], $payload['functions']);
 

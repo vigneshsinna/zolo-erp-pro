@@ -26,6 +26,16 @@ final class DeterministicReadRouter
             return null;
         }
 
+        $helpTopic = MasterReferenceHelp::match($text);
+        if ($helpTopic !== null) {
+            return [
+                'type' => 'master_help',
+                'topic' => $helpTopic,
+                'interaction_type' => 'erp_field_help',
+                'skill' => ['id' => 'requirements-customers', 'version' => 1, 'owner' => 'workflow'],
+            ];
+        }
+
         // Never treat a compound instruction, document explanation, comparison
         // or a requested draft as a simple, deterministic reporting question.
         if (preg_match('/\b(?:draft|compose|write|why|explain|analyse|analyze|diagnose|recommend|predict|forecast)\b/iu', $text)

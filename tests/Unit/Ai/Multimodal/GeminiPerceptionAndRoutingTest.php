@@ -66,6 +66,33 @@ final class GeminiPerceptionAndRoutingTest extends TestCase
             options: ['thinking_level' => ''],
         );
         $this->assertSame('high', $neonPayload['generation_config']['thinking_level']);
+
+        $schema = ['type' => 'object', 'properties' => ['document_type' => ['type' => 'string']], 'required' => ['document_type']];
+        $structuredPayload = $client->buildPayload(
+            model: 'gemini-4-hydrogen',
+            systemPrompt: 'Extract JSON.',
+            input: [['type' => 'text', 'text' => 'Read']],
+            options: ['thinking_level' => 'medium', 'response_format' => $schema],
+        );
+        $this->assertSame('medium', $structuredPayload['generation_config']['thinking_level']);
+        $this->assertSame($schema, $structuredPayload['response_format']);
+        $this->assertArrayNotHasKey('tools', $structuredPayload);
+    }
+
+    public function test_gateway_uses_ai_multimodal_model_and_falls_back_to_gemini_default_when_blank(): void
+    {
+        $noOverride = $this->createStub(PlatformAiSettingsService::class);
+        $noOverride->method('perceptionOverride')->willReturn(null);
+        $gateway = new ApprovedModelGateway(app(AiFeatureGate::class), null, $noOverride);
+
+        config()->set('ai_multimodal.provider', 'gemini');
+        config()->set('ai_multimodal.model', 'gemini-4-hydrogen');
+        config()->set('ai_multimodal.gemini.default_model', 'gemini-3.5-flash-lite');
+        $this->assertSame(['provider' => 'gemini', 'model' => 'gemini-4-hydrogen'], $gateway->resolveApprovedPerceptionModel());
+
+        config()->set('ai_multimodal.model', '');
+        config()->set('ai_multimodal.gemini.default_model', 'gemini-4-hydrogen');
+        $this->assertSame(['provider' => 'gemini', 'model' => 'gemini-4-hydrogen'], $gateway->resolveApprovedPerceptionModel());
     }
 
     public function test_gemini_client_parses_steps_and_meters_thought_tokens_with_output(): void

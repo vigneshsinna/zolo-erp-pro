@@ -5,22 +5,33 @@ declare(strict_types=1);
 namespace App\Services\Optical;
 
 use App\Models\Customer;
+use App\Models\ProductType;
 use App\Services\Commercial\ProductAliasService;
 use App\Services\Platform\CompanyContext;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /** Suggestions from approved register corrections never change party or product masters. */
 final class OpticalRegisterRules
 {
     public static function key(string $text): string
     {
-        return ProductAliasService::normalize(preg_replace('/[^\pL\pN]+/u', ' ', $text));
+        return ProductAliasService::normalize(preg_replace('/[^\pL\pM\pN]+/u', ' ', $text));
+    }
+
+    public static function aliasKey(string $text): string
+    {
+        $key = self::key($text);
+        return mb_strlen($key) <= 120 ? $key : '';
     }
 
     public function approved(CompanyContext $context)
     {
         return DB::table('optical_register_matches as m')->join('ai_action_proposals as p', 'p.id', '=', 'm.proposal_id')
             ->where('p.company_id', $context->companyId)->where('p.branch_id', $context->branchId)
+            ->where('m.company_id', $context->companyId)->where('m.branch_id', $context->branchId)
+            ->where('p.version', 1)->whereNotNull('m.approved_at')->whereNotNull('m.approved_by')
             ->whereIn('p.status', ['approved', 'executing', 'completed'])
             ->whereNull('m.revoked_at');
     }
@@ -30,6 +41,7 @@ final class OpticalRegisterRules
         $exists = DB::table('optical_register_matches as m')
             ->join('ai_action_proposals as p', 'p.id', '=', 'm.proposal_id')
             ->where('m.id', $matchId)
+            ->where('m.company_id', $context->companyId)->where('m.branch_id', $context->branchId)
             ->where('p.company_id', $context->companyId)
             ->where('p.branch_id', $context->branchId)
             ->whereNull('m.revoked_at')
@@ -71,7 +83,57 @@ final class OpticalRegisterRules
             ->each(fn ($c) => $c->prior_match = in_array($c->id, $prior));
     }
 
-    /** Apply POS eligibility to the individual sale line. Do not stack plans. */
+    public function customerPool(CompanyContext $context): Collection
+    {
+        return Customer::where('company_id', $context->companyId)->where('is_active', true)
+            ->get(['id', 'name', 'city', 'company_name']);
+    }
+
+    public function typePool(CompanyContext $context): Collection
+    {
+        if (!Schema::hasTable('product_types')) {
+            return collect();
+        }
+        return ProductType::where('company_id', $context->companyId)
+            ->when(Schema::hasColumn('product_types', 'is_active'), fn ($q) => $q->where('is_active', true))
+            ->orderBy('name')->get(['id', 'name']);
+    }
+
+    public function resolveCustomer(CompanyContext $context, string $text, Collection $pool): array
+    {
+        $key = self::key($text);
+        $approved = $key !== '' && Schema::hasTable('optical_register_matches')
+            ? $this->approved($context)->where('m.customer_key', $key)->distinct()->pluck('m.customer_id')->map(fn ($id) => (int) $id)->all()
+            : [];
+        return OpticalNameMatcher::resolve($text, $pool, 'customer', $approved);
+    }
+
+    public function resolveType(CompanyContext $context, string $text, Collection $pool): array
+    {
+        $key = self::key($text);
+        $approved = [];
+        if ($key !== '' && $pool->isNotEmpty() && Schema::hasTable('optical_register_matches')) {
+            $query = $this->approved($context)->where('m.type_key', $key);
+            if (Schema::hasColumn('optical_register_matches', 'product_type_id')) {
+                // Never redirect a learned type if a SKU is reclassified later.
+                $approved = $query->whereNotNull('m.product_type_id')->distinct()->pluck('m.product_type_id')->all();
+            } elseif (Schema::hasColumn('products', 'product_type_id')) {
+                // During a rolling upgrade, existing stock links are suggestions only.
+                $approved = $query->join('products as item', 'item.id', '=', 'm.product_id')
+                    ->where('item.company_id', $context->companyId)->where('item.is_active', true)
+                    ->whereNotNull('item.product_type_id')->distinct()->pluck('item.product_type_id')->all();
+            }
+        }
+        $approved = array_map('intval', $approved);
+        return OpticalNameMatcher::resolve($text, $pool, 'product_type', $approved);
+    }
+
+    public function suggestCustomers(CompanyContext $context, string $text, int $limit = 3, ?Collection $pool = null): array
+    {
+        $result = OpticalNameMatcher::resolve($text, $pool ?? $this->customerPool($context));
+        return array_slice($result['candidates'], 0, max(1, $limit));
+    }
+
     public function plans(CompanyContext $context, int $customer, int $product, string $date, float $qty): array
     {
         $query = DB::table('discount_plan_customers as c')

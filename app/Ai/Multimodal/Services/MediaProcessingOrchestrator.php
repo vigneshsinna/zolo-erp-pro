@@ -133,7 +133,7 @@ final class MediaProcessingOrchestrator
             if ($orders) {
                 $stages = $this->setStage($task->stages_json, 'resolve', 'completed', ['detail' => 'Separated optical orders for review']);
                 $stages = $this->setStage($stages, 'validate', 'skipped', ['detail' => 'Confirm customers, lenses and quantities first']);
-                $stages = $this->setStage($stages, 'prepare', 'skipped', ['detail' => 'Separate invoices required']);
+                $stages = $this->setStage($stages, 'prepare', 'skipped', ['detail' => 'Separate document review required']);
                 $this->taskService->transitionWithLease($task, $leaseToken, [
                     'state' => 'review_ready',
                     'current_stage' => 'resolve',
@@ -142,7 +142,7 @@ final class MediaProcessingOrchestrator
                     'result_ref_json' => [
                         'status' => 'readonly_summary',
                         'action_key' => 'query_readonly',
-                        'message' => count($orders).' optical orders detected. Verify handwriting, powers, quantities and prices before billing. No invoices created.',
+                        'message' => count($orders).' optical orders detected. Verify handwriting, powers, quantities and prices before preparing documents.',
                         ...app(\App\Ai\Planning\BatchIntake::class)->begin(
                             $principal, $extraction->id, $orders, (string) $task->getCompanionText()
                         ),
@@ -518,7 +518,9 @@ final class MediaProcessingOrchestrator
             throw MultimodalException::extractionFailed('NORMALIZED_INPUT_CONFLICT', $firstConflict, 422, ['retryable' => false]);
         }
 
-        if ($actionKey === null || $actionKey === 'query_readonly') {
+        $unsupportedBill = \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, (string) $actionKey)
+            && (!$normalized->isActionable || !$this->capabilityRegistry->has($actionKey));
+        if ($actionKey === null || $actionKey === 'query_readonly' || $unsupportedBill) {
             $stages = $this->setStage($task->stages_json, 'resolve', 'completed', ['completed_at_utc' => now('UTC')->toIso8601String(), 'detail' => 'Read-only summary prepared']);
             $stages = $this->setStage($stages, 'validate', 'skipped', ['detail' => 'Not applicable for read-only summary']);
             $stages = $this->setStage($stages, 'prepare', 'skipped', ['detail' => 'No ERP write action requested']);
@@ -531,7 +533,7 @@ final class MediaProcessingOrchestrator
                     'status' => 'readonly_summary',
                     'action_key' => 'query_readonly',
                     'normalized_input' => $normalized->toArray(),
-                    'message' => 'Extraction confirmed for read-only analysis; no commercial workflow task was staged.',
+                    'message' => $normalized->capabilityUnavailableReason ?? 'Extraction retained for review. No commercial proposal was staged.',
                 ],
                 'lease_owner' => null,
                 'lease_token' => null,
@@ -621,13 +623,19 @@ final class MediaProcessingOrchestrator
         $batchResult = $this->batchResolver->resolveAll($taskContext, $slots);
         $evaluation = $this->evaluator->evaluate($provider, $taskContext, $slots, $batchResult);
 
+        $compose = \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $actionKey);
+        $resolution = ['resolved_ids' => $batchResult->resolvedIds];
+        if ($compose) {
+            [$resolution['composition'], $evaluation] = app(\App\Ai\Planning\PurchaseBillIntake::class)
+                ->review($principal, $evaluation, (int) $wfTask['revision'] + 1);
+        }
         if ($evaluation->hasBlockingIssues()) {
             $updatedTask = $this->workflowTasks->updateTaskState(
                 principal: $principal,
                 taskId: (string) $wfTask['id'],
                 expectedRevision: (int) $wfTask['revision'],
                 slots: $slots,
-                resolution: ['resolved_ids' => $batchResult->resolvedIds],
+                resolution: $resolution,
                 issues: $evaluation->issuesArray(),
                 status: 'collecting',
             );
@@ -701,6 +709,7 @@ final class MediaProcessingOrchestrator
             ]);
         }
 
+        $compose = \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $actionKey);
         // Crash-recovery idempotency: reuse proposal if already created for this task
         $proposal = null;
         if (! empty($task->proposal_id)) {
@@ -718,6 +727,10 @@ final class MediaProcessingOrchestrator
             }
         }
 
+        if ($proposal === null && $compose) {
+            $proposal = app(\App\Ai\Planning\PurchaseBillIntake::class)->stage(
+                $principal, $wfTask, new \App\Ai\DTOs\EvaluationResult(validatedSlots: $validatedSlots));
+        }
         if ($proposal === null) {
             $proposal = $this->proposalService->create(
                 $principal,

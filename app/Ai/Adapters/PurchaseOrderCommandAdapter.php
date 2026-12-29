@@ -59,6 +59,7 @@ final class PurchaseOrderCommandAdapter implements ActionCommandAdapterInterface
             $expectedSourceStateHash,
             $idempotencyKey,
             $actorId,
+            $definition,
         ): Purchase {
             // 0. Acquire explicit domain row locks on dependencies before evaluating source state
             DB::table('companies')->where('id', $context->companyId)->lockForUpdate()->first();
@@ -69,6 +70,18 @@ final class PurchaseOrderCommandAdapter implements ActionCommandAdapterInterface
             DB::table('products')->where('company_id', $context->companyId)->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get();
             DB::table('units')->where('company_id', $context->companyId)->orderBy('id')->lockForUpdate()->get();
             DB::table('product_uom_conversions')->where('company_id', $context->companyId)->whereIn('product_id', $productIds)->orderBy('id')->lockForUpdate()->get();
+
+            // An approved shortage can disappear between claiming execution and taking the ERP locks.
+            $guided = DB::table('ai_action_executions as e')->join('ai_action_proposals as p', 'p.id', '=', 'e.proposal_id')
+                ->where(['e.company_id' => $context->companyId, 'e.idempotency_key' => $idempotencyKey,
+                    'p.company_id' => $context->companyId, 'p.source_channel' => 'guided'])
+                ->select('p.*')->lockForUpdate()->first();
+            if ($guided) {
+                abort_unless($guided->status === 'executing' && $guided->action_key === $definition->key, 409);
+                $actor = app(\App\Ai\Services\AiPrincipalFactory::class)->createForUser(
+                    $actorId, $context->companyId, $context->branchId, $context->financialYearId);
+                app(\App\Ai\Planning\BatchDependencies::class)->assertCurrent($actor, $guided);
+            }
 
             // 1. Transactional source-state verification: verify underlying business conditions have not changed
             $currentSourceStateHash = PurchaseOrderPreviewAdapter::computeSourceStateHash(
@@ -275,15 +288,17 @@ final class PurchaseOrderCommandAdapter implements ActionCommandAdapterInterface
             ->where('status', 'completed')
             ->first();
 
-        if (!$row) {
-            return null;
-        }
-
-        $result = json_decode((string) $row->result_json, true, flags: JSON_THROW_ON_ERROR);
+        $id = DB::table('idempotency_keys')->where(['company_id' => $context->companyId,
+            'key' => $idempotencyKey, 'response_type' => 'purchase'])->value('response_ref');
+        if (!$id || ($row && (int) $row->erp_resource_id !== (int) $id)) return null;
+        $order = Purchase::visibleIn($context)->where('financial_year_id', $context->financialYearId)
+            ->where('status', 4)->find($id);
+        if (!$order) return null;
+        $result = json_decode((string) ($row->result_json ?? '{}'), true, flags: JSON_THROW_ON_ERROR);
 
         return new ActionExecutionReceipt(
-            resourceType: (string) ($row->erp_resource_type ?? 'purchase_order'),
-            resourceId: (int) ($row->erp_resource_id ?? 0),
+            resourceType: 'purchase_order',
+            resourceId: (int) $order->id,
             status: 'completed',
             details: (array) ($result['details'] ?? []),
         );

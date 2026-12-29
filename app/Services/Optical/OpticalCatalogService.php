@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 final class OpticalCatalogService
 {
     /** Stock lenses only. Never infer a missing power, eye, coating or alternate SKU. */
-    public function saleCandidates(CompanyContext $context, string $query, string $eye, array $spec, ?int $customerId = null): array
+    public function saleCandidates(CompanyContext $context, string $query, string $eye, array $spec, ?int $customerId = null, ?int $typeId = null): array
     {
         if ($query === '' || !Schema::hasTable('optical_lens_identities')) {
             return [];
@@ -40,6 +40,12 @@ final class OpticalCatalogService
             ->where(fn ($q) => $q->whereNull('p.is_imei')->orWhere('p.is_imei', false))
             ->where(fn ($q) => $q->where('lens.lr', $eye)->orWhereNull('lens.lr'));
         $hasTypes = Schema::hasColumn('products', 'product_type_id') && Schema::hasTable('product_types');
+        if ($typeId !== null) {
+            if (!$hasTypes) {
+                return [];
+            }
+            $lenses->where('p.product_type_id', $typeId);
+        }
         $lenses->where(function ($q) use ($company, $like, $query, $hasTypes, $context, $customerId) {
             $q->where('p.name', 'like', $like)->orWhere('p.code', $query)
                 ->orWhere('lens.lens_family', 'like', $like)->orWhere('lens.coating', 'like', $like);

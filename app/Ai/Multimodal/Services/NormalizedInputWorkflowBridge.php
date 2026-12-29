@@ -187,13 +187,15 @@ final class NormalizedInputWorkflowBridge
         }
 
         $actionKey = $normalized->intentKey;
-        if ($actionKey === null || $actionKey === 'query_readonly') {
+        $unsupportedBill = \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, (string) $actionKey)
+            && (!$normalized->isActionable || !$this->capabilityRegistry->has($actionKey));
+        if ($actionKey === null || $actionKey === 'query_readonly' || $unsupportedBill) {
             return [
                 'status' => 'readonly_summary',
                 'media_id' => $asset->id,
                 'extraction_id' => $extraction->id,
                 'normalized_input' => $normalized->toArray(),
-                'message' => 'Extraction confirmed for read-only analysis; no commercial workflow task was staged.',
+                'message' => $normalized->capabilityUnavailableReason ?? 'Extraction retained for review. No commercial proposal was staged.',
             ];
         }
 
@@ -230,13 +232,19 @@ final class NormalizedInputWorkflowBridge
         $batchResult = $this->batchResolver->resolveAll($taskContext, $slots);
         $evaluation = $this->evaluator->evaluate($provider, $taskContext, $slots, $batchResult);
 
+        $compose = \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $actionKey);
+        $resolution = ['resolved_ids' => $batchResult->resolvedIds];
+        if ($compose) {
+            [$resolution['composition'], $evaluation] = app(\App\Ai\Planning\PurchaseBillIntake::class)
+                ->review($principal, $evaluation, (int) $task['revision'] + 1);
+        }
         if ($evaluation->hasBlockingIssues()) {
             $updatedTask = $this->taskState->updateTaskState(
                 principal: $principal,
                 taskId: (string) $task['id'],
                 expectedRevision: (int) $task['revision'],
                 slots: $slots,
-                resolution: ['resolved_ids' => $batchResult->resolvedIds],
+                resolution: $resolution,
                 issues: $evaluation->issuesArray(),
                 status: 'collecting',
             );
@@ -254,14 +262,18 @@ final class NormalizedInputWorkflowBridge
             ]);
         }
 
-        $proposal = $this->proposalService->create(
-            $principal,
-            $actionKey,
-            $evaluation->validatedSlots,
-            $threadId ?? $asset->thread_id ?? $principal->requestId,
-        );
+        if ($compose) {
+            $proposal = app(\App\Ai\Planning\PurchaseBillIntake::class)->stage($principal, $task, $evaluation);
+        } else {
+            $proposal = $this->proposalService->create(
+                $principal,
+                $actionKey,
+                $evaluation->validatedSlots,
+                $threadId ?? $asset->thread_id ?? $principal->requestId,
+            );
 
-        $this->taskState->linkProposal((string) $task['id'], (string) $proposal['id']);
+            $this->taskState->linkProposal((string) $task['id'], (string) $proposal['id']);
+        }
         $asset->update(['workflow_task_id' => (string) $task['id']]);
         $linkedTask = $this->taskState->getTask($principal, (string) $task['id']);
 

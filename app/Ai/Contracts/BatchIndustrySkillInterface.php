@@ -21,7 +21,7 @@ interface BatchIndustrySkillInterface
      * @param array<string, string> $links
      * @return array{question: ?array<string, mixed>, checks: array<string, array<string, mixed>>}
      */
-    public function inspect(AiPrincipal $actor, AiMediaProcessingTask $task, array &$state, array $orders, array $links): array;
+    public function inspect(AiPrincipal $actor, AiMediaProcessingTask $task, array &$state, array $orders, array $links, ?array $eligibleMasters = null): array;
 
     /**
      * Validate and apply a single structured answer to the batch state.
@@ -30,6 +30,8 @@ interface BatchIndustrySkillInterface
      * @param array<string, mixed> $question
      */
     public function answer(array &$state, array $question, string $answer): void;
+
+    public function answerWithActor(array &$state, array $question, string $answer, ?AiPrincipal $actor, ?AiMediaProcessingTask $task): void;
 
     /**
      * Action capability keys that this skill may route eligible rows to.

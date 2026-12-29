@@ -23,9 +23,18 @@ final class ConversationTurnRouter
         private readonly TaskCorrectionService $corrections,
     ) {}
 
+    private function directBill(AiPrincipal $actor, string $message): bool
+    {
+        return \App\Ai\Planning\PurchaseBillIntake::enabled($actor->companyId, 'purchase_bill.create.v1')
+            && preg_match('/^(?:please\s+)?(?:prepare|draft|record|create)\b/i', trim($message))
+            && preg_match('/\b(?:direct(?:ly)?|(?:no|without) (?:a )?(?:po|purchase order))\b/i', $message)
+            && app(TransactionIntentResolver::class)->resolveExplicitAction($message) === 'purchase_bill.create.v1';
+    }
+
     public function startsPurchaseOrder(string $message): bool
     {
-        return app(VoiceIntentResolver::class)->resolve($message) === 'purchase_order.create.v1';
+        return !\App\Ai\Planning\BatchIntake::requestsShortage($message)
+            && app(VoiceIntentResolver::class)->resolve($message) === 'purchase_order.create.v1';
     }
 
     // The caller holds the owned thread row lock until its messages are stored.
@@ -189,6 +198,20 @@ final class ConversationTurnRouter
                 }
                 $this->saveReceipt($principal, $task, $input, $hash, $result);
             }
+            return $result;
+        }
+        if ($this->directBill($principal, $message)) {
+            $route = app(\App\Ai\Knowledge\PurchaseDocumentClassifier::class)->classify($message);
+            if (!in_array($route['classification'], ['goods_bill', 'ambiguous'], true)) {
+                return ['status' => 'needs_input', 'message' => $route['reason'], 'can_prepare_proposal' => false];
+            }
+            if ($tasks || app(ActiveThreadContextResolver::class)->hasActiveWork($principal, $threadId)) {
+                return ['status' => 'needs_input', 'message' => 'Which draft should I use for this bill?'];
+            }
+            abort_unless(!empty($input['client_turn_id']), 422);
+            $result = app(\App\Ai\Services\ActionPreparationService::class)->prepare(
+                $principal, 'purchase_bill.create.v1', [], threadId: $threadId);
+            $this->saveReceipt($principal, ['id' => $result['task_id']], $input, $hash, $result);
             return $result;
         }
         if (!$this->startsPurchaseOrder($message) && $tasks === []) {
@@ -422,6 +445,7 @@ final class ConversationTurnRouter
     // Provider billing must commit outside the draft transaction, including rejected or stale output.
     public function interpretTurn(AiPrincipal $principal, string $threadId, array $input): ?array
     {
+        if ($this->directBill($principal, $input['message'])) return null;
         $plan = app(WorkflowDialogue::class)->interpret($principal, $threadId, $input);
         if ($plan !== null) return ['dialogue' => $plan];
         // The controller already verified the photo scope, owner and revision.

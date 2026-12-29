@@ -24,6 +24,7 @@ final class ActionPreparationService
         string $sourceChannel = 'internal',
         ?string $sourceClientBindingId = null,
         ?string $threadId = null,
+        ?\App\Ai\Infrastructure\McpClientGrant $grant = null,
     ): array {
         $guardChannel = $principal->turnScope?->channel ?? $sourceChannel;
         $principal = app(PrepareOperationGuard::class)->assertAllowed($principal, $key, $guardChannel);
@@ -49,10 +50,11 @@ final class ActionPreparationService
             $sourceClientBindingId,
             $effectiveThreadId,
             $provider,
+            $grant,
             $tasks,
             $taskContext,
         ): array {
-            $task = $taskId ? $tasks->getTask($principal, $taskId) : $tasks->createTask($taskContext, $key, $inputs);
+            $task = $taskId ? $tasks->getTask($principal, $taskId, true) : $tasks->createTask($taskContext, $key, $inputs);
 
             if ($task['action_key'] !== $key) {
                 throw new AuthorizationException('Task action does not match.');
@@ -71,15 +73,37 @@ final class ActionPreparationService
                 $slots = $inputs;
             }
 
+            \App\Ai\Planning\PurchaseBillIntake::assertAvailable($principal->companyId, $task);
+            $compose = \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $key);
+            if ($compose && $taskId && $expectedRevision === null) {
+                throw new ConflictHttpException('Reload the current bill revision before changing this draft.');
+            }
+            if ($compose && ($task['expires_at'] <= now('UTC')->toDateTimeString()
+                || !in_array($task['status'], ['collecting', 'ready', 'proposal_created'], true))) {
+                throw new ConflictHttpException('This bill is no longer editable.');
+            }
+            if ($compose && $task['linked_proposal_id']) {
+                $old = app(ActionProposalService::class)->getOwned($principal, $task['linked_proposal_id']);
+                if (!in_array($old['status'], ['pending', 'approved', 'superseded'], true) || !$inputs) {
+                    throw new ConflictHttpException('Review the existing bill before changing it.');
+                }
+            }
             $batch = app(BatchRecordResolutionService::class)->resolveAll($taskContext, $slots);
             $evaluation = app(InputCompletenessEvaluator::class)->evaluate($provider, $taskContext, $slots, $batch);
 
+            $resolution = ['resolved_ids' => $batch->resolvedIds];
+            if ($compose) {
+                $intake = app(\App\Ai\Planning\PurchaseBillIntake::class);
+                [$resolution['composition'], $evaluation] = $intake->review(
+                    $principal, $evaluation, (int) $task['revision'] + 1, $sourceChannel, $grant);
+            }
             $updated = $tasks->updateTaskState(
                 principal: $principal,
                 taskId: (string) $task['id'],
                 expectedRevision: $expectedRevision ?? (int) $task['revision'],
                 slots: $slots,
-                resolution: ['resolved_ids' => $batch->resolvedIds],
+                resolution: $resolution,
+                supersedeLinkedProposal: $compose,
                 issues: $evaluation->issuesArray(),
                 status: 'collecting',
                 patch: $taskId ? $inputs : null,
@@ -90,9 +114,9 @@ final class ActionPreparationService
             }
 
             $proposalService = app(ActionProposalService::class);
-            $proposal = null;
+            $proposal = $compose ? $intake->stage($principal, $updated, $evaluation, $sourceChannel, $sourceClientBindingId, $grant) : null;
 
-            if (!empty($updated['linked_proposal_id'])) {
+            if (!$compose && !empty($updated['linked_proposal_id'])) {
                 $existingProposal = DB::table('ai_action_proposals')
                     ->where('id', $updated['linked_proposal_id'])
                     ->where('actor_id', $principal->actorId)
@@ -124,7 +148,7 @@ final class ActionPreparationService
                 );
             }
 
-            $tasks->linkProposal((string) $updated['id'], (string) $proposal['id']);
+            if (!$compose) $tasks->linkProposal((string) $updated['id'], (string) $proposal['id']);
 
             $reviewUrl = Route::has('ai.actions.review')
                 ? route('ai.actions.review', ['proposal_id' => $proposal['id']], absolute: false)

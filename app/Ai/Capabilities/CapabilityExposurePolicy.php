@@ -31,6 +31,7 @@ final class CapabilityExposurePolicy
      * Discover bounded, policy-filtered capabilities for the given principal and channel.
      *
      * @param ?list<string> $modules
+     * @param ?list<string> $keys Restrict discovery to a reviewed set with one principal refresh.
      * @return list<CapabilityDescriptor>
      */
     public function discover(
@@ -40,6 +41,7 @@ final class CapabilityExposurePolicy
         ?array $modules = null,
         ?int $limit = null,
         ?string $operation = null,
+        ?array $keys = null,
     ): array {
         $freshPrincipal = $this->refreshForChannel($principal, $channel);
         if (!$freshPrincipal->isActive || !$this->featureGate->isEnabledForCompany($freshPrincipal->companyId)) {
@@ -63,6 +65,9 @@ final class CapabilityExposurePolicy
             usort($descriptors, static fn ($a, $b): int => $priority($a) <=> $priority($b));
         }
         foreach ($descriptors as $descriptor) {
+            if ($keys !== null && !in_array($descriptor->capabilityKey, $keys, true)) {
+                continue;
+            }
             if ($operation !== null && $descriptor->operation !== $operation) {
                 continue;
             }

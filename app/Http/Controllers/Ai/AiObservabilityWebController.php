@@ -40,7 +40,12 @@ final class AiObservabilityWebController extends Controller
             $days = 30;
         }
 
-        $principal = $principalFactory->makeFromContext($context, $actorId);
+        $principal = $principalFactory->createForUser(
+            userId: $actorId,
+            companyId: $context->companyId,
+            branchId: $context->branchId,
+            financialYearId: $context->financialYearId,
+        );
         $summary = $observability->summary($principal, $days);
         $traces = $observability->listTraces($principal, 30);
         $evalRuns = $evaluations->recentRuns($principal->companyId, 20);

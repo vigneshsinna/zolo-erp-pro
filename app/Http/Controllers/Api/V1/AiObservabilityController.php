@@ -201,7 +201,13 @@ final class AiObservabilityController extends Controller
         $context = $this->contextResolver->forActor(userId: $actorId);
         $requestId = (string) ($request->attributes->get('erp.correlation_id') ?? '');
 
-        return $this->principalFactory->makeFromContext($context, $actorId, requestId: $requestId !== '' ? $requestId : null);
+        return $this->principalFactory->createForUser(
+            userId: $actorId,
+            companyId: $context->companyId,
+            branchId: $context->branchId,
+            financialYearId: $context->financialYearId,
+            requestId: $requestId !== '' ? $requestId : null,
+        );
     }
 
     private function context(AiPrincipal $principal): CompanyContext

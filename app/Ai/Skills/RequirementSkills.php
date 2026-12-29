@@ -32,6 +32,7 @@ final class RequirementSkills
         $name = str_replace('_', ' ', $step['step_key']);
         $next = match ($step['status']) {
             'completed' => 'Verified.',
+            'skipped_not_applicable' => 'Not applicable on this route.',
             'needs_input' => ucfirst($name).'. '.$skill->instructions,
             'needs_validation' => 'Run the ERP check for '.$name.'.',
             'awaiting_real_event' => 'Verify '.$name.' with an ERP receipt before continuing.',

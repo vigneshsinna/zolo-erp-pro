@@ -777,6 +777,9 @@ final class MediaProcessingTaskService
                 ->value('ai_media_processing_tasks.id');
         }
 
+        $hasOpticalOrders = !empty($result['extraction']['extracted']['optical_orders'])
+            || (is_array($task->result_ref_json ?? null) && isset($task->result_ref_json['intake']));
+
         return [
             'processing_task_id' => $task->id,
             'task_id' => $task->id,
@@ -794,7 +797,7 @@ final class MediaProcessingTaskService
             'resumable_batch_task_id' => $resumableBatchTaskId,
             'stage' => $task->current_stage,
             'status_url' => route('ai.media.processing-tasks.show', ['taskId' => $task->id], false),
-            'header_title' => $this->resolveHeaderTitle($actionKey, $task->state, $isVoice),
+            'header_title' => $this->resolveHeaderTitle($actionKey, $task->state, $isVoice, $hasOpticalOrders),
             'file_name' => $asset?->original_file_name_sanitized ?? 'document',
             'file_size' => $asset ? (int) $asset->size_bytes : 0,
             'source_kind' => $task->source_kind,
@@ -930,8 +933,10 @@ final class MediaProcessingTaskService
                         'guided' => isset($ref['intake']) && \App\Ai\Planning\BatchIntake::enabled($principal->companyId),
                         'order_states' => $this->orderStates($principal, $ref['optical_proposals'] ?? []),
                         'order_matches' => $this->orderMatches($principal, $extraction->extracted_json['optical_orders']),
-                        'register_task_id' => config('ai_business_knowledge.opticals_enabled') && config('ai_multimodal.allow_direct_sales_invoice')
-                            && $principal->hasTool('sales_invoice.create.v1') && !app(AiFeatureGate::class)->isReadOnly($principal->companyId)
+                        'register_task_id' => config('ai_business_knowledge.opticals_enabled')
+                            && (isset($ref['intake']) || !\App\Ai\Planning\BatchIntake::orderOnly((string) $task->getCompanionText()))
+                            && (($ref['intake']['goal'] ?? '') === 'sales_order' || config('ai_multimodal.allow_direct_sales_invoice'))
+                            && $principal->hasTool(\App\Ai\Planning\BatchIntake::action($ref['intake'] ?? [])) && !app(AiFeatureGate::class)->isReadOnly($principal->companyId)
                             ? $task->id : null,
                     ]
                     : []),
@@ -1045,7 +1050,7 @@ final class MediaProcessingTaskService
      */
     private function orderStates(AiPrincipal $principal, array $links): array
     {
-        if (!$links || !$principal->hasTool('sales_invoice.create.v1')) return [];
+        if (!$links || (!$principal->hasTool('sales_invoice.create.v1') && !$principal->hasTool('sales_order.create.v1'))) return [];
         $states = DB::table('ai_action_proposals')->where('company_id', $principal->companyId)
             ->where('branch_id', $principal->branchId)->where('financial_year_id', $principal->financialYearId)
             ->where('actor_id', $principal->actorId)->whereIn('id', array_values($links))
@@ -1061,7 +1066,7 @@ final class MediaProcessingTaskService
 
     private function orderMatches(AiPrincipal $principal, array $orders): array
     {
-        if (!$orders || !$principal->hasTool('sales_invoice.create.v1')) {
+        if (!$orders || (!$principal->hasTool('sales_invoice.create.v1') && !$principal->hasTool('sales_order.create.v1'))) {
             return [];
         }
 
@@ -1203,10 +1208,14 @@ final class MediaProcessingTaskService
         return $stages;
     }
 
-    private function resolveHeaderTitle(?string $actionKey, string $state, bool $isVoice): string
+    private function resolveHeaderTitle(?string $actionKey, string $state, bool $isVoice, bool $hasOpticalOrders = false): string
     {
         if ($isVoice) {
             return $state === 'needs_confirmation' ? 'Voice transcript ready for review' : 'Preparing your voice instruction';
+        }
+
+        if ($hasOpticalOrders && in_array($actionKey, [null, 'query_readonly'], true)) {
+            return 'Optical order register ready for review';
         }
 
         return match ($actionKey) {

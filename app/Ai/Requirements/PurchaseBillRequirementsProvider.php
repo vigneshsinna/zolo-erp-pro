@@ -73,7 +73,7 @@ final class PurchaseBillRequirementsProvider implements ActionRequirementsProvid
                 dataType: 'string',
                 inputControl: 'text',
                 helpText: 'Vendor bill or invoice reference number.',
-                requiredWhen: fn (): bool => false,
+                requiredWhen: fn (): bool => \App\Ai\Planning\PurchaseBillIntake::enabled((int) $context->companyId(), $this->actionKey()),
             ),
             new ActionFieldRequirement(
                 fieldPath: 'purchase_order_id',
@@ -82,7 +82,7 @@ final class PurchaseBillRequirementsProvider implements ActionRequirementsProvid
                 entityType: 'purchase_order',
                 inputControl: 'entity_select',
                 helpText: 'Purchase order linked to this bill.',
-                requiredWhen: fn (): bool => false,
+                requiredWhen: fn (): bool => \App\Ai\Planning\PurchaseBillIntake::requiresOrder((int) $context->companyId()),
             ),
             new ActionFieldRequirement(
                 fieldPath: 'grn_id',

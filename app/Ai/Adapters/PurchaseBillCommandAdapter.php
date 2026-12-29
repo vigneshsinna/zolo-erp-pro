@@ -70,6 +70,7 @@ final class PurchaseBillCommandAdapter implements ActionCommandAdapterInterface
             if ($receipt = $this->recover($idempotencyKey, $context)) {
                 return Purchase::visibleIn($context)->findOrFail($receipt->resourceId);
             }
+            \App\Ai\Planning\PurchaseBillIntake::assertPolicy($context->companyId, $payload);
             PurchaseBillPreviewAdapter::assertInvoiceUnique($context, $supplierId, $payload['supplier_invoice_no'] ?? null);
             DB::table('fiscal_years')->where('company_id', $context->companyId)->where('id', $context->financialYearId)->lockForUpdate()->first();
             DB::table('suppliers')->where('company_id', $context->companyId)->where('id', $supplierId)->lockForUpdate()->first();

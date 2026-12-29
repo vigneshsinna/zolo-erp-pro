@@ -79,11 +79,13 @@ final class ActiveThreadContextResolver
                 'readiness' => $check, 'paused' => !empty($slots['_dialogue_paused'])];
         }
         if (app(AiFeatureGate::class)->isMultimodalEnabledForCompany($actor->companyId)
-            && $can(OpticalRegisterSales::ACTION) && $can(CustomerSetupConversation::KEY)) {
+            && config('ai_business_knowledge.opticals_enabled')) {
             $media = AiMediaProcessingTask::where($scope)->where('state', 'review_ready')->whereNull('cancel_requested_at')
                 ->whereNotNull('result_ref_json->intake')->latest('created_at')->limit(4)->get();
             foreach ($media as $task) {
                 $state = $task->result_ref_json['intake'];
+                if (!$can(BatchIntake::action($state)) || !app(\App\Ai\Knowledge\IndustryContextResolver::class)
+                    ->isOptical(app(\App\Ai\Services\ActionSecurity::class)->context($actor))) continue;
                 $asset = $task->mediaAsset;
                 if (!$asset || $asset->isExpired() || $asset->isPurged() || !empty($state['cancelled'])
                     || !app(AiMediaAssetPolicy::class)->canStageWriteAction($actor, $asset)

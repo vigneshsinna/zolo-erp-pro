@@ -61,14 +61,12 @@ final class CustomerSetupConversation
                 return null;
             }
         }
-        if ($guided && preg_match('/\b(?:unregistered|not\s+(?:gst\s+)?registered)\b/i', $message)) {
-            $gstStatus = 'unregistered';
-            $changes['tax_no'] = null;
-        } elseif ($guided && preg_match('/\b(?:no\s+gstin|no\s+tax\s+no)\b/i', $message)) {
-            $gstStatus = 'unknown';
-            $changes['tax_no'] = null;
-        } elseif ($guided && (preg_match('/\bgst\s+registered\b/i', $message) || !empty($changes['tax_no']))) {
-            $gstStatus = 'registered';
+        $parsedGst = $guided ? $skill->parseGstStatus($message, !empty($changes['tax_no'])) : null;
+        if ($parsedGst !== null) {
+            $gstStatus = $parsedGst;
+            if (in_array($parsedGst, ['unregistered', 'unknown'], true)) {
+                $changes['tax_no'] = null;
+            }
         }
 
         if ($task['linked_proposal_id'] && ($cancel || $changes !== [] || $gstStatus !== null)) {

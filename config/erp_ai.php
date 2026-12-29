@@ -18,6 +18,9 @@ return [
 
     'conversation_enabled' => env('AI_CONVERSATION_ENABLED', false),
     'quick_customer_companies' => array_filter(array_map('trim', explode(',', (string) env('AI_QUICK_CUSTOMER_COMPANIES', '')))),
+    'composed_purchase_bills' => (bool) env('AI_COMPOSED_PURCHASE_BILLS', false),
+    'purchase_order_required_companies' => array_filter(array_map('trim', explode(',', (string) env('AI_PURCHASE_ORDER_REQUIRED_COMPANIES', '')))),
+    'composition_step_limit' => (int) env('AI_COMPOSITION_STEP_LIMIT', 1000),
     'guided_workflows' => (bool) env('AI_GUIDED_WORKFLOWS', false),
     'guided_companies' => array_filter(array_map('trim', explode(',', (string) env('AI_GUIDED_COMPANIES', '')))),
 

@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Services\Commercial\CommercialPermission;
 use App\Services\Inventory\InventoryAvailabilityService;
 use App\Services\Optical\OpticalRxJobService;
+use App\Services\Optical\OpticalRegisterRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -26,10 +27,10 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
 
     public function supportedActions(): array
     {
-        return [OpticalRegisterSales::ACTION, OpticalLabAdapter::KEY];
+        return [\App\Ai\Planning\BatchIntake::ORDER, OpticalRegisterSales::ACTION, OpticalLabAdapter::KEY];
     }
 
-    public function inspect(AiPrincipal $actor, AiMediaProcessingTask $task, array &$state, array $orders, array $links): array
+    public function inspect(AiPrincipal $actor, AiMediaProcessingTask $task, array &$state, array $orders, array $links, ?array $eligibleMasters = null): array
     {
         $context = app(ActionSecurity::class)->context($actor);
         $routes = ['stock' => 'Stock sale'];
@@ -38,11 +39,22 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
                 $routes[$route] = ucfirst(str_replace('_', ' ', $route));
             }
         }
-        $canCreateFamily = app(CommercialPermission::class)->allows('products-add', $context, $actor->actorId)
+        $canCreateFamily = ($eligibleMasters === null || isset($eligibleMasters['lines']))
+            && app(CommercialPermission::class)->allows('products-add', $context, $actor->actorId)
             && DB::table('units')->where('company_id', $actor->companyId)->where('is_active', true)->exists()
             && DB::table('tax_categories')->where('company_id', $actor->companyId)->exists();
         $question = null;
         $checks = $demand = [];
+        foreach ($state['order_claims'] ?? [] as $key => $claim) {
+            if (!isset($links[$key]) || (empty($state['procure_shortage']) && empty($state['resolve_shortage']) && ($claim['status'] ?? '') === 'completed')) continue;
+            foreach ($claim['demand'] as $product => $quantity) {
+                $stockKey = $claim['warehouse'].'-'.$product;
+                $demand[$stockKey] = ($demand[$stockKey] ?? 0) + $quantity;
+            }
+        }
+        $rules = app(OpticalRegisterRules::class);
+        $typePool = $rules->typePool($context);
+        $typeMatches = [];
         $allOrderNums = range(1, count($orders));
         foreach ($orders as $index => $order) {
             $key = 'row-'.$index;
@@ -74,10 +86,31 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
                 ]);
                 continue;
             }
+            $text = trim((string) ($order['type'] ?? ''));
+            if ($text !== '' && !isset($row['type_choice']) && !array_column($row['eyes'] ?? [], 'query')
+                && !array_column($row['eyes'] ?? [], 'identity')) {
+                $match = $typeMatches[$text] ??= $rules->resolveType($context, $text, $typePool);
+                if ($match['candidates']) {
+                    $options = $types = [];
+                    foreach (array_slice($match['candidates'], 0, 3) as $candidate) {
+                        $id = $candidate['id'];
+                        $types[$id] = $candidate['name'];
+                        $options[$id] = $candidate['name'].' #'.$id.' · '.$candidate['reason'];
+                    }
+                    $options['original'] = 'Keep original text';
+                    $question ??= $this->ask('product_type', $key, "Order {$orderNum} · Which product type matches “{$text}”?", $options, [
+                        'affected_rows' => [$orderNum], 'entity' => 'product_type', 'types' => $types,
+                        'reason' => 'Confirm the type before searching lenses. The exact lens still needs selection.',
+                        'source_ref' => ['extraction_id' => $task->extraction_id, 'rows' => [$orderNum]],
+                    ]);
+                    $checks[$key] = ['issue' => 'Confirm the product type.'];
+                    continue;
+                }
+            }
             $input = $this->input($task, $state, $index, $order);
             foreach ($input['eyes'] as $eye => $line) {
                 foreach (['sph', 'cyl'] as $power) {
-                    if (!preg_match('/^(?:[+-]\d{1,2}(?:\.\d{1,2})?|0(?:\.0{1,2})?)$/D', (string) $line[$power])) {
+                    if (!OpticalPrescription::signedPower((string) $line[$power])) {
                         $message = 'Order '.$orderNum.' · '.$eye.' · What is the verified '.strtoupper($power).' including its sign?';
                         $question ??= $this->ask($eye.'.'.$power, $key, $message, [], [
                             'affected_rows' => [$orderNum],
@@ -149,6 +182,9 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
                 continue;
             }
             $checks[$key] = ['issue' => $review['questions'][0] ?? null, 'preview' => $review['preview'] ?? null];
+            if ((!empty($state['procure_shortage']) || !empty($state['resolve_shortage'])) && isset($review['stock'])) {
+                $checks[$key]['stock'] = $review['stock'];
+            }
             if ($route === 'internal_lab') {
                 $checks[$key]['material_status'] = $this->labMaterialStatus($actor, $state['warehouse_id'] ?? null, $input['eyes']);
             }
@@ -159,16 +195,17 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
             if (isset($review['preview'])) {
                 $candidateDemand = $demand;
                 foreach ($review['required'] as $product => $quantity) {
-                    $stockKey = ($input['warehouse_id'] ?? 'single').'-'.$product;
+                    $stockKey = ($review['preview']['warehouse']['id'] ?? $input['warehouse_id'] ?? 'single').'-'.$product;
                     $candidateDemand[$stockKey] = ($candidateDemand[$stockKey] ?? 0) + $quantity;
                     if ($candidateDemand[$stockKey] > ($review['available'][$product] ?? 0) + 0.00005) {
-                        $checks[$key] = ['exception' => 'Insufficient stock for combined demand.'];
+                        $checks[$key]['exception'] = 'Insufficient stock for combined demand.';
                         continue 2;
                     }
                 }
                 $demand = $candidateDemand;
                 $checks[$key]['check'] = $review['check'];
                 $checks[$key]['input'] = $input;
+                $checks[$key]['demand'] = $review['required'];
                 continue;
             }
             $warehouses = collect($review['warehouses'])->pluck('name', 'id')->all();
@@ -307,15 +344,19 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
             if (!array_filter($order[$eye] ?? [], static fn ($v) => $v !== null && $v !== '')) {
                 continue;
             }
-            $line = ['query' => $order['type'] ?? null, 'finish' => $order['finish'] ?? null];
+            $line = ['query' => $row['type_choice']['name'] ?? $order['type'] ?? null, 'finish' => $order['finish'] ?? null];
             foreach (['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve'] as $i => $key) {
                 $line[$key] = $order[$eye][$i] ?? null;
+            }
+            if (isset($row['type_choice']['id']) && !isset($row['eyes'][$eye]['query'])) {
+                $line['product_type_id'] = $row['type_choice']['id'];
             }
             $eyes[$eye] = ($row['eyes'][$eye] ?? []) + $line;
         }
         return [
             'mode' => 'check', 'extraction_id' => $task->extraction_id, 'route' => $row['route'] ?? $state['route'],
             'customer' => $order['customer'], 'customer_id' => $row['customer_id'],
+            'remember' => !empty($row['remember']),
             'warehouse_id' => $state['warehouse_id'] ?? null, 'date' => $state['date'], 'eyes' => $eyes,
         ];
     }
@@ -357,6 +398,13 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
             return;
         }
         $row = &$state['rows'][$key];
+        unset($row['remember']);
+        if ($field === 'product_type') {
+            $row['type_choice'] = $value === 'original' ? ['original' => true]
+                : ['id' => (int) $value, 'name' => $question['types'][$value]];
+            $row['revision']++;
+            return;
+        }
         if (str_starts_with($field, 'family.')) {
             $slot = substr($field, 7);
             if ($slot === 'confirm') {
@@ -386,6 +434,7 @@ final class OpticalIntakeSkill implements BatchIndustrySkillInterface
                     'price' => 0,
                 ]);
                 $row['family_proposal_id'] = $state['dependencies'][$depKey]['proposal']['id'];
+                $state['dependencies'][$depKey]['members'][$key] = $row['revision'] + 1;
                 unset($row['family_draft']);
                 $row['revision']++;
                 return;

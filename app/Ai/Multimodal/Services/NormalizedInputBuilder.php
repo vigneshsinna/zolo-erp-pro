@@ -444,7 +444,7 @@ final class NormalizedInputBuilder
     private function unimplementedCapabilityMessage(string $intentKey): string
     {
         return match ($intentKey) {
-            'purchase_bill.create.v1' => 'Direct Purchase Bill posting from AI is not enabled yet. Review the extracted bill above, or explicitly ask to draft a Purchase Order (`purchase_order.create.v1`) instead.',
+            'purchase_bill.create.v1' => 'Purchase bill preparation from uploads is disabled. Keep the extraction for review.',
             'sales_invoice.create.v1' => 'Direct Sales Invoice posting from AI is not enabled yet. Review the extracted invoice above, or explicitly ask to draft a Sales Order (`sales_order.create.v1`) instead.',
             default => "Action capability [{$intentKey}] is not registered for AI execution. Only reviewed display is permitted.",
         };

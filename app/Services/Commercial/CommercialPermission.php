@@ -24,7 +24,23 @@ class CommercialPermission
     {
         $resolver = app(CompanyContextResolver::class);
         $resolver->forActor($context, $actor);
-        if ($resolver->canManageFinancialYears($actor, $context->companyId)) {
+        return $this->rolePermissions($permissions, $context, $actor, $resolver);
+    }
+
+    /** Read-only prerequisite of delegated approval. Never switch the authenticated posting actor. */
+    public function assertPreparerAccess(array $required, CompanyContext $context, int $approver, int $preparer): void
+    {
+        $this->assert('ai.action.approve', $context, $approver);
+        $resolver = app(CompanyContextResolver::class);
+        $scope = $resolver->resolve($preparer, $context->companyId, $context->branchId, $context->financialYearId);
+        if (array_diff($required, $this->rolePermissions($required, $scope, $preparer, $resolver, $scope->branchId))) {
+            throw new AuthorizationException('Preparer access changed. Review the draft again.');
+        }
+    }
+
+    private function rolePermissions(array $permissions, CompanyContext $context, int $actor, CompanyContextResolver $resolver, ?int $branch = null): array
+    {
+        if ($resolver->canManageFinancialYears($actor, $context->companyId, $branch)) {
             return $permissions;
         }
         $role = app(\App\Services\Platform\EffectiveEntitlementService::class)->effectiveRoleId($actor, $context->companyId, $context->branchId);

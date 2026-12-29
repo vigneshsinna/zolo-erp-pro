@@ -40,6 +40,21 @@ final class ActionSecurity
         return $definition;
     }
 
+    /** Check preparer membership and permissions without constructing a second posting principal. */
+    public function assertPreparer(AiPrincipal $actor, int $preparerId, string ...$actions): void
+    {
+        $required = ['ai.use'];
+        foreach (array_unique($actions) as $action) {
+            $required = array_merge($required, $this->registry->get($action)->requiredPermissions);
+        }
+        $context = $this->context($actor);
+        if ($actor->actorId !== $preparerId) {
+            $this->permissions->assertPreparerAccess($required, $context, $actor->actorId, $preparerId);
+        } elseif (array_diff($required, $this->permissions->allowed($required, $context, $actor->actorId))) {
+            throw new AuthorizationException('Preparer access changed. Review the draft again.');
+        }
+    }
+
     public function assertEnabled(AiPrincipal $principal): void
     {
         if (!$principal->isActive

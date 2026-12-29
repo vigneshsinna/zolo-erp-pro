@@ -155,12 +155,14 @@ final class SalesOrderCommandAdapter implements ActionCommandAdapterInterface
             ->where('status', 'completed')
             ->first();
 
-        if (!$claim || !$claim->erp_resource_id) {
+        $id = DB::table('idempotency_keys')->where([
+            'company_id' => $context->companyId, 'key' => $idempotencyKey, 'response_type' => 'sales_order',
+        ])->value('response_ref');
+        if (!$id || ($claim && (int) $claim->erp_resource_id !== (int) $id)) {
             return null;
         }
 
-        $order = SalesOrder::where('company_id', $context->companyId)
-            ->find($claim->erp_resource_id);
+        $order = SalesOrder::visibleIn($context)->where('financial_year_id', $context->financialYearId)->find($id);
 
         if (!$order) {
             return null;

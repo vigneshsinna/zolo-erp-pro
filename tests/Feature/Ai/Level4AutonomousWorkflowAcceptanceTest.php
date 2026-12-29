@@ -609,6 +609,445 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $this->assertDatabaseMissing('products', ['company_id' => $this->company->id, 'code' => 'NPF-001']);
     }
 
+    public function test_composed_sales_orders_survive_reload_and_only_one_order_persists_on_retry(): void
+    {
+        config(['erp_ai.plan_checkpoints_enabled' => true, 'ai_multimodal.allow_direct_sales_invoice' => false]);
+        $orders = $this->defaultOrders();
+        $orders[6]['RE'][0] = null;
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $thread = $this->postJson(route('ai.threads.store'))->assertCreated()->json('id');
+        $task = $this->uploadAndProcessRegister($orders, 'Prepare these ten sales orders', thread: $thread);
+        $view = $this->turn($task)->assertOk()->json();
+        $answer = function (string $text) use ($task, &$view) {
+            $view = $this->turn($task, ['answer' => $text, 'revision' => $view['revision'],
+                'question_id' => $view['question']['id']])->assertOk()->json();
+        };
+        $this->assertSame('sales_order', $view['goal']);
+        $this->assertSame([2, 7], $view['question']['affected_rows']);
+        $answer('ஆம். Leave row 4 for later.');
+        $this->assertCount(8, $view['missing_customers']);
+        $this->assertSame(['blocked' => 9, 'deferred' => 1], $view['summary']['counts']);
+        $answer('aama');
+        $this->assertSame('customer_details', $view['question']['type']);
+        $reload = $this->turn($task->refresh())->assertOk()->json();
+        $this->assertSame($view['question']['id'], $reload['question']['id']);
+        $this->assertSame($view['revision'], $reload['revision']);
+        $this->assertSame(0, DB::table('ai_action_proposals')->where('company_id', $this->company->id)->count());
+        $answer('Row 2 phone 9800000002; Row 1 phone 9800000001');
+        $this->assertCount(2, $view['masters']);
+        $nila = collect($view['masters'])->firstWhere('preview.name', 'Nila Optical');
+        $this->postJson('/ai/proposals/'.$nila['id'].'/approve', ['expected_version' => 1])->assertOk();
+        $view = $this->turn($task)->assertOk()->json();
+        $this->assertSame(2, $view['resolved']);
+        $this->assertSame($view['rows']['row-1']['customer_id'], $view['rows']['row-6']['customer_id']);
+        $this->assertSame(1, Customer::where('company_id', $this->company->id)->count());
+        $lens = $this->createStockLens('KBF', '-2.00', '-0.50', '90', 450, 1);
+        foreach (range(1, 6) as $_) {
+            if ($view['question']['type'] !== 'customer_details') break;
+            $answer('defer');
+        }
+        $answer('stock');
+        $answer(now()->toDateString());
+        $answer((string) $lens['lens']->id);
+        $answer('1');
+        $this->assertSame('ready', $view['outcomes']['row-1']);
+        $this->assertSame('blocked', $view['outcomes']['row-6']);
+        $this->assertSame('RE.sph', $view['question']['field']);
+        $check = $view['checks']['row-1'];
+        $input = ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'];
+        $url = '/ai/media/processing-tasks/'.$task->id.'/orders/1';
+        $chat = ['thread_id' => $thread, 'message' => 'Prepare row 2 for review', 'client_turn_id' => (string) Str::uuid()];
+        $this->postJson(route('ai.chat'), $chat)->assertOk()->assertJsonPath('workflow.batch_task_id', $task->id);
+        $id = $task->refresh()->result_ref_json['optical_proposals']['row-1'];
+        $this->assertDatabaseHas('ai_action_proposals', ['id' => $id, 'action_key' => 'sales_order.create.v1', 'status' => 'pending']);
+        $this->postJson(route('ai.chat'), $chat)->assertOk();
+        $this->postJson($url, $input)->assertOk()->assertJsonPath('proposal.id', $id);
+        $this->assertDatabaseMissing('sales_orders', ['company_id' => $this->company->id]);
+        $this->postJson('/ai/proposals/'.$id.'/approve', ['expected_version' => 1])->assertOk()->assertJsonPath('status', 'completed');
+        $actor = app(AiPrincipalFactory::class)->createForUser($this->admin->id, $this->company->id, $this->branchId, $this->fyId);
+        self::assertSame('completed', app(ApprovedActionExecutor::class)->execute($actor, $id, 1)['status']);
+        $final = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame('persisted', $final['outcomes']['row-1']);
+        self::assertSame(10, array_sum($final['summary']['counts']));
+        self::assertEquals(['persisted' => 1, 'blocked' => 2, 'deferred' => 7], $final['summary']['counts']);
+        self::assertSame('deferred', $final['outcomes']['row-3']);
+        self::assertSame(1, DB::table('sales_orders')->where('company_id', $this->company->id)->count());
+        self::assertSame(1, DB::table('ai_action_executions')->where('proposal_id', $id)->count());
+        $this->assertDatabaseMissing('sales', ['company_id' => $this->company->id]);
+        $this->assertDatabaseMissing('journal_entries', ['company_id' => $this->company->id]);
+    }
+
+    public function test_dynamic_fulfilment_discovers_scoped_paths_without_a_purchase_default(): void
+    {
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $actor = app(AiPrincipalFactory::class)->createForUser($this->admin->id, $this->company->id, $this->branchId, $this->fyId);
+        $registry = app(\App\Ai\Skills\RuntimeSkillRegistry::class);
+        $product = $this->createStockLens(stock: 0)['product'];
+        $snapshot = ['warehouse' => $this->warehouse->id, 'date' => now()->toDateString(),
+            'lines' => [['product_id' => $product->id, 'qty' => '1.0000']]];
+        $profile = fn ($name, $subtype) => DB::table('company_industry_settings')->where('company_id', $this->company->id)
+            ->update(['profile_key' => $name, 'subtype' => $subtype]);
+        $options = fn () => $registry->recoveryOptions($actor, 'sales_order.create.v1', 'verified_stock', $snapshot);
+        $select = fn () => app(\App\Ai\Skills\RuntimeSkillSelector::class)->select($actor,
+            'Create sales orders for these customers. Resolve any stock shortages.');
+        self::assertSame('requirements-fulfilment', $select()->skillId);
+        self::assertSame([], $select()->authorizedToolKeys);
+        $lab = $options();
+        self::assertArrayHasKey('internal_lab', $lab);
+        self::assertSame('custom_fulfilment', $lab['internal_lab']['steps'][0]['to']);
+        self::assertSame('integer', $lab['internal_lab']['requirements']['internal_lab']['fields'][2]['type']);
+        self::assertSame('optical-register-sales', $lab['internal_lab']['steps'][0]['skill']);
+        self::assertSame(['purchase_order.create.v1', 'grn.create.v1'], array_column($lab['purchase.receive']['steps'], 'action'));
+        self::assertArrayNotHasKey('transfer', $lab);
+        $profile('general_trading', 'trading');
+        self::assertSame('requirements-fulfilment', $select()->skillId);
+        self::assertSame(['purchase.receive'], array_keys($options()));
+        $source = Warehouse::forceCreate(['company_id' => $this->company->id, 'branch_id' => $this->branchId,
+            'name' => 'Stockroom', 'address' => 'Chennai', 'is_active' => true, 'is_quarantine' => false]);
+        app(InventoryMovementService::class)->receive(new StockMovementCommand(
+            date: now()->toDateString(),
+            lines: [new StockLine(productId: $product->id, qty: 1, warehouseId: $source->id, unitCost: 250, uomId: $this->unitId)],
+            warehouseId: $source->id, sourceType: 'opening_balance', sourceId: $product->id,
+            idempotencyKey: 'dynamic-source-'.uniqid(), userId: $this->admin->id,
+            context: new CompanyContext($this->company->id, $this->branchId, $this->fyId)));
+        $profile('opticals', 'optical_retail');
+        $retail = $options();
+        self::assertSame(['purchase.receive', 'transfer'], array_keys($retail));
+        self::assertSame([$source->id => 'Stockroom'], $retail['transfer']['requirements']['transfer']['sources']);
+        self::assertSame('stock_transfer.create.v1', $retail['transfer']['steps'][0]['action']);
+        self::assertSame('requirements-inventory', $retail['transfer']['steps'][0]['skill']);
+        $snapshot['lines'][0]['qty'] = '2.0000';
+        self::assertArrayNotHasKey('transfer', $registry->recoveryOptions($actor, 'sales_order.create.v1', 'verified_stock', $snapshot));
+        $profile('textile', 'wholesale');
+        self::assertArrayNotHasKey('internal_lab', $options());
+        $modules = config('ai_runtime_skills.industry_modules');
+        $modules['fixture'] = ['profiles' => ['synthetic_mill'], 'subtypes' => ['wholesale'],
+            'recovery_providers' => ['mill-transfer' => ['from' => 'shortage', 'to' => 'stock_movement',
+                'action' => 'stock_transfer.create.v1', 'skill' => 'requirements-inventory',
+                'label' => 'Supply from the mill', 'condition' => \App\Ai\Skills\TransferSource::class]]];
+        config(['ai_runtime_skills.industry_modules' => $modules]);
+        self::assertArrayNotHasKey('mill-transfer', $options());
+        $profile('synthetic_mill', 'wholesale');
+        DB::table('company_industry_settings')->where('company_id', $this->company->id)
+            ->update(['settings_json' => json_encode(['fulfilment_preference' => 'mill-transfer'])]);
+        $mill = $options();
+        self::assertTrue($mill['mill-transfer']['preferred']);
+        self::assertFalse($mill['purchase.receive']['preferred']);
+        self::assertNotEmpty($mill['mill-transfer']['requirements']['mill-transfer']['fields'][0]['type']);
+        self::assertSame([], $registry->recoveryOptions($actor, 'sales_order.create.v1', 'verified_stock',
+            ['warehouse' => -1] + $snapshot));
+        $profile('general_trading', 'trading');
+        self::assertArrayNotHasKey('mill-transfer', $options());
+        $shared = config('ai_runtime_skills.recovery_providers');
+        unset($shared['receive']);
+        config(['ai_runtime_skills.recovery_providers' => $shared]);
+        self::assertSame(['transfer'], array_keys($options()));
+        self::assertSame([], $registry->recoveryOptions($actor, 'sales_order.create.v1', 'verified_stock', $snapshot));
+        $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $this->company->id]);
+        $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
+        $registry->recoveryOptions($actor->withTurnScope(\App\Ai\DTOs\AiTurnScope::readOnly()),
+            'sales_order.create.v1', 'verified_stock', $snapshot);
+    }
+
+    public function test_dynamic_fulfilment_manufacturer_needs_effective_bom_and_textile_can_discover_job_work(): void
+    {
+        config(['operations.enabled' => true, 'app.erp_optional_activation_ready' => true, 'ai_business_knowledge.job_work_enabled' => true]);
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $context = new CompanyContext($this->company->id, $this->branchId, $this->fyId);
+        foreach (['manufacturing.bom', 'manufacturing.production', 'operations.job_work'] as $feature) {
+            app(\App\Services\Platform\CapabilityService::class)->enable($feature, [], $context, $this->admin->id);
+        }
+        $actor = app(AiPrincipalFactory::class)->createForUser($this->admin->id, $this->company->id, $this->branchId, $this->fyId);
+        $profile = fn ($name, $subtype) => DB::table('company_industry_settings')->where('company_id', $this->company->id)
+            ->update(['profile_key' => $name, 'subtype' => $subtype]);
+        $profile('fmcg', 'manufacturer');
+        $product = fn ($name) => Product::forceCreate([
+            'company_id' => $this->company->id, 'is_active' => true, 'name' => $name, 'code' => 'DYN-'.$name,
+            'type' => 'standard', 'barcode_symbology' => 'C128', 'category_id' => $this->categoryId,
+            'unit_id' => $this->unitId, 'sale_unit_id' => $this->unitId, 'purchase_unit_id' => $this->unitId,
+            'cost' => 100, 'price' => 150, 'qty' => 0, 'alert_quantity' => 0,
+        ]);
+        $finished = $product('Fabric');
+        $part = $product('Yarn');
+        $options = fn () => app(\App\Ai\Skills\RuntimeSkillRegistry::class)->recoveryOptions($actor,
+            'sales_order.create.v1', 'verified_stock', ['warehouse' => $this->warehouse->id,
+                'date' => now()->toDateString(), 'lines' => [['product_id' => $finished->id, 'qty' => '1.0000']]]);
+        self::assertArrayNotHasKey('production.complete-production', $options());
+        $bom = DB::table('boms')->insertGetId(['company_id' => $this->company->id, 'branch_id' => $this->branchId,
+            'financial_year_id' => $this->fyId, 'created_by' => $this->admin->id, 'product_id' => $finished->id,
+            'effective_from' => now()->toDateString(), 'code' => 'DYN-BOM', 'version' => 1,
+            'output_qty' => 1, 'output_uom_id' => $this->unitId, 'is_default' => true, 'status' => 'published']);
+        DB::table('bom_lines')->insert(['company_id' => $this->company->id, 'bom_id' => $bom, 'line_no' => 1,
+            'component_product_id' => $part->id, 'qty' => 1, 'uom_id' => $this->unitId, 'scrap_percent' => 0]);
+        $factory = $options();
+        self::assertArrayHasKey('production.complete-production', $factory, json_encode(array_keys($factory)));
+        self::assertSame(['production_order.create.v1', 'production_order.complete.v1'],
+            array_column($factory['production.complete-production']['steps'], 'action'));
+        self::assertArrayNotHasKey('subcontract.dispatch-material.receive-output', $factory);
+        config(['ai_business_knowledge.job_work_enabled' => false]);
+        $profile('textile', 'manufacturing');
+        self::assertArrayNotHasKey('subcontract.dispatch-material.receive-output', $options());
+        config(['ai_business_knowledge.job_work_enabled' => true]);
+        $textile = $options();
+        self::assertArrayHasKey('subcontract.dispatch-material.receive-output', $textile, json_encode(array_keys($textile)));
+        self::assertSame(['job_work.order.create.v1', 'job_work.outward.v1', 'job_work.inward.v1'],
+            array_column($textile['subcontract.dispatch-material.receive-output']['steps'], 'action'));
+        $profile('textile', 'wholesale');
+        self::assertSame(['purchase.receive'], array_keys($options()));
+        $profile('fmcg', 'manufacturer');
+        DB::table('boms')->where('id', $bom)->update(['effective_from' => now()->addDay()->toDateString()]);
+        self::assertArrayNotHasKey('production.complete-production', $options());
+        $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $this->company->id]);
+    }
+
+    public function test_dynamic_fulfilment_neutral_register_can_select_lab_without_a_purchase_or_stock_claim(): void
+    {
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $thread = $this->postJson(route('ai.threads.store'))->assertCreated()->json('id');
+        $lens = $this->createStockLens(stock: 0);
+        Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Vision Optical', 'phone_number' => '9800000080', 'customer_group_id' => $this->customerGroupId]);
+        $task = $this->uploadAndProcessRegister([['customer' => 'Vision Optical', 'no' => '1', 'type' => 'KBF',
+            'finish' => 'HMC', 'RE' => ['-2.00', '-0.50', '90', null]]], 'Create sales orders for these customers. Resolve any stock shortages.', thread: $thread);
+        $ref = $task->result_ref_json;
+        $ref['intake']['route'] = 'stock';
+        $ref['intake']['date'] = now()->toDateString();
+        $ref['intake']['rows']['row-0']['eyes']['RE'] = ['identity' => (string) $lens['lens']->id, 'qty' => '1'];
+        $task->update(['result_ref_json' => $ref]);
+        $view = $this->turn($task)->assertOk()->assertJsonPath('question.type', 'fulfilment')->json();
+        self::assertArrayHasKey('internal_lab', $view['question']['options']);
+        self::assertArrayHasKey('purchase.receive', $view['question']['options']);
+        self::assertNull($view['procurement']);
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('question.id', $view['question']['id']);
+        $reply = ['question_id' => $view['question']['id'], 'revision' => $view['revision']];
+        $this->turn($task, $reply + ['answer' => 'invented.create.v1'])->assertUnprocessable();
+        config(['ai_business_knowledge.opticals_lab_enabled' => false]);
+        $this->turn($task, $reply + ['answer' => 'internal_lab'])->assertConflict();
+        config(['ai_business_knowledge.opticals_lab_enabled' => true]);
+        $this->postJson(route('ai.chat'), ['thread_id' => $thread, 'message' => 'Use internal Rx lab',
+            'client_turn_id' => (string) Str::uuid()])->assertOk()->assertJsonPath('workflow.batch_task_id', $task->id);
+        $v = $this->turn($task->refresh())->assertOk()->assertJsonPath('rows.row-0.route', 'internal_lab')
+            ->assertJsonPath('question.field', 'RE.qty')->json();
+        $v = $this->turn($task, ['answer' => '1', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])
+            ->assertOk()->assertJsonPath('outcomes.row-0', 'waiting_for_fulfilment')->json();
+        $check = $v['checks']['row-0'];
+        $id = $this->postJson('/ai/media/processing-tasks/'.$task->id.'/orders/0',
+            ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'])
+            ->assertOk()->assertJsonPath('proposal.action', 'optical.rx_batch.create.v1')->json('proposal.id');
+        $this->assertDatabaseMissing('optical_rx_jobs', ['company_id' => $this->company->id]);
+        $this->postJson('/ai/proposals/'.$id.'/approve', ['expected_version' => 1])->assertOk()->assertJsonPath('status', 'completed');
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('outcomes.row-0', 'waiting_for_fulfilment');
+        self::assertSame(1, DB::table('optical_rx_jobs')->where('company_id', $this->company->id)->count());
+        $this->assertDatabaseMissing('purchases', ['company_id' => $this->company->id]);
+        $this->assertDatabaseMissing('sales_orders', ['company_id' => $this->company->id]);
+        $this->assertDatabaseMissing('stock_movements', ['company_id' => $this->company->id]);
+    }
+
+    public function test_ten_stocked_sales_orders_have_ten_distinct_receipts_and_no_purchase_on_reload(): void
+    {
+        config(['erp_ai.plan_checkpoints_enabled' => true, 'ai_multimodal.allow_direct_sales_invoice' => false]);
+        $lens = $this->createStockLens(stock: 10);
+        $orders = $customers = [];
+        foreach (['Pine', 'Iris', 'Cloud', 'Star', 'Peak', 'Green', 'Valley', 'Rose', 'Sky', 'Delta'] as $i => $name) {
+            $customers[] = Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+                'name' => $name.' Optical', 'phone_number' => '980000006'.$i, 'customer_group_id' => $this->customerGroupId])->id;
+            $orders[] = ['customer' => $name.' Optical', 'no' => (string) ($i + 1), 'type' => 'KBF',
+                'RE' => ['-2.00', '-0.50', '90', null]];
+        }
+        $task = $this->uploadAndProcessRegister($orders,
+            'Create sales orders for these customers. If stock is insufficient, prepare a purchase order for the shortage.');
+        // Start from verified selections. Separate chat tests exercise the interactive corrections.
+        $ref = $task->result_ref_json;
+        $ref['intake']['date'] = now()->toDateString();
+        $ref['intake']['route'] = 'stock';
+        foreach (array_keys($orders) as $i) {
+            $ref['intake']['rows']['row-'.$i]['eyes']['RE'] = ['identity' => (string) $lens['lens']->id, 'qty' => '1'];
+        }
+        $task->update(['result_ref_json' => $ref]);
+        $view = $this->turn($task)->assertOk()->json();
+        self::assertNull($view['procurement']);
+        self::assertSame(['ready' => 10], $view['summary']['counts']);
+        $proposals = [];
+        foreach (array_keys($orders) as $i) {
+            $check = $view['checks']['row-'.$i];
+            $input = ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'];
+            $url = '/ai/media/processing-tasks/'.$task->id.'/orders/'.$i;
+            $proposals[] = $this->postJson($url, $input)->assertOk()->assertJsonPath('proposal.status', 'pending')->json('proposal.id');
+        }
+        self::assertCount(10, array_unique($proposals));
+        $this->assertDatabaseMissing('sales_orders', ['company_id' => $this->company->id]);
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('summary.counts.prepared', 10);
+        foreach ($proposals as $id) {
+            $this->postJson('/ai/proposals/'.$id.'/approve', ['expected_version' => 1])->assertOk()->assertJsonPath('status', 'completed');
+        }
+        $this->postJson($url, $input)->assertOk()->assertJsonPath('proposal.id', $proposals[9]);
+        $final = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame(['persisted' => 10], $final['summary']['counts']);
+        self::assertNull($final['procurement']);
+        $ids = DB::table('ai_action_executions')->whereIn('proposal_id', $proposals)
+            ->where('status', 'completed')->where('erp_resource_type', 'sales_order')->pluck('erp_resource_id');
+        self::assertCount(10, $ids->unique());
+        $saved = DB::table('sales_orders')->where('company_id', $this->company->id)->whereIn('id', $ids)->pluck('customer_id');
+        self::assertEqualsCanonicalizing($customers, $saved->all());
+        self::assertSame(10, DB::table('sales_orders')->where('company_id', $this->company->id)->count());
+        $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $this->company->id, 'action_key' => 'purchase_order.create.v1']);
+        $this->assertDatabaseMissing('sales', ['company_id' => $this->company->id]);
+    }
+
+    public function test_shortage_procurement_composes_only_uncovered_demand_and_waits_for_a_linked_receipt(): void
+    {
+        config(['erp_ai.plan_checkpoints_enabled' => true, 'ai_multimodal.allow_direct_sales_invoice' => false]);
+        foreach (['inventory' => 'asset', 'goods_received_not_invoiced' => 'liability'] as $role => $type) {
+            $account = \App\Models\Accounting\ChartOfAccount::forceCreate([
+                'company_id' => $this->company->id, 'code' => strtoupper($role), 'name' => $role,
+                'type' => $type, 'sub_type' => $role, 'is_active' => true,
+            ]);
+            DB::table('semantic_account_mappings')->insert(['company_id' => $this->company->id,
+                'semantic_role' => $role, 'account_id' => $account->id, 'is_active' => true,
+                'account_code' => $account->code, 'account_name' => $role, 'category' => 'core']);
+        }
+        $supplier = \App\Models\Supplier::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Lens Supply', 'company_name' => 'Lens Supply', 'phone_number' => '9800000041']);
+        $lens = $this->createStockLens(stock: 1);
+        $orders = [];
+        foreach (['North Optical', 'South Optical'] as $index => $name) {
+            Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+                'name' => $name, 'phone_number' => '980000003'.$index, 'customer_group_id' => $this->customerGroupId]);
+            $orders[] = ['customer' => $name, 'no' => (string) ($index + 1), 'type' => 'KBF', 'RE' => ['-2.00', '-0.50', '90', null]];
+        }
+        $task = $this->uploadAndProcessRegister($orders,
+            'Create sales orders for these customers. If stock is insufficient, prepare a purchase order for the shortage.');
+        $ref = $task->result_ref_json;
+        self::assertSame('sales_order', $ref['intake']['goal']);
+        $ref['intake']['route'] = 'stock';
+        $ref['intake']['date'] = now()->toDateString();
+        foreach (['row-0', 'row-1'] as $key) {
+            $ref['intake']['rows'][$key]['eyes']['RE'] = ['identity' => (string) $lens['lens']->id, 'qty' => '1'];
+        }
+        $ref['intake']['rows']['row-1']['deferred'] = true;
+        $task->update(['result_ref_json' => $ref]);
+        $v = $this->turn($task)->assertOk()->json();
+        self::assertSame('ready', $v['outcomes']['row-0']);
+        self::assertNull($v['procurement']);
+        $v = $this->turn($task, ['command' => 'resume', 'revision' => $v['revision']])->assertOk()->json();
+        self::assertSame('supplier', $v['question']['field'] ?? null, json_encode([$v['procurement'], $v['question'], $v['outcomes']]));
+        self::assertSame('ready', $v['outcomes']['row-0']);
+        self::assertSame('waiting_for_fulfilment', $v['outcomes']['row-1']);
+        $reply = function (string $answer) use ($task, &$v) {
+            $payload = ['answer' => $answer, 'revision' => $v['revision'], 'question_id' => $v['question']['id']];
+            $v = $this->turn($task, $payload)->assertOk()->json();
+            return $payload;
+        };
+        $reply('Lens Supply');
+        $reply('250');
+        $last = $reply('cash');
+        $po = $v['procurement'];
+        self::assertSame('pending', $po['status']);
+        self::assertSame('1.0000', $po['items'][0]['qty']);
+        $this->turn($task, $last)->assertStatus(409);
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.id', $po['id']);
+        $this->assertDatabaseMissing('purchases', ['company_id' => $this->company->id]);
+        $approve = fn ($id) => $this->postJson('/ai/proposals/'.$id.'/approve', ['expected_version' => 1])
+            ->assertOk()->assertJsonPath('status', 'completed');
+        $approve($po['id']);
+        $actor = app(AiPrincipalFactory::class)->createForUser($this->admin->id, $this->company->id, $this->branchId, $this->fyId);
+        self::assertSame('completed', app(ApprovedActionExecutor::class)->execute($actor, $po['id'], 1)['status']);
+        $v = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame('awaiting_receipt', $v['procurement']['status']);
+        self::assertSame('waiting_for_fulfilment', $v['outcomes']['row-1']);
+        self::assertSame(1, DB::table('purchases')->where('company_id', $this->company->id)->where('status', 4)->count());
+        $product = $lens['product']->id;
+        $available = fn () => app(\App\Services\Inventory\InventoryAvailabilityService::class)
+            ->forProduct($product, $this->warehouse->id)['available'];
+        self::assertEquals(1, $available());
+        $orderId = $v['procurement']['order_id'];
+        $line = DB::table('commercial_order_items')->where(['order_kind' => 'purchase', 'order_id' => $orderId,
+            'company_id' => $this->company->id, 'product_id' => $product])->sole();
+        self::assertEquals(1, $line->qty_base);
+        $receive = fn () => app(\App\Ai\Services\ActionProposalService::class)->create($actor, 'grn.create.v1', [
+            'supplier_id' => $supplier->id, 'warehouse_id' => $this->warehouse->id,
+            'grn_date' => now()->toDateString(), 'purchase_order_id' => $orderId,
+            'items' => [['product_id' => $product, 'qty' => '0.5', 'cost' => '250',
+                'unit_id' => $this->unitId, 'order_item_id' => $line->id]],
+        ]);
+        $approve($receive()['id']);
+        self::assertEquals(1.5, $available());
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.status', 'awaiting_receipt')
+            ->assertJsonPath('outcomes.row-1', 'waiting_for_fulfilment');
+        // Enough on hand from a different receipt must not satisfy this PO's outstanding delivery.
+        $unrelated = app(\App\Ai\Services\ActionProposalService::class)->create($actor, 'grn.create.v1', [
+            'supplier_id' => $supplier->id, 'warehouse_id' => $this->warehouse->id, 'grn_date' => now()->toDateString(),
+            'items' => [['product_id' => $product, 'qty' => '0.5', 'cost' => '250', 'unit_id' => $this->unitId]],
+        ]);
+        $approve($unrelated['id']);
+        self::assertEquals(2, $available());
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.status', 'awaiting_receipt')
+            ->assertJsonPath('outcomes.row-1', 'waiting_for_fulfilment')->assertJsonMissingPath('checks.row-1.check');
+        $approve($receive()['id']);
+        self::assertEquals(2.5, $available());
+        $v = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame('received', $v['procurement']['status']);
+        self::assertSame('ready', $v['outcomes']['row-1']);
+        $check = $v['checks']['row-1'];
+        $this->postJson('/ai/media/processing-tasks/'.$task->id.'/orders/1',
+            ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'])
+            ->assertOk()->assertJsonPath('proposal.status', 'pending');
+        self::assertSame(1, DB::table('ai_action_proposals')->where('company_id', $this->company->id)
+            ->where('action_key', 'purchase_order.create.v1')->count());
+    }
+
+    public function test_shortage_procurement_chat_requires_explicit_intent_and_rejects_changed_demand(): void
+    {
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $thread = $this->postJson(route('ai.threads.store'))->assertCreated()->json('id');
+        $lens = $this->createStockLens(stock: 0);
+        Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Test Optical', 'phone_number' => '9800000050', 'customer_group_id' => $this->customerGroupId]);
+        \App\Models\Supplier::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Local Supply', 'company_name' => 'Local Supply', 'phone_number' => '9800000051']);
+        $task = $this->uploadAndProcessRegister([['customer' => 'Test Optical', 'no' => '1',
+            'type' => 'KBF', 'RE' => ['-2.00', '-0.50', '90', null]]], 'Prepare sales orders', thread: $thread);
+        $ref = $task->result_ref_json;
+        $ref['intake']['route'] = 'stock';
+        $ref['intake']['date'] = now()->toDateString();
+        $ref['intake']['rows']['row-0']['eyes']['RE'] = ['identity' => (string) $lens['lens']->id, 'qty' => '2'];
+        $task->update(['result_ref_json' => $ref]);
+        $this->turn($task)->assertOk()->assertJsonPath('procurement', null);
+        $chat = fn ($message) => $this->postJson(route('ai.chat'), ['message' => $message,
+            'thread_id' => $thread, 'client_turn_id' => (string) Str::uuid()])->assertOk()->assertJsonPath('workflow.batch_task_id', $task->id);
+        $chat('Create sales orders for these customers. If stock is insufficient, prepare a purchase order for the shortage.');
+        $chat('Local Supply');
+        $chat('250');
+        $chat('cash');
+        $v = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame('pending', $v['procurement']['status']);
+        self::assertSame('2.0000', $v['procurement']['items'][0]['qty']);
+        $id = $v['procurement']['id'];
+        $original = config('ai_runtime_skills.recovery_providers');
+        $changed = $original;
+        $changed['alternate-receipt'] = $changed['receive'];
+        unset($changed['receive']);
+        config(['ai_runtime_skills.recovery_providers' => $changed]);
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.status', 'stale');
+        $this->postJson('/ai/proposals/'.$id.'/approve', ['expected_version' => 1])->assertStatus(409);
+        $this->assertDatabaseMissing('purchases', ['company_id' => $this->company->id]);
+        config(['ai_runtime_skills.recovery_providers' => $original]);
+        $v = $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.status', 'pending')->json();
+        $this->turn($task, ['command' => 'correct', 'row_key' => 'row-0', 'field' => 'RE.qty',
+            'value' => '1', 'revision' => $v['revision']])->assertOk()->assertJsonPath('procurement.status', 'stale');
+        $this->postJson('/ai/proposals/'.$id.'/approve', ['expected_version' => 1])->assertStatus(409);
+        $this->assertDatabaseMissing('purchases', ['company_id' => $this->company->id]);
+        $this->assertDatabaseMissing('ai_action_executions', ['proposal_id' => $id]);
+        $this->postJson('/ai/proposals/'.$id.'/reject', ['expected_version' => 1])->assertOk();
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.items.0.qty', '1.0000')
+            ->assertJsonPath('question.field', 'supplier');
+        $providers = config('ai_runtime_skills.recovery_providers');
+        unset($providers['receive']);
+        config(['ai_runtime_skills.recovery_providers' => $providers]);
+        $this->turn($task->refresh())->assertOk()->assertJsonPath('procurement.status', 'unavailable')
+            ->assertJsonPath('question', null);
+    }
+
     public function test_E06_E07_unclear_power_sign_and_combined_stock_shortage_and_missing_price(): void
     {
         $customer = Customer::forceCreate([
@@ -667,7 +1106,17 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
             ->postJson('/ai/proposals/' . $masterId . '/approve', ['expected_version' => 1])
             ->assertForbidden();
 
-        // Authorized admin approves & executes -> preparer's batch task resumes automatically!
+        // Delegation must not let a removed preparer retain authority through an admin.
+        DB::table('company_user_branches')->where('company_id', $this->company->id)
+            ->where('user_id', $this->preparer->id)->where('branch_id', $this->branchId)->delete();
+        $this->actingAs($this->admin)->withSession($this->sess())
+            ->postJson('/ai/proposals/'.$masterId.'/approve', ['expected_version' => 1])->assertForbidden();
+        $this->assertDatabaseMissing('ai_action_executions', ['proposal_id' => $masterId]);
+        DB::table('company_user_branches')->insert([
+            'company_id' => $this->company->id, 'user_id' => $this->preparer->id, 'branch_id' => $this->branchId,
+        ]);
+
+        // Admin approval binds the verified receipt. The owner reopens the batch under their own access.
         $approveRes = $this->actingAs($this->admin)->withSession($this->sess())
             ->postJson('/ai/proposals/' . $masterId . '/approve', ['expected_version' => 1]);
         $this->assertSame(200, $approveRes->status(), $approveRes->getContent());
@@ -762,6 +1211,75 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
 
         $this->assertDatabaseMissing('sales', ['company_id' => $this->company->id]);
         $this->assertDatabaseMissing('customers', ['company_id' => $this->company->id]);
+    }
+
+    public function test_hybrid_matching_requires_current_choices_and_learns_only_after_approval(): void
+    {
+        $customer = Customer::forceCreate([
+            'company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Lensmax', 'city' => 'Peroorkada', 'phone_number' => '9800000078',
+            'customer_group_id' => $this->customerGroupId,
+        ]);
+        $type = DB::table('product_types')->insertGetId([
+            'company_id' => $this->company->id, 'name' => 'Progressive', 'is_active' => true,
+        ]);
+        $lens = $this->createStockLens('Progressive');
+        $lens['product']->forceFill(['product_type_id' => $type])->save();
+        $task = $this->uploadAndProcessRegister([[
+            'customer' => 'hen-max peroorkada', 'no' => '1', 'type' => 'Progresive',
+            'RE' => ['-2.00', '-0.50', '90', null],
+        ]], 'Process these orders');
+        $view = $this->turn($task)->assertOk()->json();
+        $this->assertSame('match', $view['question']['type']);
+        $this->assertSame(0, $view['resolved']);
+        $this->assertArrayHasKey($customer->id, $view['question']['options']);
+        $reply = function ($answer) use ($task, &$view) {
+            $view = $this->turn($task, [
+                'answer' => (string) $answer, 'revision' => $view['revision'], 'question_id' => $view['question']['id'],
+            ])->assertOk()->json();
+        };
+        $this->turn($task, [
+            'answer' => '999999999', 'revision' => $view['revision'], 'question_id' => $view['question']['id'],
+        ])->assertUnprocessable();
+        $reply($customer->id.'. stock. '.now()->toDateString().'. '.$type);
+        $this->assertSame($customer->id, $view['rows']['row-0']['customer_id']);
+        if ($view['question']['field'] === 'route') $reply('stock');
+        if ($view['question']['field'] === 'date') $reply(now()->toDateString());
+        $this->assertSame('product_type', $view['question']['field']);
+        $this->assertArrayNotHasKey('type_choice', $view['rows']['row-0']);
+        $reply($type);
+        $this->assertSame($type, $view['rows']['row-0']['type_choice']['id']);
+        $this->assertSame('RE.identity', $view['question']['field']);
+        $reply($lens['lens']->id);
+        $reply('1');
+        $view = $this->turn($task, [
+            'command' => 'correct', 'row_key' => 'row-0', 'field' => 'remember', 'value' => '1',
+            'revision' => $view['revision'],
+        ])->assertOk()->json();
+        $check = $view['checks']['row-0'];
+        $this->assertTrue($check['input']['remember']);
+        $this->assertSame('Progressive', $check['input']['eyes']['RE']['query']);
+        $proposalId = $this->postJson('/ai/media/processing-tasks/'.$task->id.'/orders/0',
+            ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'])
+            ->assertOk()->json('proposal.id');
+        $ctx = new CompanyContext($this->company->id, $this->branchId, $this->fyId);
+        $rules = app(OpticalRegisterRules::class);
+        $typeResult = fn () => $rules->resolveType($ctx, 'Progresive', $rules->typePool($ctx));
+        $this->assertSame('Similar spelling', $typeResult()['candidates'][0]['reason']);
+        config()->set('ai_actions.execution_enabled', false);
+        $this->postJson('/ai/proposals/'.$proposalId.'/approve', ['expected_version' => 1])->assertOk();
+        $this->assertSame('Previously approved', $typeResult()['candidates'][0]['reason']);
+        DB::table('ai_action_proposals')->where('id', $proposalId)->update(['version' => 2]);
+        $this->assertSame('Similar spelling', $typeResult()['candidates'][0]['reason']);
+        DB::table('ai_action_proposals')->where('id', $proposalId)->update(['version' => 1]);
+        $this->assertNull($typeResult()['id']);
+        $this->assertSame('Previously approved', $rules->resolveCustomer($ctx, 'hen-max peroorkada', $rules->customerPool($ctx))['candidates'][0]['reason']);
+        $other = new CompanyContext($this->company->id, $this->otherBranchId, $this->fyId);
+        $this->assertSame('Similar spelling', $rules->resolveType($other, 'Progresive', $rules->typePool($other))['candidates'][0]['reason']);
+        $matchId = DB::table('optical_register_matches')->where('proposal_id', $proposalId)->value('id');
+        $this->assertTrue($rules->revokeAlias($ctx, $matchId, $this->admin->id, 'incorrect'));
+        $this->assertSame('Similar spelling', $typeResult()['candidates'][0]['reason']);
+        $this->assertDatabaseMissing('sales', ['company_id' => $this->company->id]);
     }
 
     public function test_alias_governance_revocation_and_rollback_killswitch(): void

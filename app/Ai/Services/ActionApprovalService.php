@@ -48,6 +48,11 @@ final class ActionApprovalService
                 throw ValidationException::withMessages(['proposal' => 'The proposal is stale or already decided.']);
             }
 
+            if ($proposal->action_key === \App\Ai\Planning\PurchaseBillIntake::ACTION) {
+                app(\App\Ai\Planning\PurchaseBillIntake::class)->assertCurrent($approver, $proposal);
+                $verifyFreshSourceState = $verifyFreshSourceState
+                    || \App\Ai\Planning\PurchaseBillIntake::enabled($approver->companyId, $proposal->action_key);
+            }
             if (($proposal->source_channel ?? null) === 'guided') {
                 app(\App\Ai\Planning\BatchDependencies::class)->assertCurrent($approver, $proposal);
                 $verifyFreshSourceState = true;
@@ -87,11 +92,12 @@ final class ActionApprovalService
                 'updated_at' => now(),
             ]);
 
-            if (\Illuminate\Support\Facades\Schema::hasTable('optical_register_matches')
+            if ((int) $proposal->version === 1 && \Illuminate\Support\Facades\Schema::hasTable('optical_register_matches')
                 && \Illuminate\Support\Facades\Schema::hasColumn('optical_register_matches', 'approved_by')) {
                 DB::table('optical_register_matches')
                     ->where('proposal_id', $proposalId)
-                    ->whereNull('approved_at')
+                    ->where('company_id', $approver->companyId)->where('branch_id', $approver->branchId)
+                    ->whereNull('revoked_at')->whereNull('approved_at')
                     ->update([
                         'approved_by' => $approver->actorId,
                         'approved_at' => $timestamp,

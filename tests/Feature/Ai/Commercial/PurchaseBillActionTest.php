@@ -23,6 +23,14 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\UsesAiMysql;
 use Tests\TestCase;
 
+final class FixtureLotRequirement implements \App\Ai\Skills\IndustryRequirement
+{
+    public function evidence(array $observations, array $verifiedFacts): ?array
+    {
+        return ($observations['lot_id'] ?? null) === 15 ? ['lot' => 15] : null;
+    }
+}
+
 final class PurchaseBillActionTest extends TestCase
 {
     use UsesAiMysql;
@@ -209,6 +217,135 @@ final class PurchaseBillActionTest extends TestCase
                 'company_id' => $this->company->id,
                 'is_active' => true,
             ]);
+    }
+
+    public function test_industry_extension_adds_requirements_without_grants_or_changes_to_the_scheduler(): void
+    {
+        $actor = app(\App\Ai\Services\AiPrincipalFactory::class)->createForUser(
+            $this->adminUser->id, $this->company->id, $this->branch->id, $this->fiscalYear->id);
+        $registry = app(\App\Ai\Skills\RuntimeSkillRegistry::class);
+        $planner = app(\App\Ai\Knowledge\BusinessWorkflowPlanner::class);
+        $action = 'sales_order.create.v1';
+        $base = $registry->composition($actor, $action);
+        $this->assertArrayNotHasKey('prescription', $base['providers']);
+        DB::table('company_industry_settings')->updateOrInsert(['company_id' => $this->company->id], [
+            'profile_key' => 'textile', 'subtype' => 'fabric', 'settings_json' => '{}',
+            'updated_by' => $this->adminUser->id, 'updated_at' => now(), 'created_at' => now(),
+        ]);
+        $skills = config('ai_runtime_skills.skills');
+        $skills[] = ['id' => 'textile-lot', 'version' => 1, 'owner' => 'php', 'required_profile' => 'textile'];
+        config(['ai_runtime_skills.skills' => $skills, 'ai_runtime_skills.industry_modules.textile' => [
+            'profiles' => ['textile'], 'subtypes' => ['fabric'],
+            'providers' => ['fixture.lot' => ['lot', FixtureLotRequirement::class]],
+            'actions' => [$action => ['skill' => 'textile-lot', 'line_inputs' => ['lot'],
+                'checks' => ['lot' => ['fixture.lot', []]]]],
+        ]]);
+        $registry = app()->makeWith(\App\Ai\Skills\RuntimeSkillRegistry::class, ['rawSkills' => $skills]);
+        $definition = $registry->composition($actor, $action);
+        self::assertSame('textile-lot', $definition['skill']);
+        self::assertSame('textile', $definition['module']);
+        self::assertNotSame($base['hash'], $definition['hash']);
+        foreach (['customer_id', 'verified_stock', 'draft'] as $type) {
+            self::assertSame($base['providers'][$type], $definition['providers'][$type]);
+        }
+        $facts = array_fill_keys(['customer_id', 'warehouse_id', 'lines', 'verified_stock', 'validated_document'], 'fixture');
+        $row = ['revision' => 1, 'facts' => $facts];
+        self::assertSame('blocked', $planner->compose($definition, ['r' => $row])['outcomes']['r']);
+        $row['facts']['lot'] = 'forged';
+        self::assertSame('blocked', $planner->compose($definition, ['r' => $row])['outcomes']['r']);
+        $row['observations'] = ['lot_id' => 15];
+        self::assertSame('ready', $planner->compose($definition, ['r' => $row])['outcomes']['r']);
+        try {
+            $registry->composition($actor->withTurnScope(\App\Ai\DTOs\AiTurnScope::readOnly()), $action);
+            self::fail('The module cannot grant preparation in a restricted turn.');
+        } catch (\Illuminate\Auth\Access\AuthorizationException) {
+            self::assertSame(0, DB::table('ai_action_proposals')->where('company_id', $this->company->id)->count());
+        }
+        config(["ai_runtime_skills.industry_modules.textile.providers" => []]);
+        $this->expectException(\InvalidArgumentException::class);
+        $registry->composition($actor, $action);
+    }
+
+    public function test_no_po_chat_keeps_one_purchase_bill_draft(): void
+    {
+        config(['erp_ai.guided_workflows' => true, 'erp_ai.conversation_enabled' => true,
+            'erp_ai.guided_companies' => [(string) $this->company->id], 'erp_ai.composed_purchase_bills' => true]);
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        $this->actingAs($this->adminUser, 'sanctum')->withHeaders($this->contextHeaders());
+        $thread = $this->postJson('/api/v1/ai/threads')->assertCreated()->json('id');
+        $turn = ['thread_id' => $thread, 'message' => 'Prepare this supplier bill directly. There is no purchase order.',
+            'client_turn_id' => (string) \Illuminate\Support\Str::uuid()];
+        $this->postJson('/api/v1/ai/chat', $turn)->assertOk()->assertJsonPath('answer_status', 'needs_input');
+        $this->postJson('/api/v1/ai/chat', $turn)->assertOk();
+        $tasks = DB::table('ai_workflow_tasks')->where('thread_id', $thread)->get();
+        self::assertCount(1, $tasks);
+        self::assertSame('purchase_bill.create.v1', $tasks[0]->action_key);
+        self::assertSame('blocked', json_decode($tasks[0]->resolution_json, true)['composition']['outcomes']['bill']);
+        $this->assertDatabaseMissing('ai_action_proposals', ['thread_id' => $thread]);
+    }
+
+    public function test_composed_direct_bill_respects_policy_and_replays_one_verified_purchase(): void
+    {
+        $company = (string) $this->company->id;
+        config(['erp_ai.guided_workflows' => true, 'erp_ai.conversation_enabled' => true,
+            'erp_ai.guided_companies' => [$company], 'erp_ai.composed_purchase_bills' => true,
+            'erp_ai.purchase_order_required_companies' => [$company], 'erp_ai.plan_checkpoints_enabled' => true]);
+        $actor = app(\App\Ai\Services\AiPrincipalFactory::class)->createForUser(
+            $this->adminUser->id, $this->company->id, $this->branch->id, $this->fiscalYear->id);
+        $service = app(\App\Ai\Services\ActionPreparationService::class);
+        $key = 'purchase_bill.create.v1';
+        $slots = ['supplier_id' => $this->supplier->id, 'warehouse_id' => $this->warehouse->id,
+            'supplier_invoice_no' => 'DIRECT-COMPOSE', 'date' => now()->toDateString(),
+            'items' => [['product_id' => $this->productA->id, 'qty' => '2', 'net_unit_cost' => '200.00']]];
+        try {
+            $service->prepare($actor, $key, $slots, sourceChannel: 'mcp');
+            self::fail('An MCP request without a grant must fail.');
+        } catch (\Illuminate\Auth\Access\AuthorizationException) {
+            $this->assertDatabaseMissing('ai_workflow_tasks', ['company_id' => $company, 'action_key' => $key]);
+        }
+        $blocked = $service->prepare($actor, $key, $slots);
+        $this->assertSame('needs_input', $blocked['status']);
+        $this->assertStringContainsString('purchase_order_id', json_encode($blocked));
+        $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $company, 'action_key' => $key]);
+        config(['erp_ai.purchase_order_required_companies' => []]);
+        try {
+            $service->prepare($actor, $key, [], $blocked['task_id']);
+            self::fail('A resumed bill needs a revision.');
+        } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException) {
+            $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $company, 'action_key' => $key]);
+        }
+        $result = $service->prepare($actor, $key, [], $blocked['task_id'], $blocked['task_revision']);
+        self::assertSame('ok', $result['status'], json_encode($result));
+        $id = $result['data']['proposal_id'];
+        $task = app(\App\Ai\Services\WorkflowTaskStateService::class)->getTask($actor, $blocked['task_id']);
+        $plan = json_decode($task['resolution_json'], true)['composition'];
+        self::assertSame('prepared', $plan['outcomes']['bill']);
+        self::assertStringNotContainsString('optical', json_encode($plan));
+        $this->assertDatabaseMissing('purchases', ['company_id' => $company, 'supplier_invoice_no' => 'DIRECT-COMPOSE']);
+        $approvals = app(\App\Ai\Services\ActionApprovalService::class);
+        config(['erp_ai.purchase_order_required_companies' => [$company]]);
+        try {
+            $approvals->approve($actor, $id, 1);
+            self::fail('Policy changed before approval.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            self::assertArrayHasKey('purchase_order_id', $e->errors());
+        }
+        config(['erp_ai.purchase_order_required_companies' => []]);
+        $approvals->approve($actor, $id, 1);
+        $executor = app(\App\Ai\Services\ApprovedActionExecutor::class);
+        $first = $executor->execute($actor, $id, 1);
+        self::assertSame('completed', $first['status']);
+        self::assertSame($first['execution_id'], $executor->execute($actor, $id, 1)['execution_id']);
+        self::assertSame(1, DB::table('purchases')->where('company_id', $company)
+            ->where('supplier_invoice_no', 'DIRECT-COMPOSE')->where('status', 1)->count());
+        DB::table('ai_action_executions')->where('id', $first['execution_id'])->update(['status' => 'uncertain']);
+        $held = $executor->execute($actor, $id, 1);
+        self::assertSame('requires_reconciliation', $held['status']);
+        self::assertSame($first['receipt']['resource_id'], $held['observed_resource_id']);
+        self::assertSame(1, DB::table('purchases')->where('company_id', $company)
+            ->where('supplier_invoice_no', 'DIRECT-COMPOSE')->count());
+        self::assertSame('needs_input', $service->prepare($actor, $key, $slots)['status']);
+        self::assertSame(1, DB::table('ai_action_proposals')->where('company_id', $company)->where('action_key', $key)->count());
     }
 
     private function contextHeaders(): array

@@ -56,6 +56,7 @@ final class PurchaseBillPreviewAdapter implements ActionPreviewAdapterInterface
         if (!empty($slots['due_date']) && $slots['due_date'] < $billDate) {
             throw ValidationException::withMessages(['due_date' => 'Due date must be on or after the bill date.']);
         }
+        \App\Ai\Planning\PurchaseBillIntake::assertPolicy($context->companyId, $slots);
         $poId = (int) ($slots['purchase_order_id'] ?? 0);
         $grnId = (int) ($slots['grn_id'] ?? 0);
         if (in_array($slots['receipt_status'] ?? null, ['not_received', 'pending_grn'], true) && $grnId === 0) {

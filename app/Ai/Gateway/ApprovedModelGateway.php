@@ -143,7 +143,10 @@ class ApprovedModelGateway
             throw new InvalidArgumentException('Multimodal perception provider is outside the approved allowlist.');
         }
 
-        $model = (string) config('ai_multimodal.model', '');
+        $model = trim((string) config('ai_multimodal.model', ''));
+        if ($model === '' && $provider === 'gemini') {
+            $model = trim((string) config('ai_multimodal.gemini.default_model', ''));
+        }
         if ($model === '' || ! $this->isApprovedPerceptionModel($provider, $model)) {
             throw new InvalidArgumentException('Multimodal perception model is outside the approved allowlist.');
         }

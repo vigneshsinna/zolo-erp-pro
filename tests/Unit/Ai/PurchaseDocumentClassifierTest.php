@@ -16,6 +16,8 @@ final class PurchaseDocumentClassifierTest extends TestCase
             'Create a purchase order for linen' => 'purchase_order',
             'Create PO for fabric' => 'purchase_order',
             'Received goods from ABC Traders' => 'goods_bill',
+            'Prepare this supplier bill directly. There is no purchase order.' => 'goods_bill',
+            'Supplier bill without a purchase order before receipt' => 'invoice_before_goods',
             'Create a supplier invoice for stock' => 'goods_bill',
             'Book a service bill for consultancy' => 'service_bill',
             'Book our electricity bill' => 'expense_bill',

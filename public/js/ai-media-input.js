@@ -832,6 +832,10 @@
                 .done(result => { if (epoch === activeScopeEpoch) done(result); })
                 .fail(xhr => {
                     const failure = xhr.responseJSON || {};
+                    if (data.field === 'remember') {
+                        controls.find('details[data-order-review]').filter((_, el) => el.dataset.orderReview === data.row_key)
+                            .find('input[type=checkbox]').prop('disabled', false).prop('checked', !!view.checks[data.row_key]?.input?.remember);
+                    }
                     error.text(Object.values(failure.errors || {}).flat()[0] || failure.message || 'Unable to refresh. Your reply is preserved.');
                     if (xhr.status === 409 && data.answer) refresh();
                     else button(error, 'Reload', () => refresh());
@@ -846,7 +850,8 @@
                 $(document).off('zolo:ai:refresh-guided-batch', onBatchRefresh);
                 return;
             }
-            if (view && !view.cancelled && (view.question || view.masters?.some(m => m.status === 'pending'))) {
+            if (view && !view.cancelled && (view.question || view.masters?.some(m => m.status === 'pending')
+                || ['pending', 'approved', 'awaiting_receipt'].includes(view.procurement?.status))) {
                 refresh();
             }
         };
@@ -874,6 +879,7 @@
             });
         }
         function draw(next) {
+            const openReview = controls.find('details[data-order-review][open]').map((_, el) => el.dataset.orderReview).get();
             view = next;
             res.guidedView = view;
             if (guidedReply?.root.closest('.ai-decision-card')[0] === body.parent()[0]) guidedReply = null;
@@ -895,8 +901,16 @@
             const summary = view.summary || {};
             if (summary.original_goal_status === 'waiting_for_fulfilment') {
                 $('<div class="alert alert-info py-2 px-3 small mb-3" role="status"></div>')
-                    .text('Original invoice goal is waiting for lab job fulfilment (QC and dispatch are separate milestones).')
+                    .text((view.goal === 'sales_order' ? 'Sales order' : 'Invoice') + ' is waiting for lab fulfilment. Quality checks and dispatch are separate steps.')
                     .appendTo(progress);
+            }
+            const hasOutcomes = summary.counts && Object.keys(summary.counts).length > 0;
+            if (hasOutcomes) {
+                const labels = {ready: 'ready for review', blocked: 'waiting for details', prepared: 'prepared for approval',
+                    approved: 'approved', persisted: 'saved', requires_reconciliation: 'need verification',
+                    waiting_for_fulfilment: 'waiting for fulfilment', deferred: 'on hold', failed: 'failed', paused: 'paused', cancelled: 'cancelled'};
+                $('<p class="small" role="status"></p>').text(Object.entries(summary.counts)
+                    .map(([status, count]) => count + ' ' + (labels[status] || status)).join(' · ')).appendTo(progress);
             }
             const extractedCount = summary.extracted ?? view.total;
             const resolvedCount = summary.resolved ?? view.resolved;
@@ -906,24 +920,30 @@
 
             const completedMasters = view.masters.filter(item => item.status === 'completed' && item.resource_id).length;
             const pendingMasters = view.masters.filter(item => item.status === 'pending').length;
-            const totalCreated = createdCount + completedMasters;
-            const totalPending = preparedCount + pendingMasters;
+            const totalCreated = createdCount + completedMasters + (view.procurement?.order_id ? 1 : 0);
+            const totalPending = preparedCount + pendingMasters + (view.procurement?.status === 'pending' ? 1 : 0);
 
             // 2x2 KPI summary grid matching clean conversation-first reference layout
             const kpiGrid = $('<div class="ai-guided-kpi-grid"></div>').appendTo(progress);
+            const pending = (summary.pending_duplicate_confirmation || 0) + (summary.pending_customer_matches || 0);
+            const dupConfirmSub = [pending ? pending + ' need confirmation' : '',
+                summary.unmatched_customers ? summary.unmatched_customers + ' unmatched' : ''].filter(Boolean).join(' · ');
             const kpis = [
-                ['Orders extracted', extractedCount, extractedCount > 0],
-                ['Customer matches', resolvedCount, resolvedCount > 0],
-                ['Orders validated', validatedCount, validatedCount > 0],
-                [totalCreated > 0 ? 'Records created' : 'Proposals ready', totalCreated || totalPending, totalCreated + totalPending > 0],
+                ['Orders extracted', extractedCount, extractedCount > 0, ''],
+                ['Customer matches', resolvedCount, resolvedCount > 0, dupConfirmSub],
+                ['Orders validated', validatedCount, validatedCount > 0, ''],
+                [totalCreated > 0 ? 'Records created' : 'Proposals ready', totalCreated || totalPending, totalCreated + totalPending > 0, ''],
             ];
-            for (const [label, val, positive] of kpis) {
+            for (const [label, val, positive, subnote] of kpis) {
                 const tile = $('<div class="ai-guided-kpi-tile"></div>').appendTo(kpiGrid);
                 $('<div class="ai-guided-kpi-label"></div>').text(label).appendTo(tile);
                 $('<div class="ai-guided-kpi-value"></div>').toggleClass('is-positive', !!positive).text(String(val)).appendTo(tile);
+                if (subnote) {
+                    $('<div class="ai-kpi-subnote"></div>').text(subnote).appendTo(tile);
+                }
             }
 
-            if ((summary.deferred || 0) > 0 || (summary.exceptions || 0) > 0 || (summary.waiting || 0) > 0) {
+            if (!hasOutcomes && (summary.deferred > 0 || summary.exceptions > 0 || summary.waiting > 0)) {
                 const metaRow = $('<div class="d-flex flex-wrap mb-2"></div>').appendTo(progress);
                 if ((summary.waiting || 0) > 0) $('<span class="badge badge-light mr-2 mb-1"></span>').text('Waiting: ' + summary.waiting).appendTo(metaRow);
                 if ((summary.deferred || 0) > 0) $('<span class="badge badge-secondary mr-2 mb-1"></span>').text('Deferred: ' + summary.deferred).appendTo(metaRow);
@@ -975,6 +995,106 @@
             if (view.cancelled) {
                 $('<p class="small text-muted mt-2 mb-0">Batch cancelled. Existing ERP records are unchanged.</p>').appendTo(planCard);
             }
+
+            const prefillChat = text => {
+                const input = $('#chat-input');
+                if (input.length) {
+                    input.val(text).trigger('focus');
+                }
+            };
+            const formatEyeSummary = values => {
+                if (!Array.isArray(values) || !values.some(v => v !== null && v !== undefined && String(v).trim() !== '')) {
+                    return '—';
+                }
+                return ['SPH', 'CYL', 'AX', 'ADD']
+                    .map((lbl, idx) => values[idx] !== null && values[idx] !== undefined && String(values[idx]).trim() !== '' ? String(values[idx]) : '·')
+                    .join(' / ');
+            };
+
+            const extractedOrders = Array.isArray(view.extracted_orders) ? view.extracted_orders : [];
+            if (extractedOrders.length) {
+                const tableCard = $('<details class="ai-proposal-list-card ai-orders-review-card"></details>')
+                    .prop('open', extractedOrders.length <= 12)
+                    .appendTo(progress);
+                $('<summary></summary>')
+                    .text('Extracted orders (' + extractedOrders.length + ')')
+                    .appendTo(tableCard);
+                const tblWrap = $('<div class="table-responsive mt-2"></div>').appendTo(tableCard);
+                const tbl = $('<table class="table table-sm mb-0 ai-orders-review-table"></table>').appendTo(tblWrap);
+                const thead = $('<thead></thead>').appendTo(tbl);
+                const hrow = $('<tr></tr>').appendTo(thead);
+                ['#', 'Ord', 'Customer', 'Lens / Finish', 'RE (SPH/CYL/AX/ADD)', 'LE (SPH/CYL/AX/ADD)', 'Qty', 'Remark', 'Status']
+                    .forEach(col => $('<th></th>').text(col).appendTo(hrow));
+                const tbody = $('<tbody></tbody>').appendTo(tbl);
+                const statusBadges = {
+                    created: ['badge-success', 'Created'],
+                    prepared: ['badge-primary', 'Proposed'],
+                    validated: ['badge-success', 'Validated'],
+                    linked: ['badge-info', 'Matched'],
+                    duplicate_check: ['badge-warning', 'Duplicate check'],
+                    needs_confirmation: ['badge-warning', 'Confirm customer'],
+                    needs_details: ['badge-secondary', 'Needs details'],
+                    deferred: ['badge-light', 'Deferred'],
+                    pending: ['badge-light', 'Pending'],
+                };
+                for (const ord of extractedOrders) {
+                    const uncertain = new Set(Array.isArray(ord.uncertain_fields) ? ord.uncertain_fields : []);
+                    const hasWarn = Array.isArray(ord.rx_warnings) && ord.rx_warnings.length > 0;
+                    const tr = $('<tr></tr>').toggleClass('ai-row-has-warning', hasWarn).appendTo(tbody);
+                    $('<td></td>').text(String(ord.index + 1)).appendTo(tr);
+                    $('<td></td>').text(ord.no || '—').appendTo(tr);
+
+                    const custTd = $('<td></td>').toggleClass('ai-cell-uncertain', uncertain.has('customer')).appendTo(tr);
+                    $('<div class="ai-order-cust-name"></div>').text(ord.customer || '—').appendTo(custTd);
+                    if (ord.ocr_customer && ord.customer && ord.ocr_customer !== ord.customer) {
+                        $('<div class="ai-proposal-meta"></div>').text('OCR: ' + ord.ocr_customer).appendTo(custTd);
+                    }
+                    if (ord.linked_customer && ord.linked_customer !== ord.customer) {
+                        $('<div class="ai-proposal-meta"></div>').text('Linked · ' + ord.linked_customer + ' #' + ord.customer_id).appendTo(custTd);
+                    }
+                    const topSug = Array.isArray(ord.suggestions) && ord.suggestions.length ? ord.suggestions[0] : null;
+                    if (topSug && !view.cancelled) {
+                        const active = view.question?.type === 'match' && view.question.affected_rows?.includes(ord.index + 1);
+                        const label = [topSug.name, topSug.city, '#' + topSug.id].filter(Boolean).join(' · ');
+                        if (active && view.question.affected_rows.length === 1 && view.question.options[topSug.id]) {
+                            button(custTd, 'Link ' + label, () => respond(String(topSug.id))).attr('title', topSug.reason);
+                        } else {
+                            $('<div class="ai-proposal-meta"></div>').text('Suggested · ' + label).appendTo(custTd);
+                        }
+                    }
+
+                    const lensTd = $('<td></td>')
+                        .toggleClass('ai-cell-uncertain', uncertain.has('type') || uncertain.has('finish'))
+                        .appendTo(tr);
+                    $('<div></div>').text(ord.type || '—').appendTo(lensTd);
+                    if (ord.type_choice?.name) {
+                        $('<div class="ai-proposal-meta"></div>').text('Confirmed · ' + ord.type_choice.name).appendTo(lensTd);
+                    }
+                    if (ord.finish) {
+                        $('<div class="ai-proposal-meta"></div>').text(ord.finish).appendTo(lensTd);
+                    }
+
+                    const reUncertain = ['RE', 'RE.sph', 'RE.cyl', 'RE.axis', 'RE.add'].some(k => uncertain.has(k));
+                    const leUncertain = ['LE', 'LE.sph', 'LE.cyl', 'LE.axis', 'LE.add'].some(k => uncertain.has(k));
+                    $('<td class="ai-rx-cell"></td>').toggleClass('ai-cell-uncertain', reUncertain).text(formatEyeSummary(ord.RE)).appendTo(tr);
+                    $('<td class="ai-rx-cell"></td>').toggleClass('ai-cell-uncertain', leUncertain).text(formatEyeSummary(ord.LE)).appendTo(tr);
+                    $('<td></td>').toggleClass('ai-cell-uncertain', uncertain.has('qty')).text(ord.qty || '—').appendTo(tr);
+                    $('<td></td>').toggleClass('ai-cell-uncertain', uncertain.has('remark')).text(ord.remark || '—').appendTo(tr);
+
+                    const statusTd = $('<td></td>').appendTo(tr);
+                    const meta = statusBadges[ord.status] || ['badge-light', ord.status || 'Pending'];
+                    $('<span class="badge"></span>').addClass(meta[0]).text(meta[1]).appendTo(statusTd);
+                    if (hasWarn) {
+                        $('<div class="ai-rx-warning-note"></div>')
+                            .attr('title', ord.rx_warnings.join(' · '))
+                            .append($('<i class="dripicons-warning" aria-hidden="true"></i>'))
+                            .append($('<span></span>').text(' ' + ord.rx_warnings.length + ' check' + (ord.rx_warnings.length > 1 ? 's' : '')))
+                            .appendTo(statusTd);
+                    }
+                }
+            }
+
+            const q = view.question;
             const sharedCustomers = Array.isArray(view.shared_customers) ? view.shared_customers : [];
             if (sharedCustomers.length) {
                 const dupCard = $('<div class="ai-proposal-list-card ai-duplicate-customers-card"></div>').appendTo(progress);
@@ -982,16 +1102,22 @@
                     .text('Duplicate customer check (' + sharedCustomers.length + ')')
                     .appendTo(dupCard);
                 for (const item of sharedCustomers) {
-                    const row = $('<div class="ai-proposal-row"></div>').appendTo(dupCard);
+                    const isActiveDup = q && q.type === 'shared' && q.key === item.key;
+                    const row = $('<div class="ai-proposal-row"></div>').toggleClass('ai-row-active', !!isActiveDup).appendTo(dupCard);
                     const left = $('<div class="d-flex flex-column"></div>').appendTo(row);
                     $('<span class="ai-proposal-name"></span>')
                         .append($('<i class="dripicons-user text-muted" aria-hidden="true"></i>'))
                         .append($('<span></span>').text(item.name || 'Customer'))
                         .appendTo(left);
                     const orderList = Array.isArray(item.orders) ? item.orders : [];
-                    $('<span class="ai-proposal-meta"></span>')
+                    const metaWrap = $('<span class="ai-proposal-meta"></span>')
                         .text('Orders ' + orderList.join(', ') + ' · ' + orderList.length + ' orders')
                         .appendTo(left);
+                    if (item.db_match_name && item.status === 'pending_confirmation') {
+                        $('<span class="badge badge-info ml-2"></span>')
+                            .text('Matches ERP: ' + item.db_match_name)
+                            .appendTo(metaWrap);
+                    }
                     const badgeMeta = item.status === 'linked'
                         ? ['badge-success', 'Linked · Customer #' + item.resource_id]
                         : item.status === 'confirmed'
@@ -999,7 +1125,11 @@
                             : item.status === 'deferred'
                                 ? ['badge-secondary', 'Deferred']
                                 : ['badge-warning', 'Confirm if same customer'];
-                    $('<span class="badge"></span>').addClass(badgeMeta[0]).text(badgeMeta[1]).appendTo(row);
+                    const right = $('<div class="d-flex flex-wrap align-items-center"></div>').appendTo(row);
+                    if (isActiveDup) {
+                        $('<span class="ai-proposal-meta mr-2">Active below ↓</span>').appendTo(right);
+                    }
+                    $('<span class="badge"></span>').addClass(badgeMeta[0]).text(badgeMeta[1]).appendTo(right);
                 }
             }
             if (view.missing?.length) {
@@ -1008,24 +1138,50 @@
                     : view.missing.map(name => ({name, orders: []}));
                 const list = $('<details class="ai-proposal-list-card ai-missing-customers-card" open></details>').appendTo(progress);
                 $('<summary></summary>').text('Customers needing details (' + missingItems.length + ')').appendTo(list);
-                const chipWrap = $('<div class="ai-missing-customers-list"></div>').appendTo(list);
+                const tblWrap = $('<div class="table-responsive mt-2"></div>').appendTo(list);
+                const tbl = $('<table class="table table-sm mb-0 ai-missing-customers-table"></table>').appendTo(tblWrap);
+                const thead = $('<thead></thead>').appendTo(tbl);
+                const hrow = $('<tr></tr>').appendTo(thead);
+                ['Customer (OCR)', 'Orders', 'Details needed', 'Action']
+                    .forEach(col => $('<th></th>').text(col).appendTo(hrow));
+                const tbody = $('<tbody></tbody>').appendTo(tbl);
                 for (const item of missingItems) {
-                    const chip = $('<span class="ai-missing-customer-chip"></span>').appendTo(chipWrap);
-                    $('<span></span>').text(item.name || '').appendTo(chip);
-                    if (item.readiness) {
-                        $('<span class="small text-muted"></span>').text(item.readiness.next_action).appendTo(chip);
-                    }
+                    const tr = $('<tr></tr>').appendTo(tbody);
+                    $('<td class="ai-order-cust-name"></td>').text(item.name || '').appendTo(tr);
+
                     const orderList = Array.isArray(item.orders) ? item.orders : [];
+                    const ordTd = $('<td></td>').appendTo(tr);
                     if (orderList.length) {
                         const isShared = orderList.length > 1;
                         $('<span class="badge"></span>')
                             .addClass(isShared ? 'badge-info' : 'badge-light')
                             .text('Orders ' + orderList.join(', ') + (isShared ? ' (shared)' : ''))
-                            .appendTo(chip);
+                            .appendTo(ordTd);
+                    } else {
+                        ordTd.text('—');
+                    }
+
+                    const detailsTd = $('<td class="small"></td>').appendTo(tr);
+                    if (item.readiness) {
+                        $('<div class="text-muted"></div>').text(item.readiness.next_action).appendTo(detailsTd);
+                        if (Array.isArray(item.readiness.missing_optional_labels) && item.readiness.missing_optional_labels.length) {
+                            $('<div class="ai-proposal-meta"></div>')
+                                .text('Optional: ' + item.readiness.missing_optional_labels.join(', '))
+                                .appendTo(detailsTd);
+                        }
+                    } else {
+                        detailsTd.text('—');
+                    }
+
+                    const actTd = $('<td class="ai-missing-actions"></td>').appendTo(tr);
+                    if (!view.cancelled) {
+                        $('<button type="button" class="btn btn-outline-secondary btn-sm ai-guided-pill-btn mb-1"></button>')
+                            .text('Fix name')
+                            .on('click', () => prefillChat('Rename ' + (item.name || '') + ' to '))
+                            .appendTo(actTd);
                     }
                 }
             }
-            const q = view.question;
             if (q) {
                 const block = $('<section class="ai-guided-question ai-guided-question-card" aria-label="Next question"></section>').appendTo(controls);
                 if (q.type === 'shared') {
@@ -1043,10 +1199,21 @@
                 }
                 const options = Object.entries(q.options || {});
                 if (options.length) {
-                    $('<p class="small mb-1"></p>').text(options.map(([, label]) => label).join(' · ')).appendTo(block);
+                    const btnRow = $('<div class="d-flex flex-wrap align-items-center ai-question-actions mt-2"></div>').appendTo(block);
+                    options.forEach(([key, label], idx) => {
+                        const value = (q.type === 'fulfilment' || q.type === 'match' || q.field === 'product_type') ? key : label;
+                        button(btnRow, label, () => respond(value), idx === 0).addClass('ai-guided-pill-btn mr-2 mb-1');
+                    });
+                    if (['shared', 'masters', 'match'].includes(q.type) || q.field === 'product_type') {
+                        button(btnRow, 'Defer', () => respond('defer'), false).addClass('ai-guided-pill-btn mb-1');
+                    }
+                } else if (q.type === 'customer_details') {
+                    const btnRow = $('<div class="d-flex flex-wrap align-items-center ai-question-actions mt-2"></div>').appendTo(block);
+                    button(btnRow, 'Defer', () => respond('defer'), false).addClass('ai-guided-pill-btn mb-1');
                 }
                 bindQuestion(block, respond, message => {
                     if (/^(?:show|list|report|explain|what|how|where|receivables|payables|stock\s+summary|trial\s+balance|balance\s+sheet|profit)/i.test(message)) return false;
+                    if (view.question.type === 'shortage') return /^[\p{L}\d .&_-]{1,100}$/u.test(message);
                     return /^(yes|no|same( customer)?|different( customers)?|skip|defer|(yes, )?use the default customer group|yes, same customer)[.!]?$/i.test(message)
                         || options.some(([key, label]) => message === key || message.toLowerCase() === label.toLowerCase())
                         || (!options.length && /^[+-]?\d[\d.-]*$/.test(message));
@@ -1098,6 +1265,31 @@
                     button(right, 'Reject', () => decide('reject')).addClass('ai-guided-pill-btn mb-0 mr-0');
                 }
             }
+            const po = view.procurement;
+            if (po) {
+                const card = $('<section class="ai-proposal-list-card"></section>').appendTo(controls);
+                $('<h4 class="ai-proposal-list-title">Purchase order for shortage</h4>').appendTo(card);
+                if (po.supplier) {
+                    $('<strong></strong>').text([po.supplier, po.warehouse, po.date, po.terms].join(' · ')).appendTo(card);
+                }
+                for (const item of po.items || []) {
+                    const cost = po.costs?.[item.product_id];
+                    $('<p class="mb-1"></p>').text(item.name + ' · ' + item.qty + ' base units' +
+                        (cost == null ? '' : ' × ' + cost)).appendTo(card);
+                }
+                if (po.total) $('<strong></strong>').text('Total ' + po.currency + ' ' + po.total).appendTo(card);
+                if (po.status !== 'collecting' && !view.notice) $('<p></p>').text(po.message).appendTo(card);
+                if (['pending', 'stale'].includes(po.status) && !view.cancelled) {
+                    const decide = choice => request(resolveAiBaseUrl() + '/proposals/' + encodeURIComponent(po.id) + '/' + choice,
+                        {expected_version: po.version}, refresh);
+                    if (!canApprove) {
+                        $('<span class="badge badge-warning">Pending purchase approver</span>').appendTo(card);
+                    } else {
+                        if (po.status === 'pending') button(card, 'Approve and create purchase order', () => decide('approve'), true).addClass('ai-guided-pill-btn');
+                        button(card, 'Reject purchase proposal', () => decide('reject')).addClass('ai-guided-pill-btn');
+                    }
+                }
+            }
             if (transactions.length) {
                 const txCard = $('<div class="ai-proposal-list-card"></div>').appendTo(controls);
                 $('<h4 class="ai-proposal-list-title">Order proposals</h4>').appendTo(txCard);
@@ -1117,7 +1309,7 @@
                     }
                     const decide = choice => request(resolveAiBaseUrl() + '/proposals/' + encodeURIComponent(item.id) + '/' + choice,
                         {expected_version: item.version}, refresh);
-                    button(detail, item.action === 'optical.rx_batch.create.v1' ? 'Approve and create lab jobs' : 'Approve and post invoice', () => decide('approve'), true).addClass('ai-guided-pill-btn');
+                    button(detail, item.action === 'optical.rx_batch.create.v1' ? 'Approve and create lab jobs' : item.action === 'sales_order.create.v1' ? 'Approve and create sales order' : 'Approve and post invoice', () => decide('approve'), true).addClass('ai-guided-pill-btn');
                     button(detail, 'Reject and revise', () => decide('reject')).addClass('ai-guided-pill-btn');
                 }
             }
@@ -1131,13 +1323,27 @@
                     if (!check.check) continue;
                     const preview = check.preview;
                     const detail = $('<details class="mt-2"><summary>Review proposal details</summary></details>').appendTo(line);
+                    detail.attr('data-order-review', key);
+                    if (openReview.includes(key)) {
+                        checkWrap.prop('open', true);
+                        detail.prop('open', true);
+                    }
                     renderOrderSummary(detail, preview);
+                    const remember = $('<input type="checkbox" class="mr-1">').prop('checked', !!check.input.remember);
+                    $('<label class="small d-block"></label>')
+                        .text('After approval, suggest this customer and lens type for the same handwriting in this branch.')
+                        .prepend(remember).appendTo(detail);
+                    remember.on('change', () => {
+                        const value = remember.prop('checked') ? '1' : '0';
+                        remember.prop('disabled', true);
+                        request(url, {command: 'correct', revision: view.revision, row_key: key, field: 'remember', value}, draw);
+                    });
                     button(detail, 'I verified this order. Prepare for approval', () => request(
                         url.replace(/conversation$/, 'orders/' + index),
                         {...check.input, mode: 'prepare', confirmed: true, check: check.check}, refresh), true).addClass('ai-guided-pill-btn');
                 }
             }
-            if (totalCreated === 0) {
+            if (totalCreated === 0 && !['requires_reconciliation', 'unavailable', 'approved'].includes(po?.status)) {
                 $('<p class="ai-guided-disclaimer">No ERP records have been created yet. Each action requires your approval.</p>').appendTo(controls);
             }
             res.updateDesk?.(view);
@@ -1273,8 +1479,8 @@
         const search = field(header, 'Customer name or phone', saved?.corrected_name || order.customer);
         const customer = field(header, 'Customer', '', 'select');
         const warehouse = field(header, 'Warehouse', '', 'select');
-        const date = field(header, 'Invoice date', res.guidedView?.date || sheet.invoice_date, 'date');
-        const route = field(header, 'Fulfilment', '', 'select').append(new Option('Stock invoice', 'stock'));
+        const date = field(header, res.guidedView?.goal === 'sales_order' ? 'Order date' : 'Invoice date', res.guidedView?.date || sheet.invoice_date, 'date');
+        const route = field(header, 'Fulfilment', '', 'select').append(new Option(res.guidedView?.goal === 'sales_order' ? 'Stock order' : 'Stock invoice', 'stock'));
         const lab = () => route.val() !== 'stock';
         const reference = field(header, 'Lab reference', order.remark);
         reference.parent().hide();
@@ -1303,7 +1509,7 @@
             $('<label class="font-weight-bold"></label>').text(eye === 'RE' ? 'Right eye' : 'Left eye').prepend(toggle).appendTo(section);
             const details = $('<div></div>').appendTo(section);
             const specs = row(details);
-            const line = { query: field(specs, 'Type, family or SKU', order.type) };
+            const line = { query: field(specs, 'Type, family or SKU', saved?.eyes?.[eye]?.query || saved?.type_choice?.name || order.type) };
             ['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve'].forEach((key, i) => {
                 line[key] = field(specs, ['SPH', 'CYL', 'Axis', 'Add', 'Diameter', 'Base'][i], order[eye]?.[i]);
             });
@@ -1390,7 +1596,7 @@
                     }
                 }).fail(xhr => { fail(xhr); review.find('button').prop('disabled', false); });
             }
-            action(review, proposal.preview.route ? 'Approve and create lab jobs' : 'Approve and create this invoice', () => decide('approve'), 'success');
+            action(review, proposal.preview.route ? 'Approve and create lab jobs' : proposal.action === 'sales_order.create.v1' ? 'Approve and create sales order' : 'Approve and create this invoice', () => decide('approve'), 'success');
             action(review, 'Reject and revise', () => decide('reject'), 'outline-danger');
         }
         function request(mode, check) {
@@ -1400,6 +1606,9 @@
             Object.entries(eyes).forEach(([eye, controls]) => {
                 if (!controls.toggle.prop('checked')) return;
                 payload.eyes[eye] = Object.fromEntries(Object.entries(controls.line).map(([key, el]) => [key, el.val()]));
+                if (saved?.type_choice?.id && payload.eyes[eye].query === saved.type_choice.name) {
+                    payload.eyes[eye].product_type_id = saved.type_choice.id;
+                }
             });
             if (mode === 'prepare') Object.assign(payload, {confirmed: true, check});
             inputs.prop('disabled', true);
@@ -1410,7 +1619,7 @@
                 .done(result => {
                     if (result.proposal) return showProposal(result.proposal);
                     const current = route.val();
-                    route.empty().append(new Option('Stock invoice', 'stock'));
+                    route.empty().append(new Option(res.guidedView?.goal === 'sales_order' ? 'Stock order' : 'Stock invoice', 'stock'));
                     (result.routes || []).forEach(r => route.append(new Option('Lab · ' + r.replaceAll('_', ' '), r)));
                     route.val(current);
                     const h = result.hints || {};
@@ -1486,7 +1695,7 @@
             customer.empty();
             Object.values(eyes).forEach(c => c.resetPrice());
         });
-        const remember = $('<input type="checkbox" class="mr-1">');
+        const remember = $('<input type="checkbox" class="mr-1">').prop('checked', !!saved?.remember);
         $('<label class="small d-block"></label>').text('After approval, suggest these matches for similar handwriting in this branch.').prepend(remember).appendTo(inputs);
         action(inputs, 'Search customers and lenses', () => request('search'));
         if (res.guided) {

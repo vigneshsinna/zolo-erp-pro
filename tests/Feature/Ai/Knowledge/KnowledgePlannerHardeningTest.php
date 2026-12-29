@@ -144,10 +144,10 @@ final class KnowledgePlannerHardeningTest extends TestCase
         $this->assertSame($workflow['workflow_id'], $planner->start($actor, 'process.direct_sale_test.v1', null, $source, $shared)['workflow_id']);
         $tasks->updateTaskState($actor, $rows[2]['id'], 1, [$entity.'_query' => 'Corrected Trading'] + $slots);
         $masters = app(\App\Ai\Services\DependentMasterOrchestrator::class);
-        $payload = ['name' => 'Common Trading', 'state' => ''];
+        $payload = ['name' => 'Common Trading', 'state' => '', 'phone_number' => '9800001234'];
         if ($entity === 'customer') {
             $payload['customer_group_id'] = DB::table('customer_groups')->insertGetId([
-                'company_id' => $company->id, 'name' => 'Retail', 'percentage' => 0,
+                'company_id' => $company->id, 'name' => 'Retail', 'percentage' => 0, 'is_active' => true,
             ]);
         }
         $proposal = $masters->previewMasterProposal($context, $source, $field, $payload, 1)['proposal'];
@@ -222,6 +222,7 @@ final class KnowledgePlannerHardeningTest extends TestCase
         $stepsByKey = collect($afterSkip['steps'])->keyBy('step_key');
         $this->assertSame('skipped_not_applicable', $stepsByKey['optional_quote']['status']);
         $this->assertSame('awaiting_proposal', $stepsByKey['issue_invoice']['status']);
+        $this->assertSame([], $stepsByKey['issue_invoice']['missing_steps']);
 
         // Mutate reviewed pack definition -> live knowledge_hash drifts -> progress progression must block.
         $this->writeTempPack('Updated process knowledge after deployment.');
@@ -347,6 +348,7 @@ final class KnowledgePlannerHardeningTest extends TestCase
                             'kind' => 'read_or_clarify',
                             'depends_on' => [],
                             'optional' => true,
+                            'applicable' => false,
                         ],
                         [
                             'id' => 'issue_invoice',

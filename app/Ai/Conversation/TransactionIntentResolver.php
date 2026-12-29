@@ -140,6 +140,11 @@ final class TransactionIntentResolver
             $clean
         );
 
+        // Absence of a PO describes bill provenance. It is not a request to create a PO.
+        if (preg_match('/\b(?:supplier|vendor|purchase)\s+(?:bill|invoice)\b/u', $clean)) {
+            $clean = preg_replace('/\b(?:no|without|there is no)\s+(?:a\s+)?(?:purchase\s+order|po)\b/u', ' ', $clean);
+        }
+
         // Detect negated clauses first so "not purchase, create sales bill" removes negated purchase intent.
         $negatedActions = [];
         $positiveText = $clean;

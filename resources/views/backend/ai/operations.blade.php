@@ -13,6 +13,9 @@
             <p>Manage governed actions, review exceptions, and follow your scheduled work.</p>
         </div>
         <div class="d-flex flex-wrap align-items-center ai-ops-actions">
+            @if($canApprove || $canManagePolicies)
+                <a class="btn btn-outline-primary" href="{{ route('ai.observability.index') }}">Observability &amp; Traces</a>
+            @endif
             @if($canManagePolicies)
                 <a class="btn btn-outline-secondary" href="{{ route('ai.autonomy.index') }}">Autonomy policies</a>
             @endif

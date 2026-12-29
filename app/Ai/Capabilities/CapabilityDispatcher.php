@@ -101,6 +101,7 @@ final class CapabilityDispatcher
                     expectedRevision: $expectedRevision,
                     sourceChannel: $channel,
                     sourceClientBindingId: $grant?->bindingId,
+                    grant: $grant,
                     threadId: $principal->threadId,
                 );
                 $this->recordAudit($effectiveRunId, $capabilityKey, $channel, $operation, 'authorized', null, $start);

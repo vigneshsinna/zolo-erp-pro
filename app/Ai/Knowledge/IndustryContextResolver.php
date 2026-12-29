@@ -82,6 +82,7 @@ final class IndustryContextResolver
             'subtype' => $subtype,
             'branch_role' => $branchRole,
             'branch_revision' => $branchRevision,
+            'settings' => $settings,
             'updated_at' => $updatedAt,
         ];
 

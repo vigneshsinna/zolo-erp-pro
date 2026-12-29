@@ -57,7 +57,12 @@ final class RunAiEvaluations extends Command
             new \App\Services\Platform\CompanyContext($companyId, $branchId, $fyId),
             $actorId
         );
-        $principal = $principalFactory->makeFromContext($context, $actorId);
+        $principal = $principalFactory->createForUser(
+            userId: $actorId,
+            companyId: $context->companyId,
+            branchId: $context->branchId,
+            financialYearId: $context->financialYearId,
+        );
         $report = $runner->runAndPersist(
             $principal,
             cases: null,

@@ -6,8 +6,10 @@ namespace App\Ai\Conversation;
 
 use App\Ai\DTOs\AiPrincipal;
 use App\Ai\Knowledge\IndustryContextResolver;
-use App\Ai\Multimodal\Services\OpticalRegisterSales;
 use App\Ai\Planning\BatchDependencies;
+use App\Ai\Planning\BatchIntake;
+use App\Ai\Planning\ShortageProcurement;
+use App\Ai\Skills\CapabilityComposition;
 use App\Ai\Services\ActionProposalService;
 use App\Ai\Services\ActionSecurity;
 use App\Ai\Services\ActionReadinessService;
@@ -17,7 +19,6 @@ use App\Ai\Schemas\CreateCustomerInputSchema;
 use App\Models\AiMediaAsset;
 use App\Models\AiMediaExtraction;
 use App\Models\AiMediaProcessingTask;
-use App\Models\Customer;
 use App\Services\Commercial\CommercialPermission;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -26,7 +27,7 @@ use Illuminate\Validation\ValidationException;
 final class BatchConversation
 {
     public const CORRECTABLE_FIELDS = [
-        'customer_name', 'route',
+        'customer_name', 'route', 'remember',
         'RE.sph', 'RE.cyl', 'RE.axis', 'RE.qty', 'RE.rate', 'RE.query', 'RE.finish', 'RE.identity',
         'LE.sph', 'LE.cyl', 'LE.axis', 'LE.qty', 'LE.rate', 'LE.query', 'LE.finish', 'LE.identity',
     ];
@@ -46,13 +47,17 @@ final class BatchConversation
             $task = $this->dependencies->locked($actor, $id);
             $ref = $task->result_ref_json;
             $state = $ref['intake'];
+            if (BatchIntake::action($state) === BatchIntake::ORDER && !isset($state['resolve_shortage'])
+                && \App\Ai\Skills\RuntimeSkillSelector::requestsFulfilment((string) $task->getCompanionText())) {
+                $state['resolve_shortage'] = true;
+            }
             $orders = $task->extraction->extracted_json['optical_orders'] ?? [];
             // Keep OCR unchanged. Apply corrections only to the current projection.
             $context = app(ActionSecurity::class)->context($actor);
             abort_unless($orders && config('ai_business_knowledge.opticals_enabled')
-                && config('ai_multimodal.allow_direct_sales_invoice')
+                && (BatchIntake::action($state) === BatchIntake::ORDER || config('ai_multimodal.allow_direct_sales_invoice'))
                 && app(IndustryContextResolver::class)->isOptical($context), 403);
-            app(PrepareOperationGuard::class)->assertAllowed($actor, OpticalRegisterSales::ACTION, 'internal');
+            app(PrepareOperationGuard::class)->assertAllowed($actor, BatchIntake::action($state), $actor->turnScope?->channel ?: 'internal');
 
             // Verify optional voice confirmation strictly inside tenant/actor scope.
             if (isset($input['voice_confirmation'])) {
@@ -91,13 +96,21 @@ final class BatchConversation
                     unset($state['undo'], $state['undo_rows']);
                 }
                 if ($input['command'] === 'cancel') {
-                    foreach (array_merge($links, $state['waiting']) as $proposalId) {
+                    foreach (array_merge($links, $state['waiting'], array_filter([$state['procurement']['link']['id'] ?? null])) as $proposalId) {
                         $proposal = $this->proposals->getOwned($actor, $proposalId);
                         if (in_array($proposal['status'], ['pending', 'approved'], true)) {
                             $this->proposals->reject($actor, $proposalId, (int) $proposal['version']);
                         }
                     }
                     $state['cancelled'] = true;
+                } elseif ($input['command'] === 'resolve_shortage') {
+                    abort_unless(BatchIntake::action($state) === BatchIntake::ORDER && empty($state['procurement']['link']), 409);
+                    unset($state['route_choice'], $state['procurement']);
+                    $state['resolve_shortage'] = true;
+                    $state['procure_shortage'] = false;
+                } elseif ($input['command'] === 'procure_shortage') {
+                    abort_unless(BatchIntake::action($state) === BatchIntake::ORDER, 409);
+                    $state['procure_shortage'] = true;
                 } elseif (in_array($input['command'], ['pause','continue'], true)) {
                     $state['paused'] = $input['command'] === 'pause';
                 } elseif ($input['command'] === 'undo') {
@@ -148,7 +161,8 @@ final class BatchConversation
                 $state['focus'] += array_intersect_key($view['missing_customers'][0]['readiness'],
                     array_flip(['missing_required', 'missing_optional', 'quick_create_allowed']));
             }
-            if ($state !== $ref['intake'] || $linksChanged) {
+            // MySQL reorders object keys. A read-only refresh must not advance the revision.
+            if (self::ordered($state) !== self::ordered($ref['intake']) || $linksChanged) {
                 $updatedRef = $task->result_ref_json;
                 $updatedRef['intake'] = $state;
                 if ($linksChanged) {
@@ -164,6 +178,15 @@ final class BatchConversation
                 'approval_mode' => $canApprove ? 'direct' : 'escalation_required',
             ];
         });
+    }
+
+    private static function ordered(array $state): array
+    {
+        if (!array_is_list($state)) ksort($state);
+        foreach ($state as $key => $value) {
+            if (is_array($value)) $state[$key] = self::ordered($value);
+        }
+        return $state;
     }
 
     private function undo(AiPrincipal $actor, array &$state, array $links): void
@@ -215,7 +238,7 @@ final class BatchConversation
             $dep = $state['dependencies'][$key] ?? [];
             abort_unless(isset($dep['members'][$row]) && $dep['entity'] === 'customer', 409);
             if ($op['type'] === 'correct_row') {
-                abort_if($op['field'] === 'customer_name' || !isset($state['rows'][$row]['customer_id']), 409);
+                abort_if(in_array($op['field'], ['customer_name', 'remember'], true) || !isset($state['rows'][$row]['customer_id']), 409);
                 $priorRows[$row]['row'] ??= $state['rows'][$row];
                 $this->applyRowCorrection($actor, $state, $links, $row, $op['field'], $op['value']);
                 $priorRows[$row]['expected'] = $state['rows'][$row]['revision'];
@@ -267,6 +290,14 @@ final class BatchConversation
             throw ValidationException::withMessages(['field' => 'This field cannot be edited here.']);
         }
         $trimmed = trim($value);
+        if ($field === 'remember') {
+            abort_if(isset($links[$rowKey]), 409);
+            validator(['value' => $trimmed], ['value' => 'required|in:0,1'])->validate();
+            $state['rows'][$rowKey]['remember'] = $trimmed === '1';
+            $state['rows'][$rowKey]['revision']++;
+            $this->syncRowRevision($state, $rowKey);
+            return false;
+        }
         if ($field === 'customer_name') {
             validator(['value' => $trimmed], ['value' => 'required|string|max:120'])->validate();
         } elseif ($field === 'route') {
@@ -289,7 +320,7 @@ final class BatchConversation
         if (isset($links[$rowKey])) {
             $proposalId = $links[$rowKey];
             $proposal = $this->proposals->getOwned($actor, $proposalId);
-            if (in_array($proposal['status'], ['completed', 'executing'], true)) {
+            if (in_array($proposal['status'], ['completed', 'executing', 'requires_reconciliation', 'uncertain'], true)) {
                 throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException(
                     'Cannot edit a row with an already committed ERP record. Use an authorized reversal instead.'
                 );
@@ -297,11 +328,12 @@ final class BatchConversation
             if (in_array($proposal['status'], ['pending', 'approved'], true)) {
                 $this->proposals->reject($actor, $proposalId, (int) $proposal['version']);
             }
-            unset($links[$rowKey]);
+            unset($links[$rowKey], $state['order_claims'][$rowKey]);
             $linksChanged = true;
         }
 
         $row = &$state['rows'][$rowKey];
+        unset($row['remember']);
         if ($field === 'customer_name') {
             $row['corrected_name'] = $trimmed;
             unset($row['customer_id']);
@@ -309,7 +341,12 @@ final class BatchConversation
             foreach ($state['dependencies'] as $depKey => &$dep) {
                 if (($dep['entity'] ?? '') === 'customer' && isset($dep['members'][$rowKey])) {
                     unset($dep['members'][$rowKey]);
-                    if (empty($dep['members']) && empty($dep['proposal'])) {
+                    if (empty($dep['members'])) {
+                        $prior = $dep['proposal'] ?? null;
+                        if ($prior && in_array($prior['id'], $state['waiting'], true)) {
+                            $this->proposals->reject($actor, $prior['id'], (int) $prior['version']);
+                            $state['waiting'] = array_values(array_diff($state['waiting'], [$prior['id']]));
+                        }
                         unset($state['dependencies'][$depKey]);
                     }
                 }
@@ -342,6 +379,7 @@ final class BatchConversation
             }
         }
         $row['revision'] = ((int) $row['revision']) + 1;
+        $this->syncRowRevision($state, $rowKey);
         return $linksChanged;
     }
 
@@ -360,12 +398,29 @@ final class BatchConversation
         }
 
         // Split compound replies on sentence/newline boundaries, bounded to max 5 steps (zero LLM calls).
-        $clauses = array_values(array_filter(array_map('trim', preg_split('/[.;\n]+/', $rawAnswer) ?: []), static fn (string $c): bool => $c !== ''));
+        $clauses = array_values(array_filter(array_map('trim', preg_split('/(?:\.(?=\s|$)|[;\n])+/', $rawAnswer) ?: []), static fn (string $c): bool => $c !== ''));
+        if ($view['question']['type'] === 'customer_details' && preg_match('/^row\s+\d+\s+phone\b/i', $rawAnswer)) {
+            abort_if(count($clauses) > 10, 422);
+            $changes = [];
+            foreach ($clauses as $clause) {
+                abort_unless(preg_match('/^row\s+(\d+)\s+phone\s+(\+?\d{7,15})$/iD', $clause, $parts), 422);
+                $customer = collect($view['missing_customers'])->first(fn ($item) => in_array((int) $parts[1], $item['orders'], true));
+                abort_unless($customer && (!isset($changes[$customer['key']]) || $changes[$customer['key']] === $parts[2]),
+                    422, 'Specify one phone number per confirmed customer.');
+                $changes[$customer['key']] = $parts[2];
+            }
+            foreach ($changes as $key => $phone) {
+                $this->applyMasterUpdate($actor, $task, $state, $key, ['phone_number' => $phone], false);
+                $this->stageIfReady($actor, $task, $state, $key);
+            }
+            return;
+        }
         if (count($clauses) === 1 && !preg_match('/\b(?:leave|defer|skip)\s+(?:row|order)\s+\d+/i', $clauses[0])) {
             $this->answer($actor, $task, $state, $view['question'], $rawAnswer, $links);
             return;
         }
 
+        abort_if(count($clauses) > 5, 422, 'Send up to five answers at a time.');
         $applied = 0;
         $remainingClauses = [];
         foreach (array_slice($clauses, 0, 5) as $clause) {
@@ -381,9 +436,12 @@ final class BatchConversation
         }
 
         $currentView = $this->project($actor, $task, $state, $orders, $links);
+        // A later clause cannot accept an identity that was never displayed.
+        $unseenMatch = static fn ($q) => $q && $q['id'] !== $view['question']['id']
+            && ($q['type'] === 'match' || ($q['field'] ?? '') === 'product_type');
         $unmatched = [];
         foreach ($remainingClauses as $clause) {
-            if (!$currentView['question']) {
+            if (!$currentView['question'] || $unseenMatch($currentView['question'])) {
                 break;
             }
             try {
@@ -397,7 +455,7 @@ final class BatchConversation
         // Retry once for reordered clauses (e.g. "Custom lab orders. Yes, same customer.")
         if ($unmatched && $currentView['question']) {
             foreach ($unmatched as $clause) {
-                if (!$currentView['question']) {
+                if (!$currentView['question'] || $unseenMatch($currentView['question'])) {
                     break;
                 }
                 try {
@@ -421,6 +479,9 @@ final class BatchConversation
         $missing = $proposals = $choices = $transactions = [];
         $sharedCustomers = [];
         $missingCustomers = [];
+        $blockedCustomers = [];
+        $definition = BatchIntake::action($state) === BatchIntake::ORDER
+            ? app(\App\Ai\Skills\RuntimeSkillRegistry::class)->composition($actor, BatchIntake::ORDER) : null;
         $cancelled = !empty($state['cancelled']);
         $extractionId = $task->extraction_id;
         foreach ($links as $row => $proposalId) {
@@ -437,6 +498,16 @@ final class BatchConversation
                 'company_id' => $actor->companyId, 'proposal_id' => $proposalId,
                 'version' => $proposal['version'], 'status' => 'completed',
             ])->first(['erp_resource_type', 'erp_resource_id']);
+            if ($receipt && $proposal['action_key'] === BatchIntake::ORDER) {
+                $claim = $state['order_claims'][$row] ?? [];
+                if (($claim['proposal'] ?? null) !== $proposalId || $receipt->erp_resource_type !== 'sales_order'
+                    || !DB::table('sales_orders')->where(['company_id' => $actor->companyId, 'branch_id' => $actor->branchId,
+                        'financial_year_id' => $actor->financialYearId, 'id' => $receipt->erp_resource_id, 'customer_id' => $state['rows'][$row]['customer_id'],
+                        'warehouse_id' => $claim['warehouse']])->exists()) {
+                    $receipt = null;
+                }
+                $state['order_claims'][$row]['status'] = $receipt ? 'completed' : 'requires_reconciliation';
+            }
             $transactions[$row] = [
                 'id' => $proposalId, 'version' => $proposal['version'], 'action' => $proposal['action_key'],
                 'status' => $status === 'completed' && !$receipt ? 'requires_reconciliation' : $status,
@@ -445,12 +516,19 @@ final class BatchConversation
             ];
         }
         $names = [];
+        $ocrNames = [];
         foreach ($orders as $i => $order) {
+            $ocrNames['row-'.$i] = trim((string) ($order['customer'] ?? ''));
             $name = trim((string) ($state['rows']['row-'.$i]['corrected_name'] ?? $order['customer'] ?? ''));
             $names['row-'.$i] = $orders[$i]['customer'] = $name;
         }
-        $customers = Customer::where('company_id', $actor->companyId)->where('is_active', true)
-            ->whereIn('name', array_values(array_filter($names)))->get(['id', 'name', 'city']);
+        $opticalRules = app(\App\Services\Optical\OpticalRegisterRules::class);
+        $companyCtx = app(ActionSecurity::class)->context($actor);
+        $customers = $opticalRules->customerPool($companyCtx);
+        $cache = $pendingMatches = [];
+        $resolve = static function (string $value) use (&$cache, $opticalRules, $companyCtx, $customers): array {
+            return $cache[$value] ??= $opticalRules->resolveCustomer($companyCtx, $value, $customers);
+        };
         foreach ($state['dependencies'] as $key => $dependency) {
             $entity = $dependency['entity'] ?? '';
             if ($entity === 'customer') {
@@ -458,6 +536,8 @@ final class BatchConversation
                 if (count($allMemberKeys) > 1) {
                     $allAffectedRows = array_map(static fn (string $row): int => 1 + (int) substr($row, 4), $allMemberKeys);
                     sort($allAffectedRows);
+                    $dupName = $names[$allMemberKeys[0]] ?? '';
+                    $dupDbMatch = $customers->find($resolve($dupName)['id']);
                     $dupStatus = !empty($dependency['deferred'])
                         ? 'deferred'
                         : (!empty($dependency['resource_id'])
@@ -465,10 +545,12 @@ final class BatchConversation
                             : (!empty($dependency['confirmed']) ? 'confirmed' : 'pending_confirmation'));
                     $sharedCustomers[] = [
                         'key' => $key,
-                        'name' => $names[$allMemberKeys[0]] ?? '',
+                        'name' => $dupName,
                         'orders' => $allAffectedRows,
                         'status' => $dupStatus,
                         'resource_id' => $dependency['resource_id'] ?? null,
+                        'db_match_id' => $dupDbMatch ? (int) $dupDbMatch->id : null,
+                        'db_match_name' => $dupDbMatch ? (string) $dupDbMatch->name : null,
                     ];
                 }
             }
@@ -556,36 +638,53 @@ final class BatchConversation
                 $question ??= $this->question('name', $key, "What is the full customer name for order {$number}?", [], [], $affectedRows, 'customer', 'Required to resolve or create the party record.', $extractionId);
                 continue;
             }
-            $matches = $customers->filter(fn ($c) => mb_strtolower($c->name) === mb_strtolower($name));
+            $resolution = $resolve($name);
             // Repeated handwriting always needs confirmation before reuse.
             $numbers = implode(', ', $affectedRows);
             if (count($dependency['members']) > 1 && empty($dependency['confirmed'])) {
                 $question ??= $this->question('shared', $key, "Rows {$numbers} say “{$name}”. Is this the same customer?", ['Yes', 'No'], [], $affectedRows, 'customer', 'Repeated handwritten names are never merged silently.', $extractionId);
                 continue;
             }
-            if ($matches->count() === 1 && empty($dependency['split']) && empty($dependency['details'])) {
-                $this->dependencies->bind($state, $key, (int) $matches->first()->id, $links);
+            if ($resolution['id'] && empty($dependency['details'])) {
+                $this->dependencies->bind($state, $key, $resolution['id'], $links);
                 continue;
             }
-            if ($matches->isEmpty() && !is_numeric($name) && strpbrk($name, '%_') === false) {
-                $matches = app(\App\Services\Optical\OpticalRegisterRules::class)->customers(
-                    new \App\Services\Platform\CompanyContext($actor->companyId, $actor->branchId, $actor->financialYearId), $name
-                );
-            }
-            if ($matches->isNotEmpty()) {
-                $choices = $matches->mapWithKeys(fn ($c) => [$c->id => $c->name.' · '.$c->city.' #'.$c->id])->all();
-                $question ??= $this->question('match', $key, "Which customer belongs to row {$numbers}?", $choices, [], $affectedRows, 'customer', 'Multiple similar customers exist in your company.', $extractionId);
-                continue;
+            if (empty($dependency['declined_match']) && empty($dependency['details'])) {
+                $choices = [];
+                $candidates = array_slice($resolution['candidates'], 0, 3);
+                foreach ($candidates as $candidate) {
+                    $choices[$candidate['id']] = $candidate['name'].' · '.$candidate['city'].' #'.$candidate['id'].' · '.$candidate['reason'];
+                }
+                if (!$choices && strpbrk($name, '%_') === false) {
+                    $choices = $opticalRules->customers($companyCtx, $name)
+                        ->mapWithKeys(fn ($c) => [$c->id => $c->name.' · '.$c->city.' #'.$c->id])->all();
+                }
+                if ($choices) {
+                    foreach ($members as $member) {
+                        $pendingMatches[$member] = $candidates;
+                    }
+                    if ($candidates) {
+                        $choices['none'] = 'None of these';
+                    }
+                    $question ??= $this->question('match', $key, "Which customer matches “{$name}” on order {$numbers}?", $choices, [], $affectedRows, 'customer', 'Confirm the ERP customer before linking this order.', $extractionId);
+                    continue;
+                }
             }
             if (empty($dependency['split'])) {
+                if ($definition && !isset($definition['alternatives']['customer_id'])) {
+                    array_push($blockedCustomers, ...$affectedRows);
+                    continue;
+                }
                 $missing[$key] = $name;
                 $details = ($dependency['details'] ?? []) + ['name' => $name];
-                $check = app(ActionReadinessService::class)->inspect($actor, CustomerSetupConversation::KEY, $details, $task->thread_id);
+                $inspectSlots = $details + array_filter(['_conversation_gst_status' => $dependency['gst_status'] ?? null]);
+                $check = app(ActionReadinessService::class)->inspect($actor, CustomerSetupConversation::KEY, $inspectSlots, $task->thread_id);
                 $missingCustomers[$key] = [
                     'readiness' => $check, 'details' => $details, 'key' => $key,
                     'provenance' => $dependency['provenance'] ?? [],
                     'name' => $name,
                     'orders' => $affectedRows,
+                    'suggestions' => [],
                 ];
             }
         }
@@ -594,7 +693,7 @@ final class BatchConversation
             $key = array_key_first($missing);
             $first = $missingCustomers[$key];
             $check = $first['readiness'];
-            $prompt = (count($missing) > 1 ? count($missing).' customers awaiting details. ' : '').$first['name'].' — '.$check['next_action'].' Reply by row or paste several customers together. Say “defer” to skip this customer.';
+            $prompt = (count($missing) > 1 ? count($missing).' customers awaiting details. ' : '').$first['name'].' — '.$check['next_action'].' Reply by row or paste several customers together (optional profile: GST status registered/unregistered, GSTIN, WhatsApp, email, address, city, state, PIN, country, credit limit, credit days). Say “defer” to skip this customer.';
             if ($check['quick_create_allowed'] && $check['missing_required'] === ['phone_number']) {
                 $prompt .= ' You can also say “stage minimal drafts now, complete later”.';
             }
@@ -618,11 +717,37 @@ final class BatchConversation
             }
         }
         $inspection = $cancelled ? ['question' => null, 'checks' => []]
-            : app(\App\Ai\Skills\OpticalIntakeSkill::class)->inspect($actor, $task, $state, $orders, $links);
+            : app(CapabilityComposition::class)->batchSkill($actor, BatchIntake::action($state))
+                ->inspect($actor, $task, $state, $orders, $links, $definition['alternatives'] ?? null);
         $question ??= $inspection['question'];
+        $procurement = $fulfilment = null;
+        if (!$cancelled && $definition && !empty($state['resolve_shortage']) && empty($state['procure_shortage'])) {
+            $fulfilment = app(FulfilmentDialogue::class)->project($actor, $state, $inspection['checks'], $transactions);
+            if (!empty($fulfilment['options'])) {
+                $numbers = array_map(fn ($row) => (int) substr($row, 4) + 1, $fulfilment['waiting']);
+                $question ??= $this->question('fulfilment', $fulfilment['revision'], $fulfilment['message'],
+                    $fulfilment['options'], [], $numbers, 'fulfilment', 'Only currently permitted routes are shown.', $extractionId);
+            }
+        }
+        if (!$cancelled && $definition && !empty($state['procure_shortage'])) {
+            $procurement = app(ShortageProcurement::class)->project($actor, $definition, $state, $inspection['checks'], $transactions);
+            if (isset($procurement['field'])) {
+                $numbers = array_map(fn ($row) => (int) substr($row, 4) + 1, $procurement['waiting']);
+                $question ??= $this->question('shortage', $procurement['fingerprint'], $procurement['message'], [],
+                    [], $numbers, 'purchase_order', 'Only the uncovered quantity will be proposed.', $extractionId)
+                    + ['field' => $procurement['field']];
+            }
+        }
         foreach ($inspection['checks'] as $row => $check) {
             $state['rows'][$row]['state'] = isset($check['check']) ? 'validated' : 'needs_input';
         }
+        $counts = [];
+        if ($definition) {
+            abort_unless($definition['batch_source_check'], 409, 'The reviewed source check is unavailable.');
+            $counts = app($definition['batch_source_check'])->project($definition, $state, $inspection['checks'], $transactions);
+        }
+        $procurementMessage = in_array($question['type'] ?? '', ['shortage', 'fulfilment'], true)
+            ? null : ($procurement['message'] ?? $fulfilment['message'] ?? null);
         $resolved = count(array_column($state['rows'], 'customer_id'));
 
         $proposalsPrepared = 0;
@@ -636,21 +761,83 @@ final class BatchConversation
         }
         $deferredCount = count(array_filter($state['rows'], static fn (array $r): bool => !empty($r['deferred'])));
         $exceptionCount = count(array_filter($inspection['checks'], static fn (array $c): bool => !empty($c['exception'])));
+        if ($counts) {
+            $deferredCount = $counts['deferred'] ?? 0;
+        }
         $validatedCount = count(array_filter($inspection['checks'], static fn (array $c): bool => !empty($c['check']))) + count($transactions);
         $waitingCount = max(0, count($orders) - $proposalsPrepared - $recordsCreated - $deferredCount - $exceptionCount);
 
         $hasLabRoute = (($state['route'] ?? 'stock') !== 'stock')
             || count(array_filter($state['rows'], static fn (array $r): bool => isset($r['route']) && $r['route'] !== 'stock')) > 0;
-        $originalGoalStatus = (($state['goal'] ?? 'process') === 'invoice' && $hasLabRoute)
+        $originalGoalStatus = (in_array($state['goal'] ?? 'process', ['invoice', 'sales_order'], true) && $hasLabRoute)
             ? 'waiting_for_fulfilment'
             : null;
+
+        $pendingDupRows = [];
+        $matchedExistingNames = 0;
+        foreach ($sharedCustomers as $sharedItem) {
+            if (($sharedItem['status'] ?? '') === 'pending_confirmation') {
+                foreach ($sharedItem['orders'] ?? [] as $ordNum) {
+                    $pendingDupRows[(int) $ordNum] = true;
+                }
+                if (!empty($sharedItem['db_match_id'])) {
+                    $matchedExistingNames++;
+                }
+            }
+        }
+        $missingRowSet = [];
+        foreach (array_intersect_key($missingCustomers, $missing) as $mc) {
+            foreach ($mc['orders'] ?? [] as $ordNum) {
+                $missingRowSet[(int) $ordNum] = true;
+            }
+        }
+        $extractedOrdersView = [];
+        foreach ($orders as $i => $order) {
+            $rowKey = 'row-'.$i;
+            $rowState = $state['rows'][$rowKey] ?? [];
+            $ordNum = $i + 1;
+            $tx = $transactions[$rowKey] ?? null;
+            $rowStatus = match (true) {
+                !empty($tx['receipt']) => 'created',
+                !empty($tx) => 'prepared',
+                !empty($rowState['deferred']) => 'deferred',
+                !empty($inspection['checks'][$rowKey]['check']) => 'validated',
+                isset($pendingDupRows[$ordNum]) => 'duplicate_check',
+                isset($pendingMatches[$rowKey]) => 'needs_confirmation',
+                !empty($rowState['customer_id']) => 'linked',
+                isset($missingRowSet[$ordNum]) => 'needs_details',
+                default => 'pending',
+            };
+            $extractedOrdersView[] = [
+                'index' => $i,
+                'row_key' => $rowKey,
+                'no' => $order['no'] ?? null,
+                'ocr_customer' => $ocrNames[$rowKey] ?? '',
+                'customer' => $names[$rowKey] ?? '',
+                'type' => $order['type'] ?? null,
+                'finish' => $order['finish'] ?? null,
+                'qty' => $order['qty'] ?? null,
+                'remark' => $order['remark'] ?? null,
+                'RE' => $order['RE'] ?? [null, null, null, null],
+                'LE' => $order['LE'] ?? [null, null, null, null],
+                'confidence' => $order['confidence'] ?? null,
+                'uncertain_fields' => $order['uncertain_fields'] ?? [],
+                'rx_warnings' => $order['rx_warnings'] ?? [],
+                'status' => $rowStatus,
+                'customer_id' => $rowState['customer_id'] ?? null,
+                'suggestions' => $pendingMatches[$rowKey] ?? [],
+                'type_choice' => $rowState['type_choice'] ?? null,
+                'linked_customer' => isset($rowState['customer_id']) ? $customers->find($rowState['customer_id'])?->name : null,
+            ];
+        }
 
         return [
             'question' => $cancelled ? null : $question,
             'masters' => $proposals,
             'rows' => $state['rows'],
+            'extracted_orders' => $extractedOrdersView,
             'cancelled' => $cancelled,
-            'transactions' => $transactions,
+            'transactions' => $transactions, 'procurement' => $procurement, 'fulfilment' => $fulfilment,
             'deferred' => !empty($state['masters_deferred']) || array_filter(array_column($state['dependencies'], 'deferred')) !== []
                 || array_filter(array_column($state['rows'], 'deferred')) !== [],
             'missing' => array_values($missing),
@@ -662,11 +849,20 @@ final class BatchConversation
             'route' => $state['route'] ?? null,
             'date' => $state['date'] ?? null,
             'warehouse_id' => $state['warehouse_id'] ?? null,
-            'notice' => $missing && !$question && !$state['waiting'] && empty($state['masters_deferred']) && !$cancelled
-                ? 'Create or activate a customer group in ERP, then reopen this register to select it.' : null,
+            'notice' => $procurementMessage ?? ($blockedCustomers ? 'Customer creation is unavailable for rows '.implode(', ', $blockedCustomers)
+                .'. Supply an existing customer or ask an authorised user to register one.'
+                : ($missing && !$question && !$state['waiting'] && empty($state['masters_deferred']) && !$cancelled
+                    ? 'Create or activate a customer group in ERP, then reopen this register to select it.' : null)),
+            'goal' => $state['goal'] ?? 'process',
+            'outcomes' => $state['composition']['outcomes'] ?? [],
             'summary' => [
+                'counts' => $counts,
                 'extracted' => count($orders),
                 'resolved' => $resolved,
+                'pending_duplicate_confirmation' => count($pendingDupRows),
+                'pending_customer_matches' => count($pendingMatches),
+                'matched_existing_names' => $matchedExistingNames,
+                'unmatched_customers' => count($missingRowSet),
                 'validated' => $validatedCount,
                 'proposals_prepared' => $proposalsPrepared,
                 'records_created' => $recordsCreated,
@@ -700,9 +896,33 @@ final class BatchConversation
 
     private function answer(AiPrincipal $actor, AiMediaProcessingTask $task, array &$state, array $q, string $answer, array $links): void
     {
+        if ($q['type'] === 'fulfilment') {
+            $choice = mb_strtolower(trim($answer));
+            $id = array_key_exists($choice, $q['options']) ? $choice : array_search($choice, array_map('mb_strtolower', $q['options']), true);
+            if ($id === false) throw ValidationException::withMessages(['route' => 'Choose a displayed fulfilment route.']);
+            $recovery = $state['recovery'];
+            abort_unless($recovery['revision'] === $q['key'] && isset($recovery['paths'][$id]), 409);
+            $first = $recovery['paths'][$id]['steps'][0];
+            if (isset($first['register_route'])) {
+                foreach ($recovery['waiting'] as $row) {
+                    abort_if(isset($links[$row]), 409);
+                    $this->applyRowCorrection($actor, $state, $links, $row, 'route', $first['register_route']);
+                }
+            } elseif (ShortageProcurement::supports($recovery['paths'][$id]['steps'])) {
+                $state['procure_shortage'] = true;
+                unset($state['recovery']);
+            } else {
+                $state['route_choice'] = ['id' => $id, 'revision' => $recovery['revision']];
+            }
+            return;
+        }
+        if ($q['type'] === 'shortage') {
+            app(ShortageProcurement::class)->answer($actor, $task, $state, $q['field'], $answer);
+            return;
+        }
         $key = $q['key'];
         $reply = mb_strtolower(trim($answer, " \t\n\r.!"));
-        $yes = $reply === 'yes'
+        $yes = in_array($reply, ['yes', 'ஆம்', 'ஆமாம்', 'aama', 'aamam', 'ama'], true)
             || ($q['type'] === 'shared' && in_array($reply, ['same', 'same customer', 'yes, same customer'], true))
             || ($q['type'] === 'masters' && in_array($reply, ['use the default customer group', 'yes, use the default customer group'], true));
         if ($q['type'] === 'detail') {
@@ -710,7 +930,11 @@ final class BatchConversation
                 $state['rows'][$key]['deferred'] = true;
                 return;
             }
-            app(\App\Ai\Skills\OpticalIntakeSkill::class)->answerWithActor($state, $q, $answer, $actor, $task);
+            app(CapabilityComposition::class)->batchSkill($actor, BatchIntake::action($state))
+                ->answerWithActor($state, $q, $answer, $actor, $task);
+            if ($key !== '') {
+                $this->syncRowRevision($state, $key);
+            }
             return;
         }
         if ($reply === 'defer' || $reply === 'skip') {
@@ -734,14 +958,25 @@ final class BatchConversation
                 }
                 return;
             }
-            $fields = app(CustomerMasterSkill::class)->parseDetails($answer, false);
+            $customerSkill = app(CustomerMasterSkill::class);
+            $fields = $customerSkill->parseDetails($answer, false);
+            $gstStatus = $customerSkill->parseGstStatus($answer, !empty($fields['tax_no']));
             if (!$fields && preg_match('/^\+?[\d ()-]{7,22}$/D', $answer)) {
                 $fields = ['phone_number' => $answer];
             }
-            if (!$fields) {
+            if (!$fields && $gstStatus === null) {
                 throw ValidationException::withMessages(['answer' => $q['message']]);
             }
-            $this->applyMasterUpdate($actor, $task, $state, $key, $fields, false);
+            if ($gstStatus !== null) {
+                $state['dependencies'][$key]['gst_status'] = $gstStatus;
+                if (in_array($gstStatus, ['unregistered', 'unknown'], true)) {
+                    $fields['tax_no'] = null;
+                    unset($state['dependencies'][$key]['details']['tax_no']);
+                }
+            }
+            if ($fields !== []) {
+                $this->applyMasterUpdate($actor, $task, $state, $key, $fields, false);
+            }
             $this->stageIfReady($actor, $task, $state, $key);
             return;
         }
@@ -756,7 +991,7 @@ final class BatchConversation
             $state['dependencies'][$key]['confirmed'] = true;
             return;
         }
-        if ($q['type'] === 'shared' && in_array($reply, ['no', 'different', 'different customers'], true)) {
+        if ($q['type'] === 'shared' && in_array($reply, ['no', 'இல்லை', 'illai', 'illa', 'different', 'different customers'], true)) {
             foreach ($state['dependencies'][$key]['members'] as $row => $revision) {
                 $state['dependencies'][$key.'-'.$row] = ['entity' => 'customer', 'members' => [$row => $revision], 'split' => true];
             }
@@ -773,6 +1008,10 @@ final class BatchConversation
             throw ValidationException::withMessages(['answer' => 'Choose one displayed answer or say “defer”. No changes were made.']);
         }
         if ($q['type'] === 'match') {
+            if ($selected === 'none') {
+                $state['dependencies'][$key]['declined_match'] = true;
+                return;
+            }
             $this->dependencies->bind($state, $key, (int) $selected, $links);
         } elseif ($q['type'] === 'masters') {
             foreach (array_slice($q['targets'], 0, 10, true) as $target => $name) {
@@ -796,7 +1035,8 @@ final class BatchConversation
     private function stageIfReady(AiPrincipal $actor, AiMediaProcessingTask $task, array &$state, string $key, bool $minimal = false): void
     {
         $data = $state['dependencies'][$key]['details'] ?? [];
-        $check = app(ActionReadinessService::class)->inspect($actor, CustomerSetupConversation::KEY, $data, $task->thread_id, $minimal);
+        $inspectSlots = $data + array_filter(['_conversation_gst_status' => $state['dependencies'][$key]['gst_status'] ?? null]);
+        $check = app(ActionReadinessService::class)->inspect($actor, CustomerSetupConversation::KEY, $inspectSlots, $task->thread_id, $minimal);
         if ($check['ready_to_stage']) {
             if (isset($state['dependencies'][$key]['proposal'])) {
                 $this->applyMasterUpdate($actor, $task, $state, $key, [], false);

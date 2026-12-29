@@ -216,6 +216,14 @@ final class TaskCorrectionService
             $batchResult = $this->batchResolver->resolveAll($taskContext, $slots);
             $evaluation = $this->evaluator->evaluate($provider, $taskContext, $slots, $batchResult);
 
+            if ($principal instanceof AiPrincipal) {
+                \App\Ai\Planning\PurchaseBillIntake::assertAvailable($principal->companyId, $task);
+            }
+            $plan = [];
+            if ($principal instanceof AiPrincipal && \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $actionKey)) {
+                [$plan['composition'], $evaluation] = app(\App\Ai\Planning\PurchaseBillIntake::class)
+                    ->review($principal, $evaluation, $expectedRevision + 1);
+            }
             $newStatus = $evaluation->isReady() ? 'ready' : 'collecting';
 
             $eventMeta = $cleanRequestId !== null ? [
@@ -228,7 +236,7 @@ final class TaskCorrectionService
                 taskId: $taskId,
                 expectedRevision: $expectedRevision,
                 slots: $slots,
-                resolution: [
+                resolution: $plan + [
                     'resolved_ids' => $batchResult->resolvedIds,
                 ],
                 issues: $evaluation->issuesArray(),
@@ -255,6 +263,7 @@ final class TaskCorrectionService
     public function prepareProposal(AiPrincipal $principal, array $task, EvaluationResult $evaluation): array
     {
         $current = $this->taskState->getTask($principal, $task['id']);
+        \App\Ai\Planning\PurchaseBillIntake::assertAvailable($principal->companyId, $current);
         if ((int) $current['revision'] !== (int) $task['revision']) {
             throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Draft changed before proposal preparation.');
         }
@@ -265,7 +274,9 @@ final class TaskCorrectionService
             throw ValidationException::withMessages(['task' => 'ERP validation is incomplete.']);
         }
         $service = app(ActionProposalService::class);
-        if ($task['linked_proposal_id']) {
+        if (\App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $current['action_key'])) {
+            $proposal = app(\App\Ai\Planning\PurchaseBillIntake::class)->stage($principal, $current, $evaluation);
+        } elseif ($task['linked_proposal_id']) {
             $old = $service->getOwned($principal, $task['linked_proposal_id']);
             $proposal = $service->applyChangeRequest($principal, $old['id'], $evaluation->validatedSlots, (int) $old['version'], reuseUnchanged: true, allowSuperseded: true);
         } else {
@@ -279,7 +290,7 @@ final class TaskCorrectionService
         return ['status' => 'proposal_created', 'task_id' => $task['id'], 'task_revision' => (int) $task['revision'],
             'action_key' => $task['action_key'], 'proposal_id' => $proposal['id'], 'version' => (int) $proposal['version'],
             'preview' => json_decode($proposal['preview_json'], true, flags: JSON_THROW_ON_ERROR),
-            'message' => 'ERP validation passed. Review this proposal and use the explicit approval control to create the order.',
+            'message' => 'ERP validation passed. Review the proposal before approving this document.',
             'can_prepare_proposal' => true];
     }
 

@@ -14,6 +14,7 @@ final class PurchaseDocumentClassifier
     {
         $text = mb_strtolower(trim($utterance));
 
+        $text = preg_replace('/\b(?:no|without)\s+(?:a\s+)?purchase order\b/u', 'no po', $text);
         if (!empty($confirmedFacts['route_type'])) {
             $kind = (string) $confirmedFacts['route_type'];
         } else {
@@ -36,7 +37,7 @@ final class PurchaseDocumentClassifier
 
         $reason = match ($kind) {
             'purchase_order' => 'Use a reviewed purchase-order proposal; no purchase has been posted.',
-            'goods_bill' => 'Use the existing goods-purchase preview and stock/GRN validation; no PO is required for direct received purchases.',
+            'goods_bill' => 'Check company PO policy, receipt status and the goods-purchase preview before direct billing.',
             'grn_linked_bill' => 'Settle posted GRN accrual with zero secondary stock receipt.',
             'po_linked_bill' => 'Consume open PO lines with verified receipt status.',
             'grn' => 'Record physical Goods Received Note against supplier/PO.',

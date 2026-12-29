@@ -666,8 +666,8 @@ final class BusinessWorkflowProgress
             $this->assertDependencies($workflowId, $step);
             $preview = $this->planner->preview($principal, (string) $workflow->process_id);
             $stepDef = collect($preview['steps'] ?? [])->firstWhere('step_key', $stepKey);
-            if (!is_array($stepDef) || empty($stepDef['optional'])) {
-                throw ValidationException::withMessages(['step' => 'Required workflow steps cannot be skipped.']);
+            if (!BusinessWorkflowPlanner::canSkip($stepDef ?? []) || $step->proposal_id) {
+                throw ValidationException::withMessages(['step' => 'Only a reviewed optional step marked inapplicable can be skipped.']);
             }
 
             return [
@@ -685,6 +685,16 @@ final class BusinessWorkflowProgress
         }
         if ($principal !== null) {
             $this->planner->assertWorkflowDefinitionCurrent($principal, $workflow);
+            $skipped = DB::table('ai_business_workflow_steps')->where('workflow_id', $workflow->id)
+                ->where('status', 'skipped_not_applicable')->get();
+            if ($skipped->isNotEmpty()) {
+                $definitions = collect($this->planner->preview($principal, $workflow->process_id)['steps'])->keyBy('step_key');
+                foreach ($skipped as $prior) {
+                    if (!$prior->evidence_hash || !BusinessWorkflowPlanner::canSkip($definitions[$prior->step_key] ?? [])) {
+                        throw ValidationException::withMessages(['step' => 'Invalid skip evidence. Review this workflow.']);
+                    }
+                }
+            }
         }
     }
 

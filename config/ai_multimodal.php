@@ -22,20 +22,23 @@ return [
     | Approved Perception Provider & Model
     |--------------------------------------------------------------------------
     |
-    | Purpose-scoped separately from config('erp_ai.model') so Nemotron 3.5
-    | Lightning stays dedicated to ERP tool orchestration and Nemotron 3 Nano
-    | Omni Reasoning handles perception (image/PDF page OCR + audio STT) only.
+    | Authoritative source for perception/OCR model selection (unless overridden
+    | by the Developer Portal `platform_ai_settings` table). Purpose-scoped
+    | separately from config('erp_ai.model') so reasoning/orchestration models
+    | stay isolated from vision/audio perception calls.
     |
     */
 
     'provider' => (string) env('AI_MULTIMODAL_PROVIDER', 'nvidia'),
-    'model' => (string) env('AI_MULTIMODAL_MODEL', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'),
+    'model' => (string) env('AI_MULTIMODAL_MODEL', env('GEMINI_PERCEPTION_MODEL', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning')),
 
     'gemini' => [
         'base_url' => rtrim((string) env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com'), '/'),
         'api_revision' => (string) env('GEMINI_API_REVISION', '2026-05-20'),
-        'default_model' => (string) env('GEMINI_PERCEPTION_MODEL', 'gemini-4-hydrogen'),
-        'fallback_model' => (string) env('GEMINI_PERCEPTION_FALLBACK_MODEL', 'gemini-3.5-flash-lite'),
+        // Legacy alias kept only as fallback default when AI_MULTIMODAL_MODEL is blank.
+        'default_model' => (string) env('AI_MULTIMODAL_MODEL', env('GEMINI_PERCEPTION_MODEL', 'gemini-4-hydrogen')),
+        // No silent auto-downgrade is performed; kept null/explicit for transparency.
+        'fallback_model' => (string) env('GEMINI_PERCEPTION_FALLBACK_MODEL', ''),
         'thinking_level' => (string) env('GEMINI_THINKING_LEVEL', ''),
     ],
 

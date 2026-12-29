@@ -25,6 +25,83 @@ final class BusinessWorkflowPlanner
         private readonly ActionCapabilityRegistry $capabilities,
     ) {}
 
+    public static function canSkip(array $definition): bool
+    {
+        return ($definition['optional'] ?? false) === true && ($definition['applicable'] ?? null) === false;
+    }
+
+    /** Guided intake uses reviewed catalogue contracts, never draft knowledge packs. */
+    public function compose(array $definition, array $rows): array
+    {
+        $steps = [];
+        $providers = $definition['providers'];
+        if (!$rows || count($rows) > 100) {
+            throw ValidationException::withMessages(['plan' => 'Expected between one and 100 rows.']);
+        }
+        $composition = app(\App\Ai\Skills\CapabilityComposition::class);
+        foreach ($rows as $key => $row) {
+            $facts = $composition->evidenceFor($definition, $row);
+            $keys = [];
+            foreach ($providers as $type => $provider) {
+                $keys[$type] = ($row['shared'][$type] ?? $key).':'.$type;
+            }
+            foreach ($providers as $type => $provider) {
+                $id = $keys[$type];
+                $fact = $facts[$type] ?? null;
+                $evidence = $fact === null ? null : hash('sha256', json_encode($fact, JSON_THROW_ON_ERROR));
+                if (isset($steps[$id])) {
+                    if ($steps[$id]['evidence'] !== $evidence || $provider['requires']) {
+                        throw ValidationException::withMessages(['plan' => 'Conflicting shared dependency.']);
+                    }
+                    $steps[$id]['rows'][$key] = $row['revision'];
+                    continue;
+                }
+                // A conditional recovery route also needs an explicit goal and an observed shortfall.
+                $alternative = $definition['alternatives'][$type] ?? null;
+                if (in_array($type, $definition['conditional'] ?? [], true) && empty($row['requested'][$type])) {
+                    $alternative = null;
+                }
+                $steps[$id] = [
+                    'key' => $id, 'provider' => $provider['id'], 'output' => $type,
+                    'depends_on' => array_map(fn ($input) => $keys[$input] ?? '', $provider['requires']),
+                    'rows' => [$key => $row['revision']], 'evidence' => $evidence,
+                    'propose_if_unmatched' => $evidence === null ? $alternative : null,
+                    'receipt' => $row['receipts'][$type] ?? null,
+                    'proposal' => $type === 'draft' ? ($row['proposal'] ?? null) : null,
+                ];
+            }
+        }
+        return app(\App\Ai\Planning\DependencySchedule::class)->schedule($definition, $rows, $steps);
+    }
+
+    /** Attach a reviewed child goal to unresolved outputs. Its proposal cannot satisfy the parent. */
+    public function composeFallback(array $parent, array $parentPlan, string $output, array $waiting,
+        array $child, string $key, array $row): array
+    {
+        $action = $child['providers']['draft']['id'] ?? null;
+        if (!$action || !$waiting || ($parent['alternatives'][$output] ?? null) !== $action
+            || $parent['hash'] !== $parentPlan['definition_hash'] || $parent['providers']['draft']['id'] === $action) {
+            throw ValidationException::withMessages(['plan' => 'The conditional provider is unavailable.']);
+        }
+        $scheduler = app(\App\Ai\Planning\DependencySchedule::class);
+        $scheduler->validate(array_values($parentPlan['steps']), $parent['providers']);
+        $resume = [];
+        foreach (array_unique($waiting) as $target) {
+            $id = $target.':'.$output;
+            $step = $parentPlan['steps'][$id] ?? null;
+            if (!$step || $step['output'] !== $output || $step['evidence'] !== null
+                || $step['propose_if_unmatched'] !== $action || !isset($step['rows'][$target])) {
+                throw ValidationException::withMessages(['plan' => 'Review the missing prerequisite again.']);
+            }
+            $resume[$id] = $step['rows'][$target];
+        }
+        $plan = $this->compose($child, [$key => $row]);
+        if (count($parentPlan['steps']) + count($plan['steps']) > min(1200, (int) config('erp_ai.composition_step_limit', 1000))) {
+            throw ValidationException::withMessages(['plan' => 'Combined plan exceeds the step budget.']);
+        }
+        return $plan + ['resume_after_receipt' => $resume];
+    }
+
     /** Preview topology even when a definition is draft; draft previews can NEVER be started. */
     public function preview(AiPrincipal $principal, string $processId): array
     {
@@ -73,7 +150,8 @@ final class BusinessWorkflowPlanner
             $steps[] = [
                 'step_key' => $step['id'], 'kind' => $step['kind'],
                 'action_key' => $step['action_key'] ?? null, 'depends_on' => $step['depends_on'],
-                'optional' => (bool) ($step['optional'] ?? false),
+                'optional' => ($step['optional'] ?? false) === true,
+                'applicable' => ($step['applicable'] ?? true) !== false,
                 'status' => $supported ? 'planned' : 'unsupported',
                 'requires_separate_approval' => $step['kind'] === 'reviewed_action',
                 'requires_verified_external_event' => $step['kind'] === 'external_event',
@@ -206,6 +284,16 @@ final class BusinessWorkflowPlanner
             ->orderBy('created_at')->orderBy('step_key')->get();
         $currentHash = $this->knowledge->versionHash();
         $statuses = $steps->pluck('status', 'step_key')->all();
+        if (in_array('skipped_not_applicable', $statuses, true)) {
+            $definitions = collect($this->preview($principal, $workflow->process_id)['steps'])->keyBy('step_key');
+            foreach ($steps as $stored) {
+                if ($stored->status === 'skipped_not_applicable'
+                    && $workflow->knowledge_hash === $currentHash && $stored->evidence_hash
+                    && self::canSkip($definitions[$stored->step_key] ?? [])) {
+                    $statuses[$stored->step_key] = 'completed';
+                }
+            }
+        }
         return [
             'workflow_id' => $workflow->id, 'process_id' => $workflow->process_id,
             'revision' => (int) $workflow->revision, 'status' => $workflow->status,

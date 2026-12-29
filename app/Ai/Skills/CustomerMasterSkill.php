@@ -56,7 +56,7 @@ final class CustomerMasterSkill
                     'postal_code' => 'Postal Code',
                     'country' => 'Country',
                 ],
-                'prompt' => 'What are their billing address and tax details (GSTIN, address, city, state, postal code)? You can provide what you know, say "unregistered", or say "skip address".',
+                'prompt' => 'What are their billing address and GST details? State whether they are GST registered (with GSTIN) or unregistered, and share Address, City, State, Postal Code, and Country — or say "skip address".',
             ],
             'credit_terms' => [
                 'label' => 'Credit Terms & Accounts',
@@ -117,23 +117,49 @@ final class CustomerMasterSkill
         if ($this->isBlank($slots['name'] ?? null)) {
             $missingRequired[] = 'Name';
         }
+        if ($this->isBlank($slots['customer_group_id'] ?? null)) {
+            $missingRequired[] = 'Customer Group';
+        }
         if ($this->isBlank($slots['phone_number'] ?? null)) {
             $missingRequired[] = 'Phone Number';
         }
 
-        if ($this->isBlank($slots['wa_number'] ?? null) && $this->isBlank($slots['email'] ?? null)) {
-            $missingOptional[] = 'WhatsApp / Email';
+        $gstStatus = $slots['_conversation_gst_status'] ?? null;
+        if ($gstStatus === 'registered' && $this->isBlank($slots['tax_no'] ?? null)) {
+            $missingRequired[] = 'GSTIN';
+        } elseif ($gstStatus !== 'unregistered' && $this->isBlank($slots['tax_no'] ?? null)) {
+            $missingOptional[] = 'GST Status / GSTIN';
         }
-        if ($this->isBlank($slots['tax_no'] ?? null)) {
-            $missingOptional[] = 'GSTIN';
+
+        if ($this->isBlank($slots['wa_number'] ?? null)) {
+            $missingOptional[] = 'WhatsApp Number';
         }
-        if ($this->isBlank($slots['address'] ?? null) && $this->isBlank($slots['city'] ?? null) && $this->isBlank($slots['state'] ?? null)) {
-            $missingOptional[] = 'Address / City / State';
+        if ($this->isBlank($slots['email'] ?? null)) {
+            $missingOptional[] = 'Email';
         }
-        if ($this->isBlank($slots['credit_limit'] ?? null)
-            && $this->isBlank($slots['credit_days'] ?? null)
-            && $this->isBlank($slots['search_alias'] ?? null)) {
-            $missingOptional[] = 'Credit Terms';
+
+        $addressMissing = [];
+        foreach (['address' => 'Address', 'city' => 'City', 'state' => 'State', 'postal_code' => 'Postal Code', 'country' => 'Country'] as $addrKey => $addrLabel) {
+            if ($this->isBlank($slots[$addrKey] ?? null)) {
+                $addressMissing[] = $addrLabel;
+            }
+        }
+        if ($addressMissing !== []) {
+            $missingOptional[] = implode(' / ', $addressMissing);
+        }
+
+        $creditMissing = [];
+        if ($this->isBlank($slots['credit_limit'] ?? null)) {
+            $creditMissing[] = 'Credit Limit';
+        }
+        if (!array_key_exists('credit_days', $slots) || $slots['credit_days'] === null || $slots['credit_days'] === '') {
+            $creditMissing[] = 'Credit Days';
+        }
+        if ($this->isBlank($slots['search_alias'] ?? null)) {
+            $creditMissing[] = 'Search Alias';
+        }
+        if ($creditMissing !== []) {
+            $missingOptional[] = implode(' / ', $creditMissing);
         }
 
         $all = array_values(array_merge($missingRequired, $missingOptional));
@@ -170,8 +196,17 @@ final class CustomerMasterSkill
         }
 
         if (!in_array('address', $skipped, true)
-            && $this->isBlank($slots['address'] ?? null)) {
+            && ($this->isBlank($slots['address'] ?? null)
+                || $this->isBlank($slots['city'] ?? null)
+                || $this->isBlank($slots['state'] ?? null)
+                || $this->isBlank($slots['postal_code'] ?? null))) {
             return $sections['billing_tax']['prompt'];
+        }
+
+        if (!in_array('tax', $skipped, true)
+            && ($slots['_conversation_gst_status'] ?? null) === null
+            && $this->isBlank($slots['tax_no'] ?? null)) {
+            return 'Is this customer GST registered or unregistered? If registered, please share their 15-character GSTIN.';
         }
 
         if (($slots['_conversation_gst_status'] ?? null) === 'registered'
@@ -181,9 +216,29 @@ final class CustomerMasterSkill
 
         if (!in_array('credit', $skipped, true)
             && $this->isBlank($slots['credit_limit'] ?? null)
-            && $this->isBlank($slots['credit_days'] ?? null)
+            && (!array_key_exists('credit_days', $slots) || $slots['credit_days'] === null || $slots['credit_days'] === '')
             && $this->isBlank($slots['search_alias'] ?? null)) {
             return $sections['credit_terms']['prompt'];
+        }
+
+        return null;
+    }
+
+    /**
+     * Parse explicit GST registration status from natural user replies.
+     *
+     * @return 'registered'|'unregistered'|'unknown'|null
+     */
+    public function parseGstStatus(string $message, bool $hasTaxNo = false): ?string
+    {
+        if (preg_match('/\b(?:unregistered|not\s+(?:gst\s+)?registered)\b/iu', $message)) {
+            return 'unregistered';
+        }
+        if (preg_match('/\b(?:no\s+gstin|no\s+tax\s+no)\b/iu', $message)) {
+            return 'unknown';
+        }
+        if (preg_match('/\bgst\s+registered\b/iu', $message) || $hasTaxNo) {
+            return 'registered';
         }
 
         return null;

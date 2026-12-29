@@ -1419,7 +1419,7 @@ class AiChatController extends Controller
         if ($skillSelection !== null) {
             $tracer->recordSpan($principal, 'skill', $skillSelection->skillId, 0, 'ok', [
                 'skill_id' => $skillSelection->skillId,
-                'skill_version' => $skillSelection->version,
+                'skill_version' => $skillSelection->skillVersion,
                 'owner' => $skillSelection->owner,
             ], runId: $principal->requestId);
         }
@@ -1740,6 +1740,12 @@ class AiChatController extends Controller
                         }
                     }
                 }
+            } elseif ($plan['type'] === 'master_help') {
+                $help = \App\Ai\Deterministic\MasterReferenceHelp::answer($principal, (string) ($plan['topic'] ?? 'customer_fields'));
+                $answer = $help['message'];
+                $answerStatus = $help['answer_status'];
+                $facts = $help['facts'];
+                $sources = $help['sources'];
             } elseif ($plan['type'] === 'clarify') {
                 $answerStatus = 'needs_input';
             }

@@ -75,6 +75,9 @@ final class ApprovedActionExecutor
                 throw ValidationException::withMessages(['proposal' => 'Proposal is not an approved current version.']);
             }
 
+            if ($proposal->action_key === \App\Ai\Planning\PurchaseBillIntake::ACTION) {
+                app(\App\Ai\Planning\PurchaseBillIntake::class)->assertCurrent($principal, $proposal);
+            }
             if (($proposal->source_channel ?? null) === 'guided') {
                 app(\App\Ai\Planning\BatchDependencies::class)->assertCurrent($principal, $proposal);
             }
@@ -131,6 +134,15 @@ final class ApprovedActionExecutor
 
         if (isset($claimed['existing'])) {
             $existing = $claimed['existing'];
+            if (in_array($claimed['proposal']->action_key, ['sales_order.create.v1', 'purchase_bill.create.v1', 'purchase_order.create.v1'], true)) {
+                $effect = app($claimed['definition']->commandAdapterClass)->recover(
+                    $claimed['key'], $this->security->context($principal));
+                if (!$effect || $existing->status !== 'completed' || $existing->erp_resource_type !== $effect->resourceType
+                    || (int) $existing->erp_resource_id !== (int) $effect->resourceId) {
+                    return ['status' => 'requires_reconciliation', 'proposal_id' => $proposalId, 'execution_id' => $existing->id,
+                        'observed_resource_id' => $effect?->resourceId];
+                }
+            }
             if ($existing->status === 'completed') {
                 if (function_exists('app') && app()->bound(\App\Ai\Telemetry\TelemetryDispatcher::class)) {
                     app(\App\Ai\Telemetry\TelemetryDispatcher::class)->recordIdempotentRecovery(
@@ -168,6 +180,16 @@ final class ApprovedActionExecutor
 
             if (!($result instanceof ActionExecutionReceipt)) {
                 throw new \LogicException('Domain adapter did not return an ERP receipt.');
+            }
+
+            if ((in_array($claimed['proposal']->action_key, ['sales_order.create.v1', 'purchase_order.create.v1'], true)
+                && $claimed['proposal']->source_channel === 'guided')
+                || \App\Ai\Planning\PurchaseBillIntake::enabled($principal->companyId, $claimed['proposal']->action_key)) {
+                $confirmed = $adapter->recover($claimed['key'], $this->security->context($principal));
+                if (!$confirmed || $confirmed->resourceType !== $result->resourceType
+                    || $confirmed->resourceId !== $result->resourceId || $confirmed->status !== 'completed') {
+                    throw new \LogicException('The scope and ERP receipt could not be verified.');
+                }
             }
 
             $receipt = [

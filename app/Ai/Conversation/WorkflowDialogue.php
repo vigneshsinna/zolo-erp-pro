@@ -36,6 +36,16 @@ final class WorkflowDialogue
                 $targets[$kind.(count($targets)+1)] = compact('kind','id') + $item;
             }
         }
+        $discover = \App\Ai\Skills\RuntimeSkillSelector::requestsFulfilment($message);
+        if ($discover || BatchIntake::requestsShortage($message)) {
+            $only = count($targets) === 1 ? reset($targets) : null;
+            if (($only['kind'] ?? null) !== 'batches' || ($only['goal'] ?? null) !== 'sales_order'
+                || empty($input['client_turn_id'])) {
+                return ['reply' => 'Select one active sales order register or attach the customer orders with this instruction.'];
+            }
+            if ($only['paused']) return ['reply' => 'Resume the register before resolving stock shortages.'];
+            return ['target' => $only, 'control' => $discover ? 'resolve_shortage' : 'procure_shortage'];
+        }
         $recent = collect($snapshot['receipts'])->firstWhere('type', 'customer');
         if ($recent && preg_match('/\b(?:customer (?:that )?(?:(?:i|we|you) )?just created|just created customer|last customer|the new customer)\b/i', $message)) {
             if (preg_match('/^(?:who|which|what|show|tell me)\b/i', $message)) {
@@ -108,8 +118,17 @@ final class WorkflowDialogue
         }
         if ($only && !empty($only['paused'])) return ['reply' => 'This draft is paused. Say “continue” to resume.'];
         if (($only['kind'] ?? null) === 'batches') {
+            if (($only['goal'] ?? null) === 'sales_order' && !empty($input['client_turn_id'])
+                && preg_match('/^prepare (?:sales order )?row ([1-9]\d{0,2}) for review$/D', $text, $match)) {
+                return ['target' => $only, 'prepare_row' => (int) $match[1]];
+            }
             $focus = $only['focus'];
-            if (!empty($focus['id']) && (in_array($text, ['yes','no','skip','defer','stage minimal drafts now, complete later'], true)
+            if (!empty($focus['id']) && (in_array($text, ['yes','no','ஆம்','ஆமாம்','aama','aamam','ama','இல்லை','illai','illa','skip','defer','stage minimal drafts now, complete later'], true)
+                || ($focus['type'] === 'fulfilment' && in_array($text, array_keys($focus['options']), true))
+                || ($focus['type'] === 'shortage' && preg_match('/^[\p{L}\d .&_-]{1,100}$/uD', $text))
+                || ($focus['type'] === 'customer_details' && preg_match('/^row\s+\d+\s+phone\b/i', $text))
+                || ($focus['type'] === 'shared' && preg_match('/^(?:yes|same customer|ஆம்|aama)(?:, same customer)?[.;]\s*(?:leave|defer|skip) (?:row|order) \d+(?: for later)?\.?$/iuD', $text))
+                || ($focus['type'] === 'detail' && preg_match('/^(?:[+-]?\d{1,9}(?:\.\d{1,4})?|\d{4}-\d\d-\d\d|stock|internal_lab)$/D', $text))
                 || in_array($text, array_map('mb_strtolower', $focus['options']), true)
                 || ($focus['type'] === 'customer_details' && preg_match('/^\+?\d{7,15}$/D', $text)))) {
                 return ['target' => $only, 'answer' => $message];

@@ -69,7 +69,9 @@ final class ActionReadinessService
         return [
             'skill' => app(\App\Ai\Skills\RequirementSkills::class)->forAction($key)->id,
             'ready_to_stage' => !$required && !$invalid, 'missing_required' => array_keys($required),
-            'missing_optional' => array_keys($optional), 'invalid_fields' => $invalid,
+            'missing_optional' => array_keys($optional),
+            'missing_optional_labels' => array_values($optional),
+            'invalid_fields' => $invalid,
             'fields' => $fields, 'quick_create_allowed' => $allowed,
             'next_action' => $required ? 'Provide '.implode(', ', $required).'.'
                 : ($invalid ? implode(' ', $invalid) : 'Prepare a proposal for human review.'),

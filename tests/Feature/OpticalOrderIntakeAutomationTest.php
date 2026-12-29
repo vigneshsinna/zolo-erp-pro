@@ -9,6 +9,7 @@ use App\Http\Controllers\OpticalOrderSheetController;
 use App\Models\OpticalIntakeItem;
 use App\Models\User;
 use App\Services\Optical\OpticalOrderIntakeExtractor;
+use App\Services\Optical\OpticalRegisterRules;
 use App\Services\Platform\CompanyContext;
 use App\Support\Database\SchemaCache;
 use Illuminate\Database\Schema\Blueprint;
@@ -154,6 +155,74 @@ class OpticalOrderIntakeAutomationTest extends CompanyContextTestCase
         $this->assertSame('+3.00', $row['eyes']['le']['addition']);
         $this->assertSame('65', $row['dia']);
         $this->assertContains('le.axis', $row['uncertain_fields']);
+    }
+
+    public function test_only_exact_matches_preselect_ids_and_sender_conflicts_need_confirmation(): void
+    {
+        config()->set('optical_intake.gemini.api_key', 'test-gemini-key');
+        DB::table('product_types')->insert(['id' => 2, 'company_id' => $this->company->id, 'name' => 'Progressive']);
+        DB::table('customers')->insert([
+            'id' => 12, 'company_id' => $this->company->id, 'name' => 'Other shop', 'is_active' => true,
+        ]);
+        Http::fake(['*' => Http::response(['output_text' => json_encode(['orders' => [
+            ['customer_text' => 'Lensmarrt Peroorkada', 'type_text' => 'Progresive', 'brand_text' => 'GK'],
+            ['customer_text' => 'Lensmart', 'type_text' => 'Prog', 'brand_text' => 'GKB'],
+            ['customer_text' => 'Other shop', 'type_text' => 'KBF-HMC'],
+        ]])])]);
+        $ctx = new CompanyContext($this->company->id, $this->branch->id, $this->year->id);
+        $extractor = app(OpticalOrderIntakeExtractor::class);
+        $result = $extractor->extractFromBinary($ctx, 'data', 'image/png', 'image', 'gemini');
+        [$fuzzy, $exact] = $result['rows'];
+        $this->assertSame('', $fuzzy['customer_id']);
+        $this->assertSame('', $fuzzy['product_type_id']);
+        $this->assertSame('', $fuzzy['brand_id']);
+        $this->assertSame('Lensmarrt Peroorkada', $fuzzy['customer_text']);
+        $this->assertSame('Progresive', $fuzzy['type_text']);
+        $this->assertSame(11, $fuzzy['matches']['customer_id']['candidates'][0]['id']);
+        $this->assertSame(2, $fuzzy['matches']['product_type_id']['candidates'][0]['id']);
+        $this->assertContains('customer_id', $fuzzy['uncertain_fields']);
+        $this->assertContains('product_type_id', $fuzzy['uncertain_fields']);
+        $this->assertSame('11', $exact['customer_id']);
+        $this->assertSame('2', $exact['product_type_id']);
+        $this->assertSame('1', $exact['brand_id']);
+        $sent = $extractor->extractFromBinary($ctx, 'data', 'image/png', 'image', 'gemini', '919876543210');
+        $this->assertSame('', $sent['rows'][0]['customer_id']);
+        $this->assertSame('', $sent['rows'][2]['customer_id']);
+        $this->assertCount(2, $sent['rows'][2]['matches']['customer_id']['candidates']);
+    }
+
+    public function test_reviewed_type_snapshot_works_without_a_stock_sku_and_can_be_revoked(): void
+    {
+        $ctx = new CompanyContext($this->company->id, $this->branch->id, $this->year->id);
+        Schema::create('ai_action_proposals', function (Blueprint $table) {
+            $table->uuid('id');
+            $table->integer('company_id');
+            $table->integer('branch_id');
+            $table->integer('version');
+            $table->string('status');
+        });
+        (require database_path('migrations/2026_12_28_000001_create_optical_register_records.php'))->up();
+        (require database_path('migrations/2026_12_28_000002_add_governance_columns_to_optical_register_matches.php'))->up();
+        $migration = require database_path('migrations/2026_12_29_000001_snapshot_optical_register_product_type.php');
+        $migration->up();
+        $scope = ['company_id' => $ctx->companyId, 'branch_id' => $ctx->branchId];
+        $proposal = (string) \Illuminate\Support\Str::uuid();
+        DB::table('ai_action_proposals')->insert($scope + ['id' => $proposal, 'version' => 1, 'status' => 'approved']);
+        $id = DB::table('optical_register_matches')->insertGetId($scope + [
+            'proposal_id' => $proposal, 'customer_id' => 11, 'customer_key' => 'old shop',
+            'type_key' => 'legacy shorthand', 'product_type_id' => 1,
+        ]);
+        $rules = app(OpticalRegisterRules::class);
+        $resolve = fn () => $rules->resolveType($ctx, 'legacy shorthand', $rules->typePool($ctx));
+        $this->assertSame('unmatched', $resolve()['status']);
+        DB::table('optical_register_matches')->where('id', $id)->update(['approved_by' => 1, 'approved_at' => now()]);
+        $this->assertSame('needs_confirmation', $resolve()['status']);
+        $this->assertNull($resolve()['id']);
+        $this->assertSame(1, $resolve()['candidates'][0]['id']);
+        $this->assertTrue($rules->revokeAlias($ctx, $id, 1, 'Incorrect'));
+        $this->assertSame('unmatched', $resolve()['status']);
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('optical_register_matches', 'product_type_id'));
     }
 
     public function test_nvidia_extractor_parses_chat_completions_json(): void

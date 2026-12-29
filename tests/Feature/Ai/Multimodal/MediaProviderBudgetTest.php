@@ -235,7 +235,7 @@ final class MediaProviderBudgetTest extends TestCase
     {
         $task = $this->guidedRegister();
         config(['ai_actions.execution_enabled' => true]);
-        $group = DB::table('customer_groups')->insertGetId(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0]);
+        $group = DB::table('customer_groups')->insertGetId(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0, 'is_active' => true]);
         $principal = app(\App\Ai\Services\AiPrincipalFactory::class)->createForUser(
             $this->admin->id, $this->company->id, $this->branchId, $this->fyId
         );
@@ -247,7 +247,7 @@ final class MediaProviderBudgetTest extends TestCase
             $this->assertCount(2, $intake['dependencies'][$key]['members']);
             $intake['dependencies'][$key]['confirmed'] = true;
             $dependencies->propose($principal, $locked, $intake, $key, [
-                'name' => 'Nila Optical', 'customer_group_id' => $group, 'state' => '',
+                'name' => 'Nila Optical', 'customer_group_id' => $group, 'state' => '', 'phone_number' => '9000000001',
             ]);
             $dependencies->save($locked, $intake);
             return $intake['waiting'][0];
@@ -272,7 +272,7 @@ final class MediaProviderBudgetTest extends TestCase
     public function test_guided_conversation_asks_once_and_rejects_stale_and_unrelated_answers(): void
     {
         $task = $this->guidedRegister();
-        DB::table('customer_groups')->insert(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0]);
+        DB::table('customer_groups')->insert(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0, 'is_active' => true]);
         $url = '/ai/media/processing-tasks/'.$task->id.'/conversation';
         $view = $this->postJson($url)->assertOk()->assertJsonPath('question.type', 'shared')->json();
         $reply = ['revision' => $view['revision'], 'question_id' => $view['question']['id']];
@@ -281,7 +281,11 @@ final class MediaProviderBudgetTest extends TestCase
             ->assertJsonPath('question.type', 'masters')->assertJsonCount(9, 'missing')->json();
         $this->postJson($url, $reply + ['answer' => 'yes'])->assertConflict();
         $pending = $this->postJson($url, ['revision' => $next['revision'], 'question_id' => $next['question']['id'], 'answer' => 'Yes'])
-            ->assertOk()->assertJsonCount(9, 'masters')->json();
+            ->assertOk()->assertJsonPath('question.type', 'customer_details')->assertJsonCount(0, 'masters')->json();
+        config(['erp_ai.quick_customer_companies' => [(string) $this->company->id]]);
+        $pending = $this->postJson($url)->assertOk()->json();
+        $pending = $this->postJson($url, ['revision' => $pending['revision'], 'question_id' => $pending['question']['id'],
+            'answer' => 'stage minimal drafts now, complete later'])->assertOk()->assertJsonCount(9, 'masters')->json();
         $this->assertDatabaseMissing('customers', ['company_id' => $this->company->id]);
         $proposal = collect($pending['masters'])->firstWhere('preview.name', 'Nila Optical');
         $this->assertEqualsCanonicalizing([2, 7], $proposal['orders']);
@@ -305,7 +309,7 @@ final class MediaProviderBudgetTest extends TestCase
         $company = ['company_id' => $this->company->id, 'is_active' => true];
         \App\Models\Warehouse::forceCreate($company + ['branch_id' => $this->branchId, 'name' => 'Main', 'address' => 'Main']);
         $customer = \App\Models\Customer::forceCreate($company + ['name' => 'Nila Optical', 'phone_number' => '1234567890',
-            'customer_group_id' => DB::table('customer_groups')->insertGetId(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0])]);
+            'customer_group_id' => DB::table('customer_groups')->insertGetId(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0, 'is_active' => true])]);
         $url = '/ai/media/processing-tasks/'.$task->id.'/conversation';
         $turn = fn ($view, $answer) => $this->postJson($url, ['answer' => $answer, 'revision' => $view['revision'],
             'question_id' => $view['question']['id']])->assertOk()->json();
@@ -373,7 +377,7 @@ final class MediaProviderBudgetTest extends TestCase
         $company = ['company_id' => $this->company->id, 'is_active' => true];
         $context = new \App\Services\Platform\CompanyContext($this->company->id, $this->branchId, $this->fyId);
         $wh = \App\Models\Warehouse::forceCreate($company + ['branch_id' => $this->branchId, 'name' => 'Local', 'address' => 'Local']);
-        $customer = \App\Models\Customer::forceCreate($company + ['customer_group_id' => DB::table('customer_groups')->insertGetId(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0]), 'name' => 'Test Optics', 'phone_number' => '9999991234']);
+        $customer = \App\Models\Customer::forceCreate($company + ['customer_group_id' => DB::table('customer_groups')->insertGetId(['company_id' => $this->company->id, 'name' => 'Retail', 'percentage' => 0, 'is_active' => true]), 'name' => 'Test Optics', 'phone_number' => '9999991234']);
         $unit = \App\Models\Unit::forceCreate($company + ['unit_name' => 'Piece', 'unit_code' => 'PC'.uniqid()]);
         $category = \App\Models\Category::forceCreate($company + ['name' => 'Lens']);
         $product = \App\Models\Product::forceCreate($company + [

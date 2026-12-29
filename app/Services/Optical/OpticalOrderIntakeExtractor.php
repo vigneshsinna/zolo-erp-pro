@@ -33,7 +33,7 @@ Domain rules (critical):
 4. Qty shorthand: "1/2", "1/2L", "1/2R", "single", or only ONE eye having powers => is_pair: false. "1P", "1 pair", "pair", or BOTH eyes having powers => is_pair: true.
 5. Separate eyes cleanly into eyes.re (Right Eye / OD / RE) and eyes.le (Left Eye / OS / LE). If only one eye is ordered, leave the other eye's fields as "".
 6. Capture brand_text (e.g. GKB, OSD, LT, TC, LBS, CHM), type_text (e.g. KBF, Prog, Progressive, D-Bifocal, UC, PG HMC, Blu-HMC), src_unc (e.g. 65 thin, 65 supra, 68 supra, 70 Nml thick, max thin), dia (number only if explicit, e.g. 65, 68, 70), customer_text (shop name + city), customer_order_no (party ref e.g. 6670, 1978, OB 6055), remark, and rate (margin price if visible, else null).
-7. Always report confidence (0.0 to 1.0) per row and overall. Any smudged, crossed-out, or ambiguous value MUST be listed in uncertain_fields.
+7. Transcribe customer, brand and type text verbatim. Never correct spellings to match a dictionary. Always report confidence (0.0 to 1.0) per row and overall. Any smudged, crossed-out, or ambiguous value MUST be listed in uncertain_fields.
 8. Include transcript with the verbatim heard/read summary for audio notes (empty string for clear sheets if not audio).
 PROMPT;
 
@@ -146,12 +146,8 @@ PROMPT;
             ->orderBy('title')
             ->get(['id', 'title']);
 
-        $productTypes = Schema::hasTable('product_types')
-            ? ProductType::withoutGlobalScopes()
-                ->where('company_id', $context->companyId)
-                ->orderBy('name')
-                ->get(['id', 'name'])
-            : collect();
+        $rules = app(OpticalRegisterRules::class);
+        $productTypes = $rules->typePool($context);
 
         $phoneMatchedCustomer = $senderPhone ? $this->matchCustomerByPhone($customers, $senderPhone) : null;
 
@@ -172,20 +168,17 @@ PROMPT;
 
         $normalizedRows = [];
         $confidenceSum = 0.0;
-        $firstMatchedCustomerId = $phoneMatchedCustomer?->id;
 
         foreach ($rawRows as $idx => $row) {
             if (!is_array($row)) {
                 continue;
             }
-            $norm = $this->normalizeRow($row, $idx + 1, $customers, $brands, $productTypes, $phoneMatchedCustomer);
-            if ($firstMatchedCustomerId === null && !empty($norm['customer_id'])) {
-                $firstMatchedCustomerId = (int) $norm['customer_id'];
-            }
+            $norm = $this->normalizeRow($row, $idx + 1, $context, $customers, $brands, $productTypes, $phoneMatchedCustomer);
             $confidenceSum += (float) ($norm['confidence'] ?? 0.5);
             $normalizedRows[] = $norm;
         }
 
+        $customerIds = array_values(array_unique(array_column($normalizedRows, 'customer_id')));
         $overallConfidence = $normalizedRows !== []
             ? round($confidenceSum / count($normalizedRows), 4)
             : (float) ($parsed['overall_confidence'] ?? 0.0);
@@ -196,7 +189,7 @@ PROMPT;
             'transcript' => trim((string) ($parsed['transcript'] ?? '')),
             'confidence' => max(0.0, min(1.0, $overallConfidence)),
             'rows' => $normalizedRows,
-            'matched_customer_id' => $firstMatchedCustomerId,
+            'matched_customer_id' => count($customerIds) === 1 && $customerIds[0] !== '' ? (int) $customerIds[0] : null,
         ];
     }
 
@@ -419,6 +412,7 @@ PROMPT;
     private function normalizeRow(
         array $row,
         int $fallbackOrd,
+        CompanyContext $context,
         $customers,
         $brands,
         $productTypes,
@@ -427,22 +421,37 @@ PROMPT;
         $uncertain = array_values(array_unique(array_filter(array_map('strval', (array) ($row['uncertain_fields'] ?? [])))));
 
         $customerText = trim((string) ($row['customer_text'] ?? ''));
-        $matchedCustomer = $phoneMatchedCustomer ?: $this->matchBestByName($customers, $customerText, fn ($c) => $c->name . ' ' . ($c->city ?? ''));
-        if (!$matchedCustomer && $customerText !== '') {
-            $uncertain[] = 'customer_id';
+        $rules = app(OpticalRegisterRules::class);
+        $customer = $rules->resolveCustomer($context, $customerText, $customers);
+        if ($phoneMatchedCustomer && $customerText === '') {
+            $customer = ['id' => (int) $phoneMatchedCustomer->id, 'status' => 'unique_phone', 'candidates' => []];
+        } elseif ($phoneMatchedCustomer && $customer['id'] !== (int) $phoneMatchedCustomer->id) {
+            if ($customer['id']) {
+                $candidate = $customers->find($customer['id']);
+                $customer['candidates'][] = $candidate->only(['id', 'name', 'city']);
+            }
+            $customer['id'] = null;
+            $customer['status'] = 'needs_confirmation';
+            if (!in_array($phoneMatchedCustomer->id, array_column($customer['candidates'], 'id'), true)) {
+                array_unshift($customer['candidates'], $phoneMatchedCustomer->only(['id', 'name', 'city']));
+            }
         }
 
         $brandText = trim((string) ($row['brand_text'] ?? ''));
-        $matchedBrand = $brandText !== '' ? $this->matchBestByName($brands, $brandText, fn ($b) => $b->title) : null;
-        if (!$matchedBrand && $brandText !== '') {
-            $uncertain[] = 'brand_id';
-        }
-
+        $brand = OpticalNameMatcher::resolve($brandText, $brands->map(fn ($b) => (object) [
+            'id' => $b->id, 'name' => $b->title,
+        ]), 'brand');
         $typeText = trim((string) ($row['type_text'] ?? ''));
-        $matchedType = $typeText !== '' ? $this->matchBestByName($productTypes, $typeText, fn ($t) => $t->name) : null;
-        if (!$matchedType && $typeText !== '') {
-            $uncertain[] = 'product_type_id';
+        $type = $rules->resolveType($context, $typeText, $productTypes);
+        $matches = ['customer_id' => $customer, 'brand_id' => $brand, 'product_type_id' => $type];
+        $required = ['customer_id' => true, 'brand_id' => $brandText !== '', 'product_type_id' => $typeText !== ''];
+        foreach ($matches as $field => &$match) {
+            $match['candidates'] = array_slice($match['candidates'], 0, 3);
+            if (!$match['id'] && $required[$field]) {
+                $uncertain[] = $field;
+            }
         }
+        unset($match);
 
         $eyesOut = ['re' => [], 'le' => []];
         $hasRe = false;
@@ -502,18 +511,19 @@ PROMPT;
         $sheetOrdNo = trim((string) ($row['sheet_ord_no'] ?? sprintf('%02d', $fallbackOrd)));
         $remarkParts = array_filter([
             trim((string) ($row['remark'] ?? '')),
-            (!$matchedCustomer && $customerText !== '') ? 'Shop: ' . $customerText : '',
-            (!$matchedType && $typeText !== '') ? 'Type: ' . $typeText : '',
-            (!$matchedBrand && $brandText !== '') ? 'Brand: ' . $brandText : '',
+            (!$customer['id'] && $customerText !== '') ? 'Shop: ' . $customerText : '',
+            (!$type['id'] && $typeText !== '') ? 'Type: ' . $typeText : '',
+            (!$brand['id'] && $brandText !== '') ? 'Brand: ' . $brandText : '',
         ]);
 
         return [
             'sheet_ord_no' => $sheetOrdNo,
-            'customer_id' => $matchedCustomer ? (string) $matchedCustomer->id : '',
+            'matches' => $matches,
+            'customer_id' => (string) $customer['id'],
             'customer_text' => $customerText,
-            'brand_id' => $matchedBrand ? (string) $matchedBrand->id : '',
+            'brand_id' => (string) $brand['id'],
             'brand_text' => $brandText,
-            'product_type_id' => $matchedType ? (string) $matchedType->id : '',
+            'product_type_id' => (string) $type['id'],
             'type_text' => $typeText,
             'product_id' => '',
             'product_text' => '',
@@ -536,68 +546,18 @@ PROMPT;
      */
     private function matchCustomerByPhone($customers, string $phone): ?Customer
     {
-        $digits = preg_replace('/\D+/', '', $phone) ?? '';
-        if (strlen($digits) < 7) {
+        $normalize = static function (string $value): string {
+            $digits = preg_replace('/\D+/', '', $value);
+            return strlen($digits) === 12 && str_starts_with($digits, '91') ? substr($digits, 2) : $digits;
+        };
+        $number = $normalize($phone);
+        if (strlen($number) < 10) {
             return null;
         }
-        $tail = substr($digits, -10);
-
-        foreach ($customers as $c) {
-            foreach ([$c->wa_number ?? '', $c->phone_number ?? ''] as $cand) {
-                $candDigits = preg_replace('/\D+/', '', (string) $cand) ?? '';
-                if ($candDigits !== '' && str_ends_with($candDigits, $tail)) {
-                    return $c;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Conservative case-insensitive fuzzy match within the active company's dictionary.
-     *
-     * @param \Illuminate\Support\Collection<int, mixed> $collection
-     */
-    private function matchBestByName($collection, string $needle, callable $labelFn): mixed
-    {
-        $normNeedle = $this->normToken($needle);
-        if ($normNeedle === '' || $collection->isEmpty()) {
-            return null;
-        }
-
-        $best = null;
-        $bestScore = 0.0;
-
-        foreach ($collection as $item) {
-            $label = $this->normToken((string) $labelFn($item));
-            if ($label === '') {
-                continue;
-            }
-            if ($label === $normNeedle) {
-                return $item;
-            }
-
-            $score = 0.0;
-            if (str_contains($label, $normNeedle) || str_contains($normNeedle, $label)) {
-                $score = 0.85;
-            } else {
-                similar_text($normNeedle, $label, $pct);
-                $score = $pct / 100.0;
-            }
-
-            if ($score > $bestScore) {
-                $bestScore = $score;
-                $best = $item;
-            }
-        }
-
-        return $bestScore >= 0.72 ? $best : null;
-    }
-
-    private function normToken(string $s): string
-    {
-        return trim((string) preg_replace('/[^a-z0-9]+/', ' ', strtolower($s)));
+        $matches = $customers->filter(fn ($c) => in_array($number, [
+            $normalize($c->wa_number ?? ''), $normalize($c->phone_number ?? ''),
+        ], true));
+        return $matches->count() === 1 ? $matches->first() : null;
     }
 
     /**

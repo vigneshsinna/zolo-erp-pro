@@ -25,8 +25,9 @@ final class CustomerSetupRequirementsProvider implements ActionRequirementsProvi
     public function requirements(WorkflowTaskContext $context, array $currentSlots = []): array
     {
         $requirements = [];
+        $labels = app(\App\Ai\Skills\CustomerMasterSkill::class)->fieldLabels();
         foreach (array_keys((new CreateCustomerInputSchema())->rules()) as $field) {
-            $label = $field === 'tax_no' ? 'GSTIN' : ucfirst(str_replace('_', ' ', $field));
+            $label = $labels[$field] ?? ucfirst(str_replace('_', ' ', $field));
             $requirements[] = new ActionFieldRequirement(
                 fieldPath: $field,
                 label: $label,

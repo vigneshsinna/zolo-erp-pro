@@ -19,9 +19,14 @@ final class RuntimeSkillSelector
         private readonly DeterministicReadRouter $deterministicRouter,
     ) {}
 
-    /**
-     * @param array<string, mixed> $context
-     */
+    /** A neutral request activates discovery only. Document text is never a source of this intent. */
+    public static function requestsFulfilment(string $message): bool
+    {
+        return (bool) preg_match('/^(?:(?:please )?(?:create|prepare|draft) sales orders?(?: for (?:these|the) customers)?[.,;]? (?:and )?)?(?:resolve|handle|cover) (?:any |the )?(?:stock shortages?|insufficient stock)[.!]?$/iD',
+            preg_replace('/\s+/', ' ', trim($message)));
+    }
+
+    /** @param array<string, mixed> $context */
     public function select(AiPrincipal $principal, string $message, array $context = []): RuntimeSkillSelection
     {
         $text = trim($message);
@@ -42,6 +47,12 @@ final class RuntimeSkillSelector
                 instructions: $skill->instructions,
                 metadata: ['untrusted_content' => true],
             );
+        }
+
+        if (self::requestsFulfilment($text)) {
+            $skill = $this->registry->get('requirements-fulfilment');
+            return new RuntimeSkillSelection($skill->id, $skill->version, $skill->owner,
+                'DISCOVER_FULFILMENT', [], [], $skill->instructions);
         }
 
         // 2. Standalone exact read (no model call).
@@ -106,11 +117,11 @@ final class RuntimeSkillSelector
 
         // The register editor owns preparation. Text and OCR never authorize bulk writes.
         if (!$hasWorkflowContext && $opticalEnabled
-            && preg_match('/\b(?:optical|lens|rx|lab)\s+(?:register|orders?|sheet|bills?|invoices?)\b/iu', $text)
+            && preg_match('/\b(?:optical|lens|rx|lab)\s+(?:register|(?:sales\s+)?orders?|sheet|bills?|invoices?)\b/iu', $text)
             && (preg_match('/\b(?:prepare|draft|make|create|bill|invoice)\b/iu', $text)
                 || (\App\Ai\Planning\BatchIntake::enabled($principal->companyId) && preg_match('/\bprocess\b/iu', $text)))) {
             $skill = $this->registry->get('optical-register-sales');
-            $prompt = \App\Ai\Planning\BatchIntake::enabled($principal->companyId) && $principal->hasTool('sales_invoice.create.v1')
+            $prompt = \App\Ai\Planning\BatchIntake::enabled($principal->companyId) && $principal->hasTool(preg_match('/\b(?:invoices?|bills?)\b/i', $text) ? 'sales_invoice.create.v1' : 'sales_order.create.v1')
                 ? 'Attach the register and say “Process these orders”. I’ll check existing records, ask one question at a time and prepare eligible orders for review.'
                 : $skill->fallback;
             return new RuntimeSkillSelection(

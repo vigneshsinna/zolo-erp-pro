@@ -40,7 +40,19 @@ final class DialogueDraftDispatcher
             };
             return $this->reply('Workflow '.$planner->inspect($actor, $id)['status'].'.');
         }
-        $key = $target['action'] ?? CustomerSetupConversation::KEY;
+        if (in_array($target['focus']['type'] ?? '', ['shortage', 'fulfilment'], true) && in_array('answer_question', array_column($ops, 'type'), true)) {
+            return $this->reply($target['focus']['type'] === 'fulfilment'
+                ? 'Choose one of the fulfilment routes shown in the register.'
+                : 'Enter the supplier, unit cost or payment terms requested in the current purchase question.');
+        }
+        $buying = ($target['kind'] ?? '') === 'batches' && ($target['focus']['type'] ?? '') === 'shortage'
+            && isset($plan['answer']);
+        $key = match (true) {
+            $buying => \App\Ai\Planning\ShortageProcurement::ACTION,
+            in_array($control, ['resolve_shortage', 'procure_shortage'], true),
+            ($target['focus']['type'] ?? '') === 'fulfilment', isset($plan['prepare_row']) => \App\Ai\Planning\BatchIntake::ORDER,
+            default => $target['action'] ?? CustomerSetupConversation::KEY,
+        };
         abort_unless($this->resolver->allowed($actor, $key), 403);
         app(PrepareOperationGuard::class)->assertAllowed($actor, $key, $actor->turnScope?->channel ?: 'sdk');
         if (count($ops) === 1 && $ops[0]['type'] === 'lookup_customers') {
@@ -171,6 +183,29 @@ final class DialogueDraftDispatcher
 
     private function batch(AiPrincipal $actor, string $thread, array $target, array $input, array $plan): array
     {
+        if (isset($plan['prepare_row'])) {
+            return DB::transaction(function () use ($actor, $target, $thread, $plan) {
+                $task = app(\App\Ai\Planning\BatchDependencies::class)->locked($actor, $target['id']);
+                abort_unless($task->thread_id === $thread && $task->state_version === $target['revision'], 409);
+                $view = app(BatchConversation::class)->turn($actor, $task->id, []);
+                $index = $plan['prepare_row'] - 1;
+                $key = 'row-'.$index;
+                $check = $view['checks'][$key] ?? [];
+                if ($view['goal'] !== 'sales_order' || ($view['outcomes'][$key] ?? null) !== 'ready'
+                    || !isset($check['check']) || $view['revision'] !== $target['revision']) {
+                    return $this->reply($check['issue'] ?? 'Review this row in the current register before preparing it.');
+                }
+                $result = app(\App\Ai\Multimodal\Services\OpticalRegisterSales::class)->review(
+                    $actor, $task->id, $index, ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input']);
+                $view = app(BatchConversation::class)->turn($actor, $task->id, []);
+                return $this->reply('Sales order for row '.$plan['prepare_row'].' prepared for approval. '
+                    .($view['question']['message'] ?? 'Review the pending proposal.')) + [
+                    'action_key' => \App\Ai\Planning\BatchIntake::ORDER, 'batch_task_id' => $task->id,
+                    'batch_revision' => $view['revision'], 'summary' => $view['summary'],
+                    'proposal_id' => $result['proposal']['id'],
+                ];
+            });
+        }
         $data = ['revision' => $target['revision']];
         $ops = [];
         if (isset($plan['control'])) {
@@ -241,7 +276,7 @@ final class DialogueDraftDispatcher
             if ($conflicting) return $this->reply('Should I change this customer or defer it?');
         }
         $view = app(BatchConversation::class)->turn($actor, $target['id'], $data, $ops);
-        $message = $view['question']['message'] ?? 'Review the register and pending proposals.';
+        $message = $view['question']['message'] ?? $view['notice'] ?? 'Review the register and pending proposals.';
         if ($view['cancelled']) $message = 'Register cancelled.';
         if (($data['command'] ?? '') === 'pause') $message = 'Register paused. Say “continue” to resume.';
         if (($view['question']['type'] ?? '') === 'customer_details'
@@ -252,6 +287,16 @@ final class DialogueDraftDispatcher
                 'tanglish' => $name.' phone number enna? Row number-oda pala numbers-um anuppalaam.',
                 default => $message,
             };
+        }
+        if (isset($view['fulfilment']) && (($view['question']['type'] ?? '') === 'fulfilment' || !$view['question'])) {
+            return $this->reply($message) + ['action_key' => \App\Ai\Planning\BatchIntake::ORDER,
+                'batch_task_id' => $target['id'], 'batch_revision' => $view['revision'],
+                'skill' => ['id' => 'requirements-fulfilment', 'version' => 1], 'summary' => $view['summary']];
+        }
+        if (isset($view['procurement']) && (($view['question']['type'] ?? '') === 'shortage' || !$view['question'])) {
+            return $this->reply($message) + ['action_key' => \App\Ai\Planning\ShortageProcurement::ACTION,
+                'batch_task_id' => $target['id'], 'batch_revision' => $view['revision'],
+                'skill' => ['id' => 'requirements-buying', 'version' => 1], 'summary' => $view['summary']];
         }
         return $this->reply($message) + ['action_key' => CustomerSetupConversation::KEY, 'batch_task_id' => $target['id'], 'batch_revision' => $view['revision'],
             'skill' => ['id' => 'requirements-customers', 'version' => 1], 'summary' => $view['summary']];

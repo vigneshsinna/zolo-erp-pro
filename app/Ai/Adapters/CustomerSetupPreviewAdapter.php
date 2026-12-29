@@ -59,6 +59,11 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
             $customerGroupId = (int) (DB::table('customer_groups')->where('company_id', $context->companyId)->value('id') ?? 1);
         }
 
+        $state = trim((string) ($slots['state'] ?? ''));
+        if ($state === '' && strlen($taxNo) >= 2) {
+            $state = \App\Services\Tax\Gstin::$states[substr($taxNo, 0, 2)] ?? '';
+        }
+
         $payload = [
             'name' => $name,
             'company_name' => $companyName !== '' ? $companyName : null,
@@ -67,7 +72,7 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
             'wa_number' => isset($slots['wa_number']) && trim((string) $slots['wa_number']) !== '' ? trim((string) $slots['wa_number']) : null,
             'tax_no' => $taxNo !== '' ? $taxNo : null,
             'customer_group_id' => $customerGroupId,
-            'state' => (string) ($slots['state'] ?? 'Tamil Nadu'),
+            'state' => $state,
             'city' => trim((string) ($slots['city'] ?? '')),
             'address' => trim((string) ($slots['address'] ?? '')),
             'postal_code' => isset($slots['postal_code']) && trim((string) $slots['postal_code']) !== '' ? trim((string) $slots['postal_code']) : null,

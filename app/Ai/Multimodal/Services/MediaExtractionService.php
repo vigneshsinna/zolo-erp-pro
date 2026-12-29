@@ -214,6 +214,10 @@ final class MediaExtractionService
                 'page_number' => $pageNum,
                 'attempt_number' => max(1, (int) $task->attempt_count + 1),
                 'deadline_utc' => $task->deadline_at?->toIso8601String(),
+                ...($isOpticalProfile ? [
+                    'response_format' => InvoiceExtractionV1::opticalResponseSchema(),
+                    'thinking_level' => (string) (config('ai_multimodal.gemini.thinking_level', '') ?: 'medium'),
+                ] : []),
             ], $providerOptions);
 
             try {
@@ -540,6 +544,10 @@ final class MediaExtractionService
                     images: [['mime' => $mime, 'base64' => base64_encode($binary), 'page' => $pageNum]],
                     systemPrompt: InvoiceExtractionV1::systemPrompt($activeCompanyName, $activeCompanyGstin, $isOpticalProfile),
                     userPrompt: InvoiceExtractionV1::userPrompt($pageNum, $totalPages, $isOpticalProfile),
+                    options: $isOpticalProfile ? [
+                        'response_format' => InvoiceExtractionV1::opticalResponseSchema(),
+                        'thinking_level' => (string) (config('ai_multimodal.gemini.thinking_level', '') ?: 'medium'),
+                    ] : [],
                 );
 
                 $modelProvider = $res->provider;
