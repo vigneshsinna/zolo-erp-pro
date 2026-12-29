@@ -63,6 +63,28 @@
         const shared = node("div", "ld-sheet-common");
         const controls = new Map();
         const rows = new Set();
+        // Share one pristine same-origin response for this sheet only. Never
+        // serialize the live document, which may contain edits or linked items.
+        let template;
+        async function loadForm() {
+            const source = new URL(config.sales);
+            source.searchParams.set("new", "1");
+            if (source.origin !== location.origin)
+                throw Error("Invalid Sales origin");
+            const response = await fetch(source, {
+                redirect: "error",
+                cache: "no-store",
+            });
+            if (
+                !response.ok ||
+                !response.headers.get("Content-Type")?.includes("text/html")
+            )
+                throw Error("Sales unavailable");
+            const html = await response.text();
+            if (!html.includes('data-bill-scope="' + config.billScope + '"'))
+                throw Error("Sales context changed");
+            return html;
+        }
         // Restore only visible bills. Once opened, keep each editor mounted so it
         // retains its selection, validation and draft version during scrolling.
         const visible = new IntersectionObserver(
@@ -269,7 +291,7 @@
                 row.ws = null;
                 details.disabled = true;
             }
-            frame.onload = () => {
+            const connect = () => {
                 const w = frame.contentWindow,
                     d = frame.contentDocument;
                 if (!rows.has(row)) return;
@@ -294,6 +316,11 @@
                     row.ws = editor;
                     const get = (id) => d.getElementById(id);
                     const bill = get("sale-entry-form");
+                    // Server-rendered forms contain a per-submission key. Each
+                    // isolated editor must have its own before it becomes usable.
+                    const key = bill.querySelector('[name="idempotency_key"]');
+                    if (key)
+                        key.value = key.defaultValue = w.crypto.randomUUID();
                     const fields = bill.querySelector(".doc-primary-fields");
                     fields.classList.remove("z-essential");
                     d.body.classList.add("ld-sheet-bill", "ld-desk-focus");
@@ -476,9 +503,30 @@
             };
             const url = new URL(config.sales);
             url.searchParams.set(row.draft ? "draft" : "new", row.draft || "1");
-            row.start = () => {
-                frame.src = url.href;
-                el.append(frame);
+            row.start = async () => {
+                try {
+                    template ??= loadForm();
+                    const html = await template;
+                    if (!rows.has(row)) return;
+                    el.append(frame);
+                    const doc = frame.contentDocument;
+                    doc.open();
+                    frame.contentWindow.history.replaceState(
+                        null,
+                        "",
+                        url.href
+                    );
+                    doc.addEventListener("DOMContentLoaded", connect, {
+                        once: true,
+                    });
+                    doc.write(html);
+                    doc.close();
+                } catch {
+                    // Standard navigation also covers browsers without document.open support.
+                    frame.onload = connect;
+                    frame.src = url.href;
+                    if (!frame.isConnected) el.append(frame);
+                }
             };
             visible.observe(el);
             list.append(el);

@@ -1,4 +1,7 @@
 @media screen {
+    dialog.ld-bill-sheet:not([open]) {
+        display: none !important;
+    }
     dialog.ld-bill-sheet {
         width: 100vw;
         max-width: none;
@@ -76,7 +79,11 @@
         align-items: center;
         gap: 6px;
         padding-block: 8px;
-        background: var(--z-success-soft);
+        background: color-mix(
+            in srgb,
+            var(--z-info-soft) 56%,
+            var(--z-primary-soft-strong)
+        );
         color: var(--z-text);
     }
     .ld-sheet-row:nth-child(even) .ld-sheet-side {
@@ -350,7 +357,11 @@
         background: var(--ld-row-tone) !important;
     }
     html body.ld-sheet-bill {
-        --ld-row-tone: var(--z-success-soft);
+        --ld-row-tone: color-mix(
+            in srgb,
+            var(--z-info-soft) 50%,
+            var(--z-primary-soft)
+        );
     }
     html body.ld-sheet-bill.ld-even {
         --ld-row-tone: var(--z-primary-soft);

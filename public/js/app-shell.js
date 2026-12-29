@@ -1,5 +1,5 @@
 /* One-screen app shell (see css/app-shell.css). Pages fit the screen without a page scrollbar:
-   - DataTables lists show as many rows as fit and page through the rest (a length picked from the
+   - Client-side DataTables lists show as many rows as fit and page through the rest (a length picked from the
      menu is respected);
    - plain grids that are still too tall scroll inside their own box under a sticky header;
    - long forms marked data-shell-steps are split into labelled steps; Enter on a step's last field
@@ -215,6 +215,9 @@
         if (!body || !body.rows.length || body.rows[0].querySelector('.dataTables_empty')) return;
         var rowH = body.rows[0].getBoundingClientRect().height || 32;
         var info = api.page.info();
+        // Resizing a server-side page triggers a new request on every draw.
+        // Keep its requested page length and let the list viewport scroll.
+        if (info.serverSide) return;
         var len = api.page.len();
         if (len < 0) return;
         var shown = info.end - info.start;
