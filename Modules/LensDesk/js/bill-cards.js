@@ -4,6 +4,7 @@
     const scope = document.currentScript.dataset.billScope;
     const byId = (id) => document.getElementById(id);
     function mount() {
+        if (window.frameElement?.hasAttribute("data-lens-bill")) return;
         const form = byId("sale-entry-form"),
             tabs = byId("document-tabs");
         const fields = form?.querySelector(".doc-primary-fields");

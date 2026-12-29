@@ -46,6 +46,65 @@ const { chromium } = require("playwright"),
             await p.getByText("Disable LensDesk", { exact: true }).count(),
             1
         );
+        if (process.env.LENS_DESK_TEST_SHEET === "1") {
+            await go("/sales");
+            await p.setViewportSize({width:1113,height:625});
+            const rows = p.locator(".ld-sheet-row");
+            const editor = i => rows.nth(i).frameLocator("iframe");
+            const ready = i => editor(i).locator("body.ld-sheet-bill").waitFor({state:"attached"});
+            await p.click("#ld-sheet-open");
+            await Promise.all([ready(0),ready(1)]);
+            const second = await rows.nth(1).boundingBox();
+            assert.ok(second.y+second.height<=625);
+            const count = await rows.count();
+            const add = p.getByRole("button",{name:"+ New bill",exact:true});
+            const date = await p.inputValue("#ld-common-bill_date");
+            const marker = "Sheet "+Date.now();
+            for (const [i,name] of ["Second Optical","Lens Gate Customer"].entries()){
+                await add.click();
+                const index = count+i;
+                await ready(index);
+                const f=editor(index);
+                assert.equal(await f.locator("#bill_date").inputValue(),date);
+                await f.locator("button[data-id=customer_id]").click();
+                await f.locator(".dropdown-menu.show").getByText(name).first().click();
+                await rows.nth(index).getByRole("button").press("Enter");
+                await f.locator("#inline-end-user-name").fill(marker+i);
+                await f.locator("#inline-fitting-charge").fill("2"+i);
+                await rows.nth(index).getByRole("button").click();
+                assert.equal(await f.locator("#inline-end-user-name").isVisible(),false);
+                await f.locator("#order-table .row-item-name").first().fill("LB-36");
+                await f.locator(".ui-autocomplete:visible .item-code-badge").filter({hasText:"LB-364"}).first().click();
+                assert.ok(+await f.locator("#order-table .row-product-id").first().inputValue()>0);
+            }
+            await editor(count).locator("#btn-form-review").click();
+            await editor(count).getByText(/Reviewed by server/).waitFor();
+            await editor(count).locator(".ld-plus-line").click();
+            assert.equal(await editor(count).locator("#order-table .order-item-row").count(),2);
+            assert.equal(await editor(count+1).locator("#order-table .order-item-row").count(),1);
+            for (const [width,height] of [[390,844],[1366,768]]) {
+                await p.setViewportSize({width,height});
+                assert.ok(await p.locator(".ld-sheet-list").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            }
+            await Promise.all([p.waitForNavigation({waitUntil:"domcontentloaded"}),p.getByText("Back to Sales",{exact:true}).click()]);
+            await p.click("#ld-sheet-open");
+            const seen = new Set();
+            for(let i=0;i<await rows.count();i++){
+                await ready(i);
+                const f=editor(i);
+                const wearer=await f.locator("#inline-end-user-name").inputValue();
+                if(!wearer.startsWith(marker))continue;
+                const n=wearer.slice(-1);
+                assert.equal(await f.locator("#inline-fitting-charge").inputValue(),"2"+n);
+                assert.ok((await f.locator("#customer_id option:checked").textContent()).includes(n==="0"?"Second Optical":"Lens Gate Customer"));
+                seen.add(n);
+            }
+            assert.equal(seen.size,2);
+            assert.deepEqual(errors,[]);
+            console.log("Multi-bill sheet passed");
+            if(process.env.LENS_DESK_ONLY_SHEET==="1") return;
+            await go("/sales");
+        }
         if (process.env.LENS_DESK_TEST_CARDS === "1") {
             await go("/sales");
             await p.setViewportSize({width:1113,height:625});

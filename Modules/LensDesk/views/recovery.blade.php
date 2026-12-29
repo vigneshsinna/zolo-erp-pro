@@ -1,5 +1,6 @@
 <style>{!! file_get_contents(base_path('Modules/LensDesk/workspace.css')) !!}
-{!! file_get_contents(base_path('Modules/LensDesk/bill-cards.css')) !!}</style>
+{!! file_get_contents(base_path('Modules/LensDesk/bill-cards.css')) !!}
+{!! file_get_contents(base_path('Modules/LensDesk/bill-sheet.css')) !!}</style>
 <dialog id="ld-recovery" aria-labelledby="ld-recovery-title" class="p-0 border-0 rounded shadow">
     <div class="modal-content">
         <div class="modal-header">
@@ -29,4 +30,5 @@
 {!! file_get_contents(base_path('Modules/LensDesk/js/workspace.js')) !!}
 {!! file_get_contents(base_path('Modules/LensDesk/js/billing.js')) !!}
 {!! file_get_contents(base_path('Modules/LensDesk/js/bill-cards.js')) !!}
+{!! file_get_contents(base_path('Modules/LensDesk/js/bill-sheet.js')) !!}
 </script>
