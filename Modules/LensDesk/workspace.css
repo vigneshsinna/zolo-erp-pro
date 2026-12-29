@@ -80,7 +80,13 @@
     .ld-work.ld-compact .oos-col-customer,
     .ld-work.ld-compact .oos-col-product {
         width: auto;
-        min-width: 7rem;
+        min-width: 5rem;
+    }
+    .ld-work.ld-compact #oos-table[data-costs]:not([data-costs="0"]) .oos-col-spec { width: 10%; }
+    .ld-work.ld-compact #oos-table[data-costs]:not([data-costs="0"]) .oos-col-remark { width: 14%; }
+    @media (max-width: 1250px) {
+        .ld-work.ld-compact #oos-table[data-costs]:not([data-costs="0"]) .oos-col-spec { width: 7%; }
+        .ld-work.ld-compact #oos-table[data-costs]:not([data-costs="0"]) .oos-col-remark { width: 9%; }
     }
     .ld-work.ld-compact #oos-table td {
         padding: 0.125rem;

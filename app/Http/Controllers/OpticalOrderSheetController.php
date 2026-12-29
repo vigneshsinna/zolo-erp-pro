@@ -19,6 +19,8 @@ use App\Services\Optical\OpticalSpecNormalizer;
 use App\Services\Platform\CompanyContext;
 use App\Services\Platform\CompanyContextResolver;
 use App\Services\Warranty\WarrantySettingsService;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -257,6 +259,10 @@ final class OpticalOrderSheetController extends Controller
             'orders.*.qty' => ['nullable', 'numeric', 'gt:0', 'max:9999'],
             'orders.*.is_pair' => ['nullable', 'boolean'],
             'orders.*.unit_rate' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+            'orders.*.fitting_charge' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+            'orders.*.tinting_cost' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+            'orders.*.shipping_cost' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+            'orders.*.gst_rate' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:100'],
             'orders.*.discount' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'orders.*.src_unc' => ['nullable', 'string', 'max:120'],
             'orders.*.dia' => ['nullable', 'string', 'max:16'],
@@ -476,7 +482,24 @@ final class OpticalOrderSheetController extends Controller
                 continue;
             }
 
+            // Estimate once per sheet row, even when both eyes share one pair.
+            // Invoice services independently determine the applicable tax and charges.
+            $net = BigDecimal::of((string) round(max(0, $grossTotal - $discountTotal), 2));
+            $base = $net;
+            $estimate = ['sheet_ord_no' => $sheetOrdNo];
+            foreach (['fitting_charge', 'tinting_cost', 'shipping_cost'] as $field) {
+                $charge = BigDecimal::of($row[$field] ?? 0)->toScale(2);
+                $estimate[$field] = (string) $charge;
+                $base = $base->plus($charge);
+            }
+            $rate = BigDecimal::of($row['gst_rate'] ?? 0)->toScale(2);
+            $gst = $base->multipliedBy($rate)->dividedBy(100, 2, RoundingMode::HalfUp);
+            $estimate['gst_rate'] = (string) $rate;
+            $estimate['gst_amount'] = (string) $gst;
+            $estimate['total'] = (string) $base->plus($gst);
+
             $preparedBlocks[] = [
+                'estimate' => $estimate,
                 'customer' => $customer,
                 'customer_id' => $customerId,
                 'sheet_ord_no' => $sheetOrdNo,
@@ -511,6 +534,7 @@ final class OpticalOrderSheetController extends Controller
                         'customer_id' => $cid,
                         'sheet_ord_nos' => [],
                         'customer_order_nos' => [],
+                        'estimates' => [],
                         'remarks' => [],
                         'items' => [],
                         'gross_total' => 0.0,
@@ -518,6 +542,7 @@ final class OpticalOrderSheetController extends Controller
                         'net_total' => 0.0,
                     ];
                 }
+                $groups[$cid]['estimates'][] = $block['estimate'];
                 $groups[$cid]['sheet_ord_nos'][] = $block['sheet_ord_no'];
                 if ($block['customer_order_no'] !== '') {
                     $groups[$cid]['customer_order_nos'][] = $block['customer_order_no'];
@@ -534,6 +559,7 @@ final class OpticalOrderSheetController extends Controller
         } else {
             foreach ($preparedBlocks as $i => $block) {
                 $groups[] = [
+                    'estimates' => [$block['estimate']],
                     'key' => 'row-' . $i,
                     'customer' => $block['customer'],
                     'customer_id' => $block['customer_id'],
@@ -585,6 +611,8 @@ final class OpticalOrderSheetController extends Controller
                 if ($partyOrdNo !== '') {
                     $attrs['customer_order_no'] = $partyOrdNo;
                 }
+                $attrs['sheet_estimates'] = $group['estimates'];
+                $attrs['estimated_total'] = (string) BigDecimal::sum(...array_column($group['estimates'], 'total'));
                 $attrs['gross_total'] = round($group['gross_total'], 2);
                 $attrs['discount_total'] = round($group['discount_total'], 2);
                 $attrs['net_total'] = round($group['net_total'], 2);
@@ -598,6 +626,7 @@ final class OpticalOrderSheetController extends Controller
                     'customer_order_no' => $partyOrdNo,
                     'sheet_ord_nos' => $group['sheet_ord_nos'],
                     'item_count' => count($group['items']),
+                    'estimated_total' => $attrs['estimated_total'],
                     'net_total' => round($group['net_total'], 2),
                     'lab_receipt_url' => route('sale.lab_receipt', ['id' => $order->id, 'order' => 1, 'autoprint' => 1]),
                 ];

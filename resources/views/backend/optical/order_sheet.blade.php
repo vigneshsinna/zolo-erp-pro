@@ -125,6 +125,7 @@
                         <th class="oos-col-spec">SRC / Dia</th>
                         <th class="oos-col-rate text-right">Rate</th>
                         <th class="oos-col-disc text-right">Disc &#8377;</th>
+                        <th class="oos-col-costs">Costs / GST</th>
                         <th class="oos-col-remark">Ord # / Note</th>
                         <th class="oos-col-act">Act</th>
                     </tr>
@@ -137,7 +138,8 @@
             <div class="oos-totals-strip">
                 <span>Active Orders: <strong id="oos-summary-orders">0</strong></span>
                 <span>Total Pairs: <strong id="oos-summary-pairs">0P</strong></span>
-                <span>Est. Total (ex. tax): <strong id="oos-summary-total">&#8377;0.00</strong></span>
+                <span>Est. GST: <strong id="oos-summary-gst">&#8377;0.00</strong></span>
+                <span>Est. Total: <strong id="oos-summary-total">&#8377;0.00</strong></span>
             </div>
             <div class="oos-command-actions">
                 <button type="button" id="oos-btn-clear" class="btn btn-sm btn-outline-secondary">

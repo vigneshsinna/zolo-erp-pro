@@ -384,6 +384,10 @@ class OpticalOrderSheetTest extends CompanyContextTestCase
                     'brand_id' => 1,
                     'product_id' => 101,
                     'customer_order_no' => 'A1',
+                    'fitting_charge' => '10.50',
+                    'tinting_cost' => '4.50',
+                    'shipping_cost' => '10',
+                    'gst_rate' => '12',
                     'eyes' => ['re' => ['sph' => '-1.00']],
                 ],
                 [
@@ -405,6 +409,10 @@ class OpticalOrderSheetTest extends CompanyContextTestCase
         $this->assertSame(1, $data['count']);
         $order = SalesOrder::with('items')->findOrFail($data['orders'][0]['id']);
         $this->assertCount(2, $order->items);
+        $this->assertSame('30.00', $order->attributes_json['sheet_estimates'][0]['gst_amount']);
+        $this->assertSame('505.00', $order->attributes_json['estimated_total']);
+        $this->assertSame('505.00', $data['orders'][0]['estimated_total']);
+        $this->assertEquals(450, $order->attributes_json['net_total']);
         $this->assertSame('A1, A2', $order->attributes_json['customer_order_no']);
     }
 
