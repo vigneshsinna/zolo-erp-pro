@@ -216,10 +216,18 @@ class OpticalsProfileAndVouchersTest extends TestCase
 
     public function test_lab_receipt_renders_html_with_qr_and_lens_power_grid(): void
     {
+        // The receipt prints a warranty QR only for eligible items.
+        DB::table('company_warranty_settings')->updateOrInsert(
+            ['company_id' => $this->company->id],
+            ['warranty_enabled' => true, 'lab_no_label' => 'Lab']
+        );
         (new OpticalsMasterSeeder)->seedCompany($this->company);
 
         $unit = Unit::where('company_id', $this->company->id)->where('unit_code', 'PRS')->first() ?? Unit::first();
         $product = Product::withoutGlobalScope('request_company')->where('company_id', $this->company->id)->first();
+
+        DB::table('products')->where('company_id', $this->company->id)
+            ->where('id', $product->id)->update(['warranty_enabled' => true]);
 
         $sale = Sale::forceCreate([
             'reference_no' => 'LAB-TEST-' . mt_rand(1000, 9999),
@@ -266,7 +274,8 @@ class OpticalsProfileAndVouchersTest extends TestCase
         ])->withHeader('X-Company-ID', (string) $this->company->id)
           ->get(route('sale.lab_receipt', $sale->id));
         $response->assertStatus(200);
-        $response->assertSee('Optical Rx Lab Slip');
+        $response->assertSee('Lab Receipt - '.$sale->reference_no);
+        $response->assertSee('class="lab-sticker-item"', false);
         $response->assertSee('-3.25');
         $response->assertSee('-1.00');
         $response->assertSee('180');
@@ -327,11 +336,13 @@ class OpticalsProfileAndVouchersTest extends TestCase
         ])->withHeader('X-Company-ID', (string) $this->company->id)
           ->get(route('sale.packing_slip', $sale->id));
         $response->assertStatus(200);
-        $response->assertSee('Packing Slip');
-        $response->assertSee('Standard A6 Dispatch Packing Slip');
-        $response->assertSee('-1.50');
-        $response->assertSee('Deliver To:');
-        $response->assertSee('data:image/png;base64,');
+        $response->assertSee('Shipping Label - '.$sale->reference_no);
+        $response->assertSee('PACKING SLIP');
+        $response->assertSee('@page { size: 105mm 148mm; margin: 0; }', false);
+        $response->assertSee('SPH: -1.50');
+        $response->assertSee('SHIP TO:');
+        $response->assertSeeInOrder(['class="top-barcode-svg-wrap"', '<svg', '<rect', '</svg>', '* '.$sale->reference_no.' *'], false);
+        $response->assertSeeInOrder(['class="item-barcode-svg-wrap"', '<svg', '<rect', '</svg>', '* '.$product->code.' *'], false);
     }
 
     public function test_optical_product_attributes_and_sales_order_warranty_persistence(): void

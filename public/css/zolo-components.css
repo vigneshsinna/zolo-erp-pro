@@ -152,6 +152,12 @@ html body .btn.btn-outline-light:hover {
 }
 
 /* ---------- Fields ---------- */
+@media screen {
+  html body :is(input.form-control, textarea.form-control, select.form-control, .bootstrap-select > .btn.dropdown-toggle):where(:not(:focus, :disabled, [readonly], .is-invalid, .is-valid, [aria-invalid="true"], .is-locked, .disabled)) {
+    border-color: var(--z-text-muted);
+    box-shadow: var(--z-shadow);
+  }
+}
 html body .form-control,
 html body .bootstrap-select > .dropdown-toggle,
 html body .bootstrap-select > .btn.dropdown-toggle,

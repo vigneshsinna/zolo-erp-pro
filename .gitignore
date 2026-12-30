@@ -41,3 +41,7 @@ yarn-error.log
 /test-results/
 /tests-e2e/playwright-report/
 /output/playwright/
+
+# Local-only credentials reference (never commit)
+/LOCAL_CREDENTIALS.md
+/.local/

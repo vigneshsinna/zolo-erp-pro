@@ -269,3 +269,114 @@ body.dark-mode .zolo-polished .dataTables_paginate .paginate_button.disabled,
 body.dark-mode .zolo-polished .dataTables_paginate .page-item.disabled .page-link { background: transparent !important; color: #475569 !important; border-color: #334155 !important; }
 html.app-shell body.dark-mode #content .dataTables_wrapper.zolo-polished .dt-buttons .btn { background: #0f172a !important; color: #e2e8f0 !important; border-color: #334155 !important; }
 }
+
+/* Keep notices and draft tabs inside the available height. Lists scroll
+   through their final row, total and page links even in full-register mode. */
+@media screen {
+    html.app-shell body.commercial-screen-lock:not(.ld-sheet-bill) #content {
+        overflow-y: auto !important;
+    }
+    html.app-shell body:not(.ld-sheet-bill) #content > .commercial-workspace-view {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+    }
+    html.app-shell #content .comm-fullwidth-register {
+        min-height: 0 !important;
+        overflow-y: auto !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-register-card {
+        min-height: 240px;
+        overflow-y: auto !important;
+    }
+    html.app-shell #content .comm-register-card .comm-table-viewport,
+    html.app-shell #content .desk-card-wrapper:has(.dataTables_wrapper) {
+        overflow: auto !important;
+        padding-bottom: 12px;
+    }
+    html.app-shell #content .comm-register-card .dataTables_wrapper {
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+    }
+    html.app-shell #content .dataTables_paginate .pagination {
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+    }
+}
+
+@media screen {
+    /* Vertical padding on the scrollport exposes moving rows outside sticky cells. */
+    html.app-shell #content .comm-fullwidth-register .comm-register-card {
+        margin: 0 6px 6px;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-kpi-strip {
+        margin: 5px 6px;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-table-filter-bar {
+        padding: 5px 8px;
+        gap: 6px;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-table-viewport {
+        padding: 0 6px !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .dataTables_wrapper > .row:first-child {
+        padding: 4px 2px !important;
+        margin: 0 !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .dataTables_wrapper > .dataTables_info {
+        padding: 4px 0 !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .dataTables_wrapper > .dataTables_paginate {
+        padding: 0 0 4px !important;
+    }
+    html.app-shell #content .comm-table-viewport table.dataTable thead th {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 12 !important;
+        background-color: var(--z-table-head-bg) !important;
+    }
+    html.app-shell #content .comm-table-viewport table.dataTable tbody td {
+        scroll-margin-top: 50px;
+    }
+    #sale-details :is(#sale-details-nongst-badge,#sale-details-convert-gst-btn)[hidden] {display:none !important;}
+}
+@media screen and (max-width:991px) {
+    html.app-shell body:not(.ld-sheet-bill) #content > .commercial-workspace-view {
+        flex: 1 0 auto !important;
+        max-height: none !important;
+    }
+    html.app-shell #content .comm-fullwidth-register {
+        flex: none !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-register-card {
+        flex: none !important;
+        height: auto !important;
+        margin-inline: 0;
+    }
+    html.app-shell #content .comm-fullwidth-register .comm-table-viewport {
+        flex: none !important;
+        min-height: 240px;
+        max-height: 70dvh;
+    }
+}
+
+@media screen and (max-width: 650px) {
+    html.app-shell #content .comm-fullwidth-register .comm-kpi-strip {
+        grid-template-columns: repeat(2,minmax(0,1fr));
+        margin: 6px 0;
+        gap: 4px;
+    }
+    html.app-shell #content .comm-table-viewport :is(.dataTables_paginate,.dataTables_info) {
+        position: sticky;
+        left: 0;
+        float: none !important;
+        width: 100% !important;
+    }
+    html.app-shell #content .comm-table-viewport .pagination {
+        justify-content: center !important;
+        gap: 3px;
+    }
+}

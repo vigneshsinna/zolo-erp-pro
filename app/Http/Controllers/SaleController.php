@@ -264,16 +264,26 @@ class SaleController extends Controller
 
     public function getSaleJson($id)
     {
-        $sale = Sale::with(['customer', 'warehouse', 'biller', 'user:id,name', 'payments'])->find($id);
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $sale = Sale::visibleIn($context)->with(['customer', 'warehouse', 'biller', 'user:id,name', 'payments'])->find($id);
         if (!$sale) {
             return response()->json(['success' => false, 'message' => 'Sale not found'], 404);
         }
 
-        $lims_product_sale_data = Product_Sale::where('sale_id', $id)->get();
+        $lims_product_sale_data = Product_Sale::forCompany($context)->where('sale_id', $id)->get();
+        $products = Product::forCompany($context)->whereKey($lims_product_sale_data->pluck('product_id')->all())
+            ->get(['id', 'name', 'code'])->keyBy('id');
+        $units = Unit::forCompany($context)->whereKey($lims_product_sale_data->pluck('sale_unit_id')->all())
+            ->get(['id', 'unit_code', 'unit_name'])->keyBy('id');
+        $batchIds = $lims_product_sale_data->pluck('product_batch_id')->filter()->unique();
+        $batches = $batchIds->isEmpty() ? collect() : ProductBatch::where('company_id', $context->companyId)
+            ->whereKey($batchIds->all())->get(['id', 'expired_date', 'batch_no'])->keyBy('id');
         $items = [];
         foreach ($lims_product_sale_data as $ps) {
-            $product = Product::find($ps->product_id);
-            $unit = Unit::find($ps->sale_unit_id);
+            $product = $products->get($ps->product_id);
+            $unit = $units->get($ps->sale_unit_id);
+            $batch = $batches->get($ps->product_batch_id);
             $items[] = [
                 'id' => $ps->id,
                 'product_id' => $ps->product_id,
@@ -289,8 +299,8 @@ class SaleController extends Controller
                 'sale_unit_id' => $ps->sale_unit_id,
                 'return_qty' => (float) $ps->return_qty,
                 'product_batch_id' => $ps->product_batch_id,
-                'expired_date' => $ps->product_batch_id ? ProductBatch::where('id', $ps->product_batch_id)->value('expired_date') : null,
-                'batch_no' => $ps->product_batch_id ? (ProductBatch::where('id', $ps->product_batch_id)->value('batch_no') ?? '') : '',
+                'expired_date' => $batch?->expired_date,
+                'batch_no' => $batch?->batch_no ?? '',
                 'imei_number' => $ps->imei_number ?? '',
                 'sph' => $ps->sph ?? null,
                 'cyl' => $ps->cyl ?? null,
@@ -1765,20 +1775,16 @@ class SaleController extends Controller
         }
 
         $company = $general_setting->company_name;
-        // Find the customer by ID
-        $customer = Customer::find($data['customer_id']);
-        if (!$customer) {
-            return response()->json(['error' => 'Customer not found'], 404);
-        }
-
-        // Find the sale record by sale_id
-        $sale = Sale::find($data['sale_id']);
-        if (!$sale) {
-            return response()->json(['error' => 'Sale not found'], 404);
-        }
-
+        $context = $request->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        $sale = Sale::visibleIn($context)->where('customer_id', $request->integer('customer_id'))
+            ->findOrFail($request->integer('sale_id'));
+        $customer = Customer::forCompany($context)->findOrFail($sale->customer_id);
         $name = $customer->name;
         $phone = preg_replace('/\D/', '', $customer->wa_number ?? '');
+        if (!$phone) {
+            return back()->with('not_permitted', __('Add a WhatsApp number to this customer before sharing an invoice.'));
+        }
         $referenceNo = $sale->reference_no; // Get the reference number from the sale
         $invoice = url('sales/gen_invoice/' . $sale->id); // Generate invoice URL
 
@@ -1798,6 +1804,9 @@ class SaleController extends Controller
         }
         else {
             $view  = $this->genInvoice($sale->id);
+            if (!$view instanceof \Illuminate\Contracts\View\View) {
+                return back()->with('not_permitted', __('Unable to generate the invoice. Check invoice settings.'));
+            }
             $htmlContent = $view->render();
             // Get HTML content
 
@@ -4551,7 +4560,13 @@ class SaleController extends Controller
 
     public function getPayment($id)
     {
-        $lims_payment_list = Payment::where('sale_id', $id)->get();
+        $context = request()->attributes->get(\App\Services\Platform\CompanyContext::class)
+            ?? app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
+        abort_unless($this->canOpenRegister(request(), $this->registerRole(request()), 'sale-payment-index'), 403);
+        Sale::visibleIn($context)->whereNull('deleted_at')->findOrFail($id);
+        $lims_payment_list = Payment::visibleIn($context)->where('sale_id', $id)
+            ->with(['account' => fn ($account) => $account->forCompany($context)])
+            ->get();
         $date = [];
         $payment_reference = [];
         $paid_amount = [];
@@ -4572,16 +4587,6 @@ class SaleController extends Controller
 
         foreach ($lims_payment_list as $payment) {
             $installment_id[] = $payment->installment_id ?? 0;
-            // added currency for previously inserted data
-            if (!$payment->currency_id) {
-                $lims_sale_data = Sale::find($payment->sale_id);
-                if ($lims_sale_data) {
-                    // dd($lims_sale_data);
-                    $payment->currency_id = $lims_sale_data->currency_id;
-                    $payment->exchange_rate = $lims_sale_data->exchange_rate ?? 1;
-                }
-            }
-
             $date[] = date(config('date_format'), strtotime($payment->created_at->toDateString())) . ' '. $payment->created_at->toTimeString();
             $payment_reference[] = $payment->payment_reference;
             $paid_amount[] = $payment->amount;
@@ -4606,15 +4611,11 @@ class SaleController extends Controller
             }
             $payment_id[] = $payment->id;
             $payment_note[] = $payment->payment_note;
-            $lims_account_data = Account::find($payment->account_id);
-            $account_name[] = $lims_account_data->name;
-            $account_id[] = $lims_account_data->id;
+            $account_name[] = $payment->account?->name;
+            $account_id[] = $payment->account?->id;
             $payment_proof[] = $payment->payment_proof;
             $document[] = $payment->document;
-
-            $payment->payment_at = $payment->payment_at ?? $payment->created_at;
-            $payment->save();
-            $payment_at[] = date(config('date_format'), strtotime($payment->payment_at->toDateString()));
+            $payment_at[] = ($payment->payment_at ?? $payment->created_at)->format(config('date_format') ?: 'Y-m-d');
         }
         $payments[] = $date;
         $payments[] = $payment_reference;

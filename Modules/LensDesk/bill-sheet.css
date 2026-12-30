@@ -1,0 +1,513 @@
+@media screen {
+    dialog.ld-bill-sheet:not([open]) {
+        display: none !important;
+    }
+    dialog.ld-bill-sheet {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: none;
+        height: 100dvh;
+        max-height: none;
+        margin: 0;
+        padding: 6px;
+        border: 0;
+        background: var(--z-bg);
+        color: var(--z-text);
+    }
+    dialog.ld-bill-sheet[open] {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+    .ld-sheet-head,
+    .ld-sheet-common {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        flex: none;
+        border: 1px solid var(--z-border);
+        border-radius: var(--z-radius-sm);
+        background: var(--z-surface);
+    }
+    .ld-sheet-head strong {
+        font-size: 15px;
+        color: var(--z-primary-text);
+        margin-inline-end: auto;
+    }
+    .ld-sheet-status {
+        font-size: 12px;
+    }
+    .ld-sheet-common {
+        font-size: 12px;
+        overflow-x: auto;
+    }
+    .ld-sheet-common strong {
+        flex: none;
+        color: var(--z-text-2);
+    }
+    .ld-sheet-common label {
+        margin: 0;
+        flex: 1 0 126px;
+        white-space: nowrap;
+    }
+    .ld-sheet-common .form-control {
+        width: 100%;
+        min-height: 28px;
+        font-size: 12px;
+    }
+    .ld-sheet-list {
+        flex: 1;
+        overflow: auto;
+        min-height: 0;
+    }
+    dialog.ld-bill-sheet .ld-sheet-row {
+        display: grid !important;
+        grid-template-columns: 46px minmax(0, 1fr);
+        margin-bottom: 6px;
+        background: var(--z-surface);
+        border: 1px solid var(--z-border-strong);
+        border-radius: var(--z-radius-sm);
+    }
+    .ld-sheet-row:focus-within {
+        border-color: var(--z-primary);
+    }
+    .ld-sheet-side {
+        grid-column: 1;
+        grid-row: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding-block: 8px;
+        background: color-mix(
+            in srgb,
+            var(--z-info-soft) 56%,
+            var(--z-primary-soft-strong)
+        );
+        color: var(--z-text);
+    }
+    .ld-sheet-row:nth-child(even) .ld-sheet-side {
+        background: var(--z-primary-soft-strong);
+    }
+    .ld-sheet-side .btn {
+        font-size: 18px;
+        line-height: 1;
+        padding: 5px;
+        min-width: 32px;
+    }
+    .ld-sheet-state {
+        font-size: 10px;
+    }
+    .ld-sheet-loading {
+        min-height: 48px;
+        grid-column: 2;
+        grid-row: 1;
+        padding: 10px;
+    }
+    .ld-sheet-loading.ld-starting {
+        min-height: 110px;
+    }
+    .ld-sheet-preview {
+        display: block;
+        color: var(--z-text-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .ld-sheet-row:has(.ld-sheet-loading:not([hidden])) .ld-sheet-side {
+        flex-direction: row;
+        justify-content: center;
+    }
+    .ld-sheet-row:has(.ld-sheet-loading:not([hidden])) .ld-sheet-side button,
+    html body.ld-sheet-bill #content > .z-license-banner {
+        display: none !important;
+    }
+    dialog.ld-bill-sheet > .z-license-banner {
+        margin: 0;
+        flex: none;
+    }
+    .ld-sheet-editor {
+        grid-column: 2;
+        grid-row: 1;
+        width: 100%;
+        height: 145px;
+        border: none;
+        display: none !important;
+    }
+    .ld-sheet-loading[hidden] + .ld-sheet-editor {
+        display: block !important;
+    }
+    .ld-overlay .ld-sheet-editor {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        height: 100dvh !important;
+        background: var(--z-surface);
+    }
+    .ld-sheet-row:has(.ld-sheet-loading:not([hidden])) iframe {
+        pointer-events: none;
+    }
+    html
+        body.ld-sheet-bill
+        :is(
+            .command-center-nav,
+            #document-tabs,
+            .desk-bill-list-panel,
+            .page > header,
+            .page > footer,
+            nav.side-navbar,
+            .view-mode-actions,
+            .items-counter-group,
+            .density-segmented
+        ) {
+        display: none !important;
+    }
+    html
+        body.ld-sheet-bill
+        :is(
+            .page,
+            #content,
+            .commercial-workspace-view,
+            #comm-split-grid,
+            #comm-entry-workspace,
+            #sale-entry-form,
+            .items-container,
+            .items-container > .table-responsive,
+            .desk-summary-bottom-bar
+        ) {
+        min-height: 0 !important;
+        height: auto !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        position: static !important;
+        overflow: visible !important;
+        width: 100% !important;
+        max-width: none !important;
+    }
+    html body.ld-sheet-bill .commercial-workspace-view {
+        display: block !important;
+    }
+    html body.ld-sheet-bill #comm-split-grid {
+        display: block !important;
+    }
+    html body.ld-sheet-bill #comm-entry-workspace #sale-entry-form {
+        display: flex !important;
+        flex-flow: column nowrap !important;
+        gap: 3px;
+        padding: 4px !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form .doc-primary-fields {
+        display: flex !important;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 2px !important;
+        gap: 6px;
+        margin: 0 !important;
+        order: -3;
+        border: 0 !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        .fields-compact-row {
+        display: contents !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field] {
+        flex: 1 1 112px !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="customer_id"] {
+        flex: 3 1 212px !important;
+        order: -1;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="bill_mode"] {
+        flex-basis: 148px !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="customer_order_no"] {
+        flex-basis: 139px !important;
+    }
+    html
+        body.ld-sheet-bill:not(.ld-sheet-extra)
+        #sale-entry-form
+        #gst-entry-field {
+        display: none !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="items_nature"] {
+        flex-basis: 200px !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field="party_details"] {
+        flex-basis: 270px !important;
+    }
+    html
+        body.ld-sheet-bill:not(.ld-sheet-extra)
+        #sale-entry-form
+        .doc-primary-fields
+        #bill-field-tax-slot:not(:has(.is-invalid)),
+    html
+        body.ld-sheet-bill:not(.ld-sheet-extra)
+        #sale-entry-form
+        .doc-primary-fields
+        [data-bill-field]:not(
+            [data-bill-field="customer_id"],
+            [data-bill-field="customer_order_no"],
+            [data-bill-field="payment_mode"],
+            [data-bill-field="bill_mode"],
+            [data-bill-field="fitting_charge"],
+            [data-bill-field="tinting_cost"],
+            :has(.is-invalid, [aria-invalid="true"])
+        ) {
+        display: none !important;
+    }
+    html
+        body.ld-sheet-bill:not(.ld-sheet-extra)
+        #sale-entry-form
+        :is(
+            #ld-billing,
+            .items-section-header,
+            .doc-primary-fields > :not(.fields-compact-row)
+        ) {
+        display: none !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form .desk-card.items-container {
+        min-height: 0 !important;
+        flex: none !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        .items-container
+        > .table-responsive {
+        overflow-x: auto !important;
+        min-height: 0 !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form #order-table {
+        min-width: 855px !important;
+        margin: 0 !important;
+    }
+    html body.ld-sheet-bill #order-table :is(td, th) {
+        padding: 2px 3px !important;
+        height: auto !important;
+        vertical-align: middle;
+        font-size: 11px !important;
+    }
+    html body.ld-sheet-bill #order-table th {
+        background: var(--z-surface-2) !important;
+        color: var(--z-text-2) !important;
+    }
+    html body.ld-sheet-bill #order-table th:nth-child(2) {
+        min-width: 310px !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form .optical-rx-strip .form-control {
+        flex: 1 0 46px !important;
+        min-width: 0 !important;
+        width: 46px !important;
+        padding-inline: 2px !important;
+    }
+    html body.ld-sheet-bill .optical-rx-strip {
+        flex-wrap: nowrap !important;
+        padding: 0 !important;
+        margin-top: 2px !important;
+        gap: 3px;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        :is(.form-control, .bootstrap-select > .dropdown-toggle) {
+        font-size: 12px !important;
+        min-height: 26px !important;
+        height: 26px !important;
+        padding-block: 2px !important;
+    }
+    html body dialog.ld-bill-sheet .ld-sheet-common label .form-control,
+    html body.ld-sheet-bill #sale-entry-form
+        :is(input, select, textarea, .bootstrap-select > .dropdown-toggle):not([type="hidden"], [type="checkbox"], [type="radio"], .selectpicker, .is-invalid, [aria-invalid="true"]),
+    html body.ld-sheet-bill .bs-searchbox input {
+        background-color: var(--z-field-bg) !important;
+        border: 1px solid var(--z-text-muted) !important;
+        box-shadow: var(--z-shadow) !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form :is(input[readonly], input:disabled, select:disabled, textarea:disabled) {
+        background-color: var(--z-field-disabled-bg) !important;
+        box-shadow: none !important;
+    }
+    html body.dark-mode .ld-sheet-common input[type="date"],
+    html body.dark-mode.ld-sheet-bill input[type="date"] {
+        color-scheme: dark;
+    }
+    html body dialog.ld-bill-sheet .ld-sheet-common label .form-control:focus,
+    html body.ld-sheet-bill #sale-entry-form :is(input, select, textarea, .dropdown-toggle):focus,
+    html body.ld-sheet-bill .bs-searchbox input:focus {
+        outline: 2px solid var(--z-primary) !important;
+        outline-offset: -1px;
+        box-shadow: var(--z-focus-ring) !important;
+    }
+    html body.ld-sheet-bill .bs-container > .dropdown-menu.show {
+        min-width: min(300px, 90vw) !important;
+        max-height: none !important;
+        box-shadow: var(--z-shadow);
+    }
+    html body.ld-sheet-bill .bs-container ul.dropdown-menu.inner {
+        max-height: none !important;
+    }
+    html body.ld-sheet-bill .bs-container > .dropdown-menu.show > .inner {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: 192px !important;
+        overflow-y: auto !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form .desk-summary-bottom-bar {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        justify-content: space-between !important;
+        gap: 4px !important;
+        min-height: 32px !important;
+    }
+    html body.ld-sheet-bill .bottom-action-buttons.standard-mode-actions {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 4px !important;
+    }
+    html body.ld-sheet-bill .bottom-summary-totals {
+        margin-inline-start: auto;
+    }
+    html body.ld-sheet-bill #sale-entry-form .ld-plus-line {
+        background: var(--z-primary-soft);
+        color: var(--z-primary-text);
+    }
+    html
+        body.ld-sheet-bill
+        .doc-primary-fields
+        .bootstrap-select
+        .dropdown-menu {
+        z-index: 1100;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        :is(.doc-primary-fields, .desk-summary-bottom-bar, #order-table th) {
+        background: var(--ld-row-tone) !important;
+    }
+    html body.ld-sheet-bill {
+        --ld-row-tone: color-mix(
+            in srgb,
+            var(--z-info-soft) 50%,
+            var(--z-primary-soft)
+        );
+    }
+    html body.ld-sheet-bill.ld-even {
+        --ld-row-tone: var(--z-primary-soft);
+    }
+    dialog.ld-bill-sheet
+        :is(.ld-sheet-head button, .ld-sheet-common .form-control) {
+        height: 30px !important;
+        min-height: 30px !important;
+        padding-block: 3px !important;
+    }
+    dialog.ld-bill-sheet .ld-sheet-side button {
+        min-width: 32px !important;
+        width: 32px;
+        padding: 2px !important;
+        font: bold 18px/1 sans-serif !important;
+    }
+    .ld-sheet-side button[title^="Own settings"]::after {
+        content: "*";
+        font-size: 12px;
+        color: var(--z-primary);
+    }
+    html body.ld-sheet-bill #sale-entry-form #order-table .optical-rx-strip {
+        flex-wrap: nowrap !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        #order-table
+        .optical-rx-strip
+        .form-control {
+        min-width: 38px !important;
+        flex: 1 1 42px !important;
+        padding-inline: 2px !important;
+    }
+    html
+        body.ld-sheet-bill
+        #sale-entry-form
+        #order-table
+        .optical-rx-strip
+        .row-lr {
+        min-width: 48px !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form .ld-plus-line {
+        height: 26px !important;
+        min-height: 26px !important;
+        padding: 2px 8px !important;
+    }
+    @media (max-width: 650px) {
+        .ld-sheet-head {
+            flex-wrap: wrap;
+        }
+        html body.ld-sheet-bill #sale-entry-form #order-table {
+            min-width: 1080px !important;
+        }
+        html
+            body.ld-sheet-bill
+            #sale-entry-form
+            .bottom-action-buttons.standard-mode-actions {
+            gap: 2px !important;
+        }
+        html
+            body.ld-sheet-bill
+            #sale-entry-form
+            .bottom-action-buttons.standard-mode-actions
+            button {
+            padding-inline: 5px !important;
+        }
+        .ld-sheet-status {
+            order: 3;
+        }
+        .ld-sheet-common strong {
+            display: none;
+        }
+        .ld-sheet-row {
+            grid-template-columns: 37px minmax(0, 1fr);
+        }
+        html
+            body.ld-sheet-bill:not(.ld-sheet-extra)
+            #sale-entry-form
+            .doc-primary-fields
+            :is(
+                [data-bill-field="fitting_charge"],
+                [data-bill-field="tinting_cost"],
+                [data-bill-field="customer_order_no"]
+            ) {
+            display: none !important;
+        }
+    }
+}

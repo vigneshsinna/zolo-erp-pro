@@ -4268,13 +4268,13 @@ body > .bs-container {
   z-index: 99999 !important;
 }
 
-.bs-container .dropdown-menu,
-.bootstrap-select .dropdown-menu {
+.bs-container > .dropdown-menu,
+.bootstrap-select > .dropdown-menu {
   z-index: 99999 !important;
   box-shadow: 0 16px 36px -4px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08) !important;
   border-radius: 12px !important;
   border: 1px solid var(--neo-border, #e2e8f0) !important;
-  max-height: min(420px, calc(100vh - 160px)) !important;
+  max-height: min(420px, max(110px, calc(100vh - 160px))) !important;
   max-width: min(100vw - 32px, 480px) !important;
 }
 

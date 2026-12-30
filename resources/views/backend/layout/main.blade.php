@@ -9,6 +9,10 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
 
 <head>
   <meta charset="utf-8">
+  {{-- Start shared parser-blocking dependencies before the long page body. --}}
+  @foreach(['vendor/jquery/jquery.min.js', 'vendor/jquery/jquery-ui.min.js', 'vendor/bootstrap/js/bootstrap.min.js', 'vendor/bootstrap/js/bootstrap-select.min.js'] as $shellScript)
+    <link rel="preload" as="script" href="{{ versioned_asset($shellScript) }}">
+  @endforeach
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   @if(!config('database.connections.zoloerp_landlord'))
   <link rel="icon" type="image/png" href="{{url('logo', ($general_setting->favicon ?? ($general_setting->site_logo ?? 'logo.png')))}}" />
@@ -220,6 +224,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
 <body class="@if($theme == 'dark')dark-mode dripicons-brightness-low @endif  @if(Route::currentRouteName() == 'sale.pos') pos-page @endif">
   <div id="loader" style="display:none" aria-hidden="true"></div>
   <a href="#content" class="z-skip">Skip to workspace</a>
+  @unless($embeddedSale ?? false)
   <!-- Side Navbar -->
   <nav class="side-navbar d-print-none">
     <script>
@@ -247,6 +252,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
     {!! app(\App\Services\Platform\MenuSwitches::class)->filterSidebar($__env->make('backend.layout.sidebar', \Illuminate\Support\Arr::except(get_defined_vars(), ['__data', '__path']))->render()) !!}
   </nav>
 
+  @endunless
   <div class="page">
     <script>
       (function() {
@@ -260,6 +266,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
         } catch(e) {}
       })();
     </script>
+    @unless($embeddedSale ?? false)
     <!-- navbar-->
     @if(Route::currentRouteName() != 'sale.pos')
     <div id="reveal-topbar-strip" class="reveal-topbar-strip" title="Click to show top bar (Shortcut: Ctrl+Shift+F)">
@@ -586,6 +593,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
     @endif
 
 
+    @endunless
     <div id="content" tabindex="-1">
       @if($activeCompany)
         @php $licenseBanner = app(\App\Services\Platform\LicenseService::class)->snapshot($activeCompany->id)['banner_warning'] ?? null; @endphp
@@ -1363,6 +1371,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <!-- table sorter js-->
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/jquery.dataTables.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.bootstrap4.min.js') ?>"></script>
+  @unless($embeddedSale ?? false)
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.buttons.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.bootstrap4.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.colVis.min.js') ?>"></script>
@@ -1376,6 +1385,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/dataTables.responsive.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/responsive.bootstrap.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('js/table-polish.js') }}"></script>
+  @endunless
   <script type="text/javascript" src="{{ versioned_asset('js/erp-print.js') }}" data-css="{{ versioned_asset('css/zolo-tokens.css') }} {{ versioned_asset('css/erp-print.css') }}"></script>
   @endif
   @else
@@ -1421,6 +1431,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <!-- table sorter js-->
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/jquery.dataTables.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.bootstrap4.min.js') ?>"></script>
+  @unless($embeddedSale ?? false)
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.buttons.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.bootstrap4.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.colVis.min.js') ?>"></script>
@@ -1434,6 +1445,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/dataTables.responsive.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/responsive.bootstrap.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('js/table-polish.js') }}"></script>
+  @endunless
   <script type="text/javascript" src="{{ versioned_asset('js/erp-print.js') }}" data-css="{{ versioned_asset('css/zolo-tokens.css') }} {{ versioned_asset('css/erp-print.css') }}"></script>
 
   <script type="text/javascript" src="{{ versioned_asset('js/barcode-qrcode-scanner_plugin.js') }}"></script>
@@ -1795,7 +1807,9 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
     });
 
   </script>
+  @unless($embeddedSale ?? false)
   <script type="text/javascript" src="<?php echo versioned_asset('js/sidebar-state.js') ?>"></script>
+  @endunless
   <script type="text/javascript" src="<?php echo versioned_asset('js/app-shell.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('js/field-help.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('js/error-help.js') ?>" data-base="{{ url('/') }}"></script>

@@ -36,7 +36,7 @@ $(document).ready(function () {
         }
     }
 
-    if(('#btnFullscreen').length > 0) {
+    if (document.getElementById('btnFullscreen')) {
         document.getElementById('btnFullscreen').addEventListener('click', function() {
             toggleFullscreen();
         });
@@ -144,7 +144,7 @@ $(document).ready(function () {
         }
     } catch (e) {}
 
-    applySidebarState(initialSidebarState);
+    if (document.querySelector('nav.side-navbar')) applySidebarState(initialSidebarState);
 
     // Toggle button click handler
     $(document).off('click', '#toggle-btn').on('click', '#toggle-btn', function (e) {
@@ -168,12 +168,12 @@ $(document).ready(function () {
     // ------------------------------------------------------- //
     // Header Dropdown / Right Sidebar
     // ------------------------------------------------------ //
+    $('.page, .pos-page').on('click', function(){
+        $('.right-sidebar.open').removeClass('open');
+    });
     $(document).on('click', 'header .dropdown-item', function(){
         $('.right-sidebar.open').removeClass('open');
         $(this).siblings('.right-sidebar').addClass('open');
-        $('.page,.pos-page').on('click', function(){
-            $('.right-sidebar.open').removeClass('open');
-        })
     });
 
 
