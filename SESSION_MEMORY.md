@@ -1,5 +1,57 @@
 # zoloERP Pro — Persistent Session Memory & State
 
+- Local only on redesign/global-ui-v2 after PR 67. LensDesk scoped refresh with expanded drafts, unload guard, lighter editor layout, bounded dropdowns, field contrast and menu startup improvements. Authenticated local Edge sheet reload and both order workflows passed plus 4 token tests. Two blank bills 2.75s with 197 customers, 158 requests without caching. Test server, credentials and zolo_test_sheet_291229b removed. User deferred live screen sharing. No authenticated live timing or new deployment.
+
+- PR 67 live at ca30b1ec479d445aae0acd210e21ec8bec71316e. Both main checks and deployment 52521902537 passed. Login HTTP 200, form and updated register CSS confirmed on erp.animazon.in and erp.samuraibuiness.in. Authenticated billing performance measured locally only.
+
+- PR 67 checks and preflight passed. Merged ca30b1ec to main. Production acceptance pending.
+
+- Release requested. PR 67 from perf/lensdesk-sheet-spacing at 19128acf. Checks and preflight 52518552542 started.
+
+- Pushed LensDesk performance, spacing, test and fixture previews to perf/lensdesk-sheet-spacing at 19128acf2b68f91bb0064257f42100a6bba5936e from origin/main af16f073. Remote SHA verified. No merge or deployment. Original redesign worktree preserved.
+
+- Local investigation on redesign/global-ui-v2 after PR 66. Three saved bills in Edge measured 5521 ms vs 4934 ms, draft reads 3 vs 1, 4124 elements per editor unchanged. Scoped draft sharing, one license notice and register spacing changes are local only. Multi-bill test, GST POST 201 in disposable company, table gaps and pagination, widths and token tests passed. Test server/schema removed. See docs/ui-review/lensdesk-sheet/performance.md for proposed single-grid architecture. No new deployment.
+
+- PR 66 LIVE af16f07318ac90844b1b060f13d3d30818bb374a. Main acceptance 52463716671 and evaluation 52463716743 passed. Deploy 52465453031 succeeded on retry after SSH timeout. Confirmed HTTP 200 login and new action JS/pagination CSS on erp.animazon.in and erp.samuraibuiness.in. No real messages, reversals or production financial writes. Isolated worktree and test databases removed. Local redesign retains changes and screenshot previews in docs/ui-review/lensdesk-sheet.
+
+- PR 66 merged as af16f07318ac90844b1b060f13d3d30818bb374a after all 15 acceptance jobs and both safety workflows and preflight passed. Main acceptance 52463716671 pending, verify VPS deployment and both domains before declaring live.
+
+- Current PR 66 SHA 41722cfdef89c0de114f3aec3d0816e72c5354bb skips unnecessary product_batches lookups for invoices without batches. Reproduced previous commercial-1 failure and passed local CommercialUiWiringTest 14 tests 92 assertions. Test databases and server cleaned. Waiting for 52462050356,52462044692,52462044582,52462044569.
+
+- PR 66 updated to 7c6512d1ee8c9b65eedb0ddca6acf8a98755adf5 after user flagged slow sheet/menus, clipped paging, actions and green. One Sales template per sheet, separate submit keys, shared register shell fixes and scoped read-only lookups. Lavender/plum. Verified page controls simulated 18737 results, delivery/payment/SMS/view/reversal dialogs, duplicate POST and edit PUT. Four token tests passed. Runs 52460329707,52460329730,52460329887,52460339992. Rebuilt disposable fixture on 18092.
+
+- PR 66 final head a728ecb957aaf17d7feb4189e03411a195780e8d. Lazy row initialization and focus protection tested with nine disposable bills. Monitoring PR CI 52457416977, 52457416974, 52457416957, preflight 52457421398. Only LensDesk changes packaged, no core changes.
+
+- PR 66 LensDesk sheet ba0069409f19cdd4caa6ffae689053a25336cf47 pushed. Disposable Edge verified per-bill GST post 201, sibling stayed open, draft restore and discard, 1113x625. CI 52456554366 and preflight 52456555308 started, production still PR 65.
+
+- LensDesk bill sheet underway in feat/lensdesk-bill-sheet isolated from redesign. Two native bill editors visible together, shared new-bill defaults and independent details. Verifying in local disposable Edge fixture before release.
+
+- LensDesk PR 65 LIVE. Main acceptance 52452015144 all 15 passed and evaluation 52452015150 succeeded. VPS deployment 52453772347 succeeded for SHA 735d30849a03633b49b9c723e1224e631534384f. Both erp.animazon.in and erp.samuraibuiness.in login pages returned 200 with login forms. No production transaction or settings changes. Worktree and fixtures removed. Broader redesign on redesign/global-ui-v2 remains separate.
+
+- PR 65 merged as 735d3084. All 15 PR acceptance jobs, AI checks and preflight 52437027974 passed. Main acceptance 52452015144 and evaluation 52452015150 running. Local targeted tests reached 109 distinct passes across runs. Initial 15 connection errors and one isolation failure required a populated disposable schema on 3306. Two obsolete print assertions confirmed on production baseline and updated locally in tests only. 21/21 retried including 5 overlapping tests, both versions passed decoded warranty QR and item and shipping barcodes. Disposable schemas removed. Redesign branch is at cdb04eaf, separate from production.
+
+- LensDesk-only PR #65 release head f5b736d1. Authenticated Edge passed two separate customer drafts, linked order both eyes at 1113x625, GST invoice posting, print, both dues views, scoped axe including RTL and dark. Four invoices reconciled on disposable database. Waiting for acceptance and local 109-test suite. Global design system still local. See docs/ui-migration-status.md.
+
+- LensDesk-only release in temp worktree zolo-lens-release, branch feat/lensdesk-bill-cards, PR #65. Global redesign stays local. Linked real GST sale and printed tax invoice passed on disposable fixture with delivery service and freight mapping. Missing account now caught during preview. Local browser 13 routes passed. Accessibility fix for draft buttons tested, release sync pending. Never deploy unrelated design files. Test servers and disposable zolo_test_focus_1798511743132 and zolo_test_focus_1798512072530 must be cleaned after tests.
+
+- PR #64 merged c0c66345 and deployed successfully via 52418302443. Both domains returned login 200. Global UI v2 remains local on redesign/global-ui-v2 pending client review. Read docs/ui-migration-status.md and open docs/ui-review/index.html. DesignTokensTest, Blade compilation, production build, 13-route x 8-width Edge run and LensDesk browser checks passed. Synthetic GST split display and clearing checked. Linked delivery fixture returned 422 on sale preview. Full posting, accessibility and role coverage pending. Keep redesign out of production until review.
+
+- PR #63 deployed successfully in 52415320845. Both domains returned login forms and new order sheet CSS and JS. Synced PR #64 to 187899fc with identical tree to 55b6ca20 for required current-main check.
+
+- PR #63 merged as 98ab6dfb, main acceptance 52413799838 pending automatic deployment. PR #64 at 55b6ca20 on fix/lensdesk-small-screen-focus, VPS preflight 52413845061 passed. Authenticated Edge passed twice including optical orders, linked Sales Bill and both eye values, plus 390/1024/1280/1366 focus widths. Removed disposable schema and stopped test server. Wait for #63 live verification before merging #64.
+
+- User requested live Fast Order Sheet first, then small-screen focus on Sales Bill and related areas. PR #63 at 3cad52e5. Composer audit required patches for egulias/email-validator, masterminds/html5 and nette/utils. New lock audit passed and preflight 52412099660 passed. Separate LensDesk focus work verified against disposable optical company in Edge, including linked order and Sales Bill, Dues, Delivery Challans and Lens Stock. No sales or order tests on production.
+
+- Fast Optical Order Sheet local changes on fix/lensdesk-billing-speed. Costs & GST toggles persist per draft scope. Fitting, tinting, shipping and GST estimates stay with each sheet row in sales order attributes, including grouped orders. Invoice charges and final tax remain separate. Compact headers, alternating order bands and separators checked in Edge. Browser contract passed with draft reload and intercepted payload. Disposable MySQL OpticalOrderSheetTest passed 5 tests / 39 assertions, schema removed. DesignTokensTest passed 4 tests. No deployment.
+
+- Released PR #62 as 71d70af0e78ed8c9436bae993d480060ac9de53c. PR and main acceptance passed. Deployment 52320011410 succeeded on attempt 2 after first SSH timeout. Both logins 200. Confirmed VPS SHA, LensDesk enabled and receiving off. Live read-only server times 159–216 ms for sales background (12,055 count), Dues 494/518 ms, Default 107 ms, Simple 97 ms. Browser on deployed markup with external requests blocked verified all fields in Focus at 1024/1280/1366 and per-party device GST plus split notes. Live GST registration, categories and delivery SAC remain operator setup. No production test writes.
+
+- LensDesk billing release PR #62 on fix/lensdesk-billing-speed at 3ff14d5f. User explicitly approved GitHub and live after checks. Ignore unrelated school domain. VPS preflight 52316644088 passed and verified backup /root/db-backups/lensdesk-billing-4EogNN, prior SHA a37083c1. PR acceptance 52316429510 running. 18 module-only files. 7 disposable tests / 68 assertions with receipt gate and authenticated Edge both UIs through linked GST posting and both Dues views. Separate non-GST save and journal checks passed. Test databases removed. No production tax defaults or test bills. Lenzbreeze lacks active GST registration and tax categories. Operators must supply approved values in recovery, including SAC and service tax category for delivery. Receiving stays off. Dues grouping by ID separates 91 customers with 83 distinct names.
+
+- 2026-12-28 live Lenzbreeze 14 completed. User confirmed all 468 posted balances as opening receivables. Root-only VPS backup and reconciled.tsv in /root/db-backups/lenzbreeze-ar-0h1ABy. Backup restored to isolated test schema, repair rerun produced no duplicates. HTTP FIFO 6000 across 29 bills and single 1 retry passed with rollback. Test DB and user removed. Live AccountingPostingService transaction posted journals 24–491 against 597/614, INR 141505.51 across 91 customers, 203 invoice references and 468 unique sales. Independently verified all 468 links, ledger reconciliation and read-only LensDesk payment checks. No live payment, GST, revenue or core changes. 4038 existing unlinked payment rows untouched. Receiving off. Do not repeat backfill.
+
+- Released PR #61 at a37083c1 on 2026-12-28 via GitHub deployment 52297180121. CommonMark 2.12.0 only dependency update for audit. Verified live Lenzbreeze 14 enabled, receiving off. Both domains resolve to the shared database. Read-only checks returned three editable optical orders. VPS data-only timings for Sales, Order Sheet and Dues were 197, 59 and 1044 ms. Tests passed including authenticated Edge at three laptop sizes, GST corrections, order amendment and linked bill. Historical receivables still require accounting review. No financial backfill or live transactions.
+
 ## LensDesk order history and compact workspace — 2026-12-28
 
 - User approved deployment and LensDesk for live Lenzbreeze only, receiving OFF. Work on fix/lensdesk-compact-recovery. Includes scoped register optimizer settings, saved optical order lookup, audited power and note edits, tab draft recovery, linked bill prescription transfer, GST setup and payment diagnostics.

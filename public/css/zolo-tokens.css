@@ -11,16 +11,16 @@
 
 :root, body {
   /* ---- Primitives: brand purple ---- */
-  --zp-50: #fbf4fb;
-  --zp-100: #f5e6f5;
-  --zp-200: #ebcdeb;
+  --zp-50: #fcf6fc;
+  --zp-100: #f6e7f5;
+  --zp-200: #ebcfeb;
   --zp-300: #dba7dc;
   --zp-400: #c37ac4;
   --zp-500: #a752a8;
   --zp-600: #8f3790;
   --zp-700: #7d287e; /* brand */
-  --zp-800: #631f64;
-  --zp-900: #4a174b;
+  --zp-800: #692164;
+  --zp-900: #52194f;
   --zp-950: #2d0d2e;
 
   /* ---- Primitives: brand navy ---- */
@@ -55,55 +55,83 @@
   --z-on-ink-muted: var(--zn-200);
 
   /* ---- Neutrals ---- */
-  --z-bg: #f8fafc;
+  --z-font: Inter, system-ui, sans-serif;
+  --z-secondary: #0f766e;
+  --z-secondary-hover: #115e59;
+  --z-secondary-soft: #f0fdfa;
+  --z-secondary-light: #ccfbf1;
+  --z-muted-disabled: #98a2b3;
+  --z-space-1: 4px;
+  --z-space-2: 8px;
+  --z-space-3: 12px;
+  --z-space-4: 16px;
+  --z-space-5: 20px;
+  --z-space-6: 24px;
+  --z-space-8: 32px;
+  --z-space-10: 40px;
+  --z-control: 36px;
+  --z-row: 40px;
+  --z-gutter: var(--z-space-5);
+  --z-sidebar: 224px;
+  --z-rail: 64px;
+  --z-header: 56px;
+  --z-motion: 150ms;
+  --z-shadow: 0 2px 5px rgb(24 34 48 / 0.05);
+  --z-radius-lg: 12px;
+  --z-page-title: 24px;
+  --z-section-title: 16px;
+  --z-body-size: 14px;
+  --z-data-size: 13px;
+  --z-label-size: 12px;
+  --z-bg: #f8f9fc;
   --z-surface: #ffffff;
-  --z-surface-2: #f8fafc;
-  --z-surface-3: #f1f5f9;
-  --z-border: #e2e8f0;
+  --z-surface-2: #f8f9fc;
+  --z-surface-3: #f1f3f7;
+  --z-border: #e4e7ec;
   --z-border-strong: #cbd5e1;
-  --z-text: #0f172a;
-  --z-text-2: #475569;
-  --z-text-muted: #64748b;
+  --z-text: #182230;
+  --z-text-2: #344054;
+  --z-text-muted: #667085;
 
   /* ---- Fields (inputs, selects, dropdown toggles) ---- */
   --z-field-bg: var(--z-surface);
   --z-field-border: var(--z-border-strong);
   --z-field-text: var(--z-text);
-  --z-field-placeholder: #94a3b8;
+  --z-field-placeholder: var(--z-text-muted);
   --z-field-disabled-bg: var(--z-surface-3);
 
   /* ---- Tables ---- */
-  --z-table-head-bg: var(--z-primary);
-  --z-table-head-text: var(--z-primary-contrast);
+  --z-table-head-bg: var(--z-surface-3);
+  --z-table-head-text: var(--z-text-2);
   --z-table-border: var(--z-border);
-  --z-table-stripe: var(--z-surface-2);
-  --z-table-hover: var(--z-primary-soft);
+  --z-table-stripe: #fafbfc;
+  --z-table-hover: #f5f5f9;
 
   /* ---- Status (badges, alerts, amounts) — not for buttons except danger ---- */
-  --z-success: #059669;
-  --z-success-soft: #ecfdf5;
+  --z-success: #15803d;
+  --z-success-soft: #dcfce7;
   --z-success-border: #a7f3d0;
   --z-warning: #b45309;
-  --z-warning-soft: #fffbeb;
+  --z-warning-soft: #fef3c7;
   --z-warning-border: #fde68a;
-  --z-danger: #dc2626;
+  --z-danger: #b91c1c;
   --z-danger-hover: #b91c1c;
-  --z-danger-soft: #fef2f2;
+  --z-danger-soft: #fee2e2;
   --z-danger-border: #fecaca;
-  --z-danger-solid: #dc2626; /* Delete button fill, same in both modes */
+  --z-danger-solid: #b91c1c; /* Delete button fill, same in both modes */
   --z-danger-solid-hover: #b91c1c;
-  --z-info: #0369a1;
-  --z-info-soft: #f0f9ff;
+  --z-info: #2563eb;
+  --z-info-soft: #dbeafe;
   --z-info-border: #bae6fd;
 
   /* ---- Sidebar ---- */
-  --z-sidebar-bg: var(--zn-900);
-  --z-sidebar-surface: var(--zn-800);
-  --z-sidebar-sub-bg: var(--zn-950);
-  --z-sidebar-text: #cbd5e1;
-  --z-sidebar-text-active: #ffffff;
-  --z-sidebar-active-bg: rgb(195 122 196 / 0.18);
-  --z-sidebar-active-border: var(--zp-400);
+  --z-sidebar-bg: var(--z-surface);
+  --z-sidebar-surface: var(--z-surface);
+  --z-sidebar-sub-bg: var(--z-surface-2);
+  --z-sidebar-text: var(--z-text-2);
+  --z-sidebar-text-active: var(--z-primary-text);
+  --z-sidebar-active-bg: var(--z-primary-soft-strong);
+  --z-sidebar-active-border: var(--z-primary);
 
   /* ---- Section tints (nandha3d's per-section colours: keep as designed) ---- */
   --z-tint-violet-bg: #faf4ff;
@@ -120,7 +148,19 @@
   --z-radius-md: 10px;
 }
 
+html[data-density="compact"] body {
+  --z-control: 30px;
+  --z-row: 32px;
+  --z-gutter: var(--z-space-3);
+  --z-header: 40px;
+  --z-data-size: 12px;
+}
+
 body.dark-mode {
+  --z-secondary: #5eead4;
+  --z-secondary-soft: #042f2e;
+  --z-secondary-light: #134e4a;
+  --z-secondary-hover: #99f6e4;
   --z-primary: #9a3f9b;
   --z-primary-hover: #ad52ae;
   --z-primary-active: #bd66be;
@@ -148,7 +188,7 @@ body.dark-mode {
   --z-text-muted: #94a3b8;
 
   --z-field-bg: #0b0f19;
-  --z-field-placeholder: #64748b;
+  --z-field-placeholder: var(--z-text-muted);
   --z-field-disabled-bg: #1e293b;
 
   --z-table-stripe: rgb(255 255 255 / 0.02);

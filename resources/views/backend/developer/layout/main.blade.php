@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="{{ versioned_asset('css/zolo-components.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('css/pages/developer.css') }}">
     @stack('styles')
+    @include('backend.partials.display-system')
 </head>
 <body class="dev-page {{ ($theme ?? 'light') === 'dark' ? 'dark-mode' : '' }}">
 <header class="dev-topbar">

@@ -12,8 +12,8 @@
  *   ghost     row actions, inline links                    .btn-link
  */
 
-/* ---------- Dark surfaces: the sidebar is always dark, so accents inside it use light purple ---------- */
-html body .side-navbar {
+/* ---------- Dark navigation accents ---------- */
+html body.dark-mode .side-navbar {
   --z-primary: var(--zp-400);
   --z-primary-hover: var(--zp-300);
   --z-primary-text: var(--zp-300);
@@ -152,6 +152,12 @@ html body .btn.btn-outline-light:hover {
 }
 
 /* ---------- Fields ---------- */
+@media screen {
+  html body :is(input.form-control, textarea.form-control, select.form-control, .bootstrap-select > .btn.dropdown-toggle):where(:not(:focus, :disabled, [readonly], .is-invalid, .is-valid, [aria-invalid="true"], .is-locked, .disabled)) {
+    border-color: var(--z-text-muted);
+    box-shadow: var(--z-shadow);
+  }
+}
 html body .form-control,
 html body .bootstrap-select > .dropdown-toggle,
 html body .bootstrap-select > .btn.dropdown-toggle,

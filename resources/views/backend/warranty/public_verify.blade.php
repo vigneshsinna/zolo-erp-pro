@@ -6,6 +6,7 @@
     <title>Warranty Verification Portal</title>
     <link rel="stylesheet" href="{{ versioned_asset('vendor/bootstrap/css/bootstrap.min.css') }}" type="text/css">
     <link rel="stylesheet" href="{{ versioned_asset('css/pages/warranty.css') }}" type="text/css">
+    @include('backend.partials.display-system')
 </head>
 <body class="warranty-verify-shell">
     <div class="warranty-verify-box">

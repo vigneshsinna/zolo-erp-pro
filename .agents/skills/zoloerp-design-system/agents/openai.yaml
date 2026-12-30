@@ -1,0 +1,4 @@
+interface:
+  display_name: "zoloERP Design System"
+  short_description: "Apply shared zoloERP tokens, layouts and accessibility rules"
+  default_prompt: "Use $zoloerp-design-system to implement and verify this zoloERP frontend change."

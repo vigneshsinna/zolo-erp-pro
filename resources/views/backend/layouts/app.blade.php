@@ -26,6 +26,7 @@
     <!-- Scripts -->
     <script src="{{ asset('../../js/app.js') }}" defer></script>
     @endif
+    @include('backend.partials.display-system')
 </head>
 <body>
     <div id="app">

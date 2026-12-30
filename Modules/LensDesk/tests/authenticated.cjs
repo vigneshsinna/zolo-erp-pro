@@ -61,6 +61,8 @@ const { chromium } = require("playwright"),
             const ready = i => editor(i).locator("body.ld-sheet-bill").waitFor({state:"attached"});
             await p.click("#ld-sheet-open");
             await Promise.all([ready(0),ready(1)]);
+            assert.equal(await editor(0).locator("nav.side-navbar").count(),0);
+            assert.equal(await editor(0).locator('script[src*="dataTables.buttons"]').count(),0);
             assert.equal(await p.locator(".ld-sheet-list").evaluate(el=>el.scrollTop),0);
             assert.equal(draftReads,1,"Opening the first two rows shares one draft list");
             assert.equal(loads.length,1,"Reuse one pristine form for both bills");
@@ -80,6 +82,11 @@ const { chromium } = require("playwright"),
                 const f=editor(index);
                 assert.equal(await f.locator("#bill_date").inputValue(),date);
                 await f.locator("button[data-id=customer_id]").click();
+                await f.locator(".bs-container > .dropdown-menu.show").evaluate(menu => {
+                    const list = menu.querySelector(".inner");
+                    if (list.clientHeight < 32) throw Error("Customer results clipped");
+                });
+                await f.locator(".bs-container .bs-searchbox input").fill(name);
                 await f.locator(".dropdown-menu.show").getByText(name).first().click();
                 await rows.nth(index).getByRole("button").press("Enter");
                 await f.locator("#inline-end-user-name").fill(marker+i);
@@ -95,12 +102,17 @@ const { chromium } = require("playwright"),
             await editor(count).locator(".ld-plus-line").click();
             assert.equal(await editor(count).locator("#order-table .order-item-row").count(),2);
             assert.equal(await editor(count+1).locator("#order-table .order-item-row").count(),1);
-            for (const [width,height] of [[390,844],[1366,768]]) {
+            for (const [width,height] of [[390,844],[1024,640],[1920,1080],[1366,768]]) {
                 await p.setViewportSize({width,height});
                 assert.ok(await p.locator(".ld-sheet-list").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
             }
             await Promise.all([p.waitForNavigation({waitUntil:"domcontentloaded"}),p.getByText("Back to Sales",{exact:true}).click()]);
             await p.click("#ld-sheet-open");
+            await ready(0);
+            await rows.first().getByRole("button").click();
+            await p.reload({waitUntil:"domcontentloaded"});
+            await ready(0);
+            assert.equal(await rows.first().getByRole("button").getAttribute("aria-expanded"),"true");
             const seen = new Set();
             for(let i=0;i<await rows.count();i++){
                 await rows.nth(i).scrollIntoViewIfNeeded();

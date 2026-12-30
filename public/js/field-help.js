@@ -666,7 +666,15 @@
         attach();
         // Fields added later (modals, injected GST fields, ajax forms) get their help too.
         let pending = null;
-        new MutationObserver(() => { if (!pending) pending = setTimeout(() => { pending = null; attach(); }, 250); })
+        // Ignore table redraws, status text and option lists that cannot change a field label.
+        const relevant = 'label,input,select,textarea';
+        new MutationObserver(records => {
+            if (pending) return;
+            const changed = records.some(record => record.type === 'attributes' ||
+                Array.from(record.addedNodes).some(node => node.nodeType === 1 &&
+                    (node.matches(relevant) || node.querySelector(relevant))));
+            if (changed) pending = setTimeout(() => { pending = null; attach(); }, 250);
+        })
             .observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['required', 'disabled', 'aria-required']});
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

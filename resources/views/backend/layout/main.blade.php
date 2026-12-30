@@ -5,10 +5,14 @@ $activeYear = $activeYear ?? ($companyContext ? \Illuminate\Support\Facades\DB::
 $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null);
 @endphp
 <!DOCTYPE html>
-<html dir="@if( Config::get('app.locale') == 'ar' || ($general_setting->is_rtl ?? false)){{'rtl'}}@endif" @if(Route::currentRouteName() != 'sale.pos') class="app-shell" @endif>
+<html lang="{{ app()->getLocale() }}" dir="@if( Config::get('app.locale') == 'ar' || ($general_setting->is_rtl ?? false)){{'rtl'}}@endif" @if(Route::currentRouteName() != 'sale.pos') class="app-shell" @endif>
 
 <head>
   <meta charset="utf-8">
+  {{-- Start shared parser-blocking dependencies before the long page body. --}}
+  @foreach(['vendor/jquery/jquery.min.js', 'vendor/jquery/jquery-ui.min.js', 'vendor/bootstrap/js/bootstrap.min.js', 'vendor/bootstrap/js/bootstrap-select.min.js'] as $shellScript)
+    <link rel="preload" as="script" href="{{ versioned_asset($shellScript) }}">
+  @endforeach
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   @if(!config('database.connections.zoloerp_landlord'))
   <link rel="icon" type="image/png" href="{{url('logo', ($general_setting->favicon ?? ($general_setting->site_logo ?? 'logo.png')))}}" />
@@ -175,14 +179,9 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   @endif
   @endif
 
-  <!-- Google fonts -->
+  <!-- Company font overrides -->
   @if($general_setting->font_css)
     {!! $general_setting->font_css !!}
-  @else
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap" rel="stylesheet"></noscript>
   @endif
 
   <!-- zoloERP Design System: tokens (brand colours) first, components after page CSS -->
@@ -199,6 +198,9 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   @stack('css')
 
   <link rel="stylesheet" href="<?php echo versioned_asset('css/zolo-components.css') ?>" type="text/css">
+
+  @include('backend.partials.display-system', ['withTokens' => false])
+  <script defer src="{{ versioned_asset('js/zolo-display.js') }}"></script>
 
   <!-- Sidebar links: fetch the page on hover so the click opens it without waiting on the server.
        Prefetch requests do not touch the session's previous URL (Laravel skips Sec-Purpose: prefetch). -->
@@ -221,6 +223,8 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
 
 <body class="@if($theme == 'dark')dark-mode dripicons-brightness-low @endif  @if(Route::currentRouteName() == 'sale.pos') pos-page @endif">
   <div id="loader" style="display:none" aria-hidden="true"></div>
+  <a href="#content" class="z-skip">Skip to workspace</a>
+  @unless($embeddedSale ?? false)
   <!-- Side Navbar -->
   <nav class="side-navbar d-print-none">
     <script>
@@ -248,6 +252,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
     {!! app(\App\Services\Platform\MenuSwitches::class)->filterSidebar($__env->make('backend.layout.sidebar', \Illuminate\Support\Arr::except(get_defined_vars(), ['__data', '__path']))->render()) !!}
   </nav>
 
+  @endunless
   <div class="page">
     <script>
       (function() {
@@ -261,6 +266,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
         } catch(e) {}
       })();
     </script>
+    @unless($embeddedSale ?? false)
     <!-- navbar-->
     @if(Route::currentRouteName() != 'sale.pos')
     <div id="reveal-topbar-strip" class="reveal-topbar-strip" title="Click to show top bar (Shortcut: Ctrl+Shift+F)">
@@ -434,22 +440,23 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
           @if(config('erp_ai.enabled') && $activeCompany)
           <li class="nav-item">
             <a class="topbar-shortcuts" href="{{ route('ai.workspace') }}" title="Open Zolo Copilot" aria-label="Ask Zolo Copilot">
-              <i class="dripicons-sparkles" aria-hidden="true"></i><span>Ask Zolo</span>
+              <i class="dripicons-message" aria-hidden="true"></i><span>Ask Zolo</span>
             </a>
           </li>
           @endif
           <li class="nav-item">
-            <button type="button" class="topbar-shortcuts topbar-guided-tour-btn" id="btn-open-guided-tour" title="Interactive Setup Guided Tour">
+            <button type="button" class="topbar-shortcuts topbar-guided-tour-btn" id="btn-open-guided-tour" aria-label="Guided tour" title="Interactive Setup Guided Tour">
               <i class="dripicons-lightbulb" aria-hidden="true"></i>
               <span>Guided Tour</span>
             </button>
           </li>
-          <li class="nav-item"><button type="button" class="topbar-shortcuts" data-shortcut-help title="Keyboard shortcuts (?)"><i class="dripicons-information" aria-hidden="true"></i><span>Shortcuts</span><kbd>?</kbd></button></li>
-          <li class="nav-item d-none d-lg-block"><a id="switch-theme" data-toggle="tooltip" title="{{ __('Switch Theme') }}"><i class="dripicons-brightness-max"></i></a></li>
+          <li class="nav-item"><button type="button" class="topbar-shortcuts" data-shortcut-help aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><i class="dripicons-information" aria-hidden="true"></i><span>Shortcuts</span><kbd>?</kbd></button></li>
+          <li class="nav-item"><button type="button" class="btn btn-sm btn-outline-secondary" data-z-density aria-label="Compact layout" aria-pressed="false">Compact</button></li>
+          <li class="nav-item d-none d-lg-block"><a role="button" tabindex="0" aria-label="Switch theme" id="switch-theme" data-toggle="tooltip" title="{{ __('Switch Theme') }}"><i class="dripicons-brightness-max"></i></a></li>
           @if(config('database.connections.zoloerp_landlord'))
           <li class="nav-item"><a target="_blank" href="{{'https://'.env('CENTRAL_DOMAIN').'/contact-for-renewal?id='.$subdomain}}" data-toggle="tooltip" title="{{ __('Renew Subscription') }}"><i class="dripicons-clockwise"></i></a></li>
           @endif
-          <li class="nav-item d-none d-lg-block"><a id="btnFullscreen" data-toggle="tooltip" title="{{ __('Full Screen') }}"><i class="dripicons-expand"></i></a></li>
+          <li class="nav-item d-none d-lg-block"><a id="btnFullscreen" role="button" tabindex="0" aria-label="Full screen" data-toggle="tooltip" title="{{ __('Full Screen') }}"><i class="dripicons-expand"></i></a></li>
           {{-- Cash register list hidden for now (2026-10-09).
           @if(\Auth::user()->role_id <= 2) <li class="nav-item"><a href="{{route('cashRegister.index') }}" data-toggle="tooltip" title="{{ __('Cash Register List') }}"><i class="dripicons-archive"></i></a></li>
             @endif
@@ -544,7 +551,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
             </li>
             --}}
             <li class="nav-item">
-              <a rel="nofollow" data-toggle="tooltip" class="nav-link dropdown-item"><i class="dripicons-user"></i> <span>{{ucfirst(Auth::user()->name)}}</span> <i class="fa fa-angle-down"></i>
+              <a rel="nofollow" data-toggle="tooltip" class="nav-link dropdown-item" tabindex="0" role="button" aria-label="Account menu"><i class="dripicons-user"></i> <span>{{ucfirst(Auth::user()->name)}}</span> <i class="fa fa-angle-down"></i>
               </a>
               <ul class="right-sidebar">
                 <li>
@@ -586,7 +593,8 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
     @endif
 
 
-    <div id="content">
+    @endunless
+    <div id="content" tabindex="-1">
       @if($activeCompany)
         @php $licenseBanner = app(\App\Services\Platform\LicenseService::class)->snapshot($activeCompany->id)['banner_warning'] ?? null; @endphp
         @if($licenseBanner)
@@ -1363,6 +1371,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <!-- table sorter js-->
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/jquery.dataTables.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.bootstrap4.min.js') ?>"></script>
+  @unless($embeddedSale ?? false)
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.buttons.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.bootstrap4.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.colVis.min.js') ?>"></script>
@@ -1376,6 +1385,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/dataTables.responsive.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/responsive.bootstrap.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('js/table-polish.js') }}"></script>
+  @endunless
   <script type="text/javascript" src="{{ versioned_asset('js/erp-print.js') }}" data-css="{{ versioned_asset('css/zolo-tokens.css') }} {{ versioned_asset('css/erp-print.css') }}"></script>
   @endif
   @else
@@ -1421,6 +1431,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <!-- table sorter js-->
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/jquery.dataTables.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.bootstrap4.min.js') ?>"></script>
+  @unless($embeddedSale ?? false)
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/dataTables.buttons.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.bootstrap4.min.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('vendor/datatable/buttons.colVis.min.js') ?>"></script>
@@ -1434,6 +1445,7 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/dataTables.responsive.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('vendor/datatable/responsive.bootstrap.min.js') }}"></script>
   <script type="text/javascript" src="{{ versioned_asset('js/table-polish.js') }}"></script>
+  @endunless
   <script type="text/javascript" src="{{ versioned_asset('js/erp-print.js') }}" data-css="{{ versioned_asset('css/zolo-tokens.css') }} {{ versioned_asset('css/erp-print.css') }}"></script>
 
   <script type="text/javascript" src="{{ versioned_asset('js/barcode-qrcode-scanner_plugin.js') }}"></script>
@@ -1795,7 +1807,9 @@ $sharedNav = $sharedNav ?? new \App\Services\Platform\NavigationAccess($role_has
     });
 
   </script>
+  @unless($embeddedSale ?? false)
   <script type="text/javascript" src="<?php echo versioned_asset('js/sidebar-state.js') ?>"></script>
+  @endunless
   <script type="text/javascript" src="<?php echo versioned_asset('js/app-shell.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('js/field-help.js') ?>"></script>
   <script type="text/javascript" src="<?php echo versioned_asset('js/error-help.js') ?>" data-base="{{ url('/') }}"></script>

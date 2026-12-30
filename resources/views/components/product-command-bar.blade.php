@@ -1,4 +1,4 @@
-{{-- Product & Inventory Command Center bar: same dark bar as the Purchase/Sales/Supplier centers.
+{{-- Product & Inventory Command Center bar: same shared bar as the Purchase/Sales/Supplier centers.
      Usage: <x-product-command-bar active="category"> page action buttons </x-product-command-bar> --}}
 @props(['active' => null])
 @php
@@ -14,13 +14,13 @@
         try { return $user && $user->can($permission); } catch (\Throwable $e) { return false; }
     };
     $links = [
-        ['key' => 'products', 'permission' => 'products-index', 'route' => 'products.index', 'icon' => 'dripicons-list', 'label' => __('db.product_list')],
+        ['key' => 'products', 'permission' => 'products-index', 'route' => 'products.index', 'icon' => 'dripicons-list', 'label' => (__('db.product_list') === 'product_list' ? 'Products' : __('db.product_list'))],
         ['key' => 'aliases', 'permission' => 'products-index', 'route' => 'product-aliases.index', 'icon' => 'dripicons-tag', 'label' => 'Alternate names'],
         ['key' => 'import', 'permission' => 'products-import', 'route' => 'products.import.index', 'icon' => 'dripicons-upload', 'label' => 'Reviewed import'],
         ['key' => 'category', 'permission' => 'categories-index', 'route' => 'category.index', 'icon' => 'dripicons-folder', 'label' => __('db.category')],
         ['key' => 'brand', 'permission' => 'brand', 'route' => 'brand.index', 'icon' => 'dripicons-tag', 'label' => __('db.Brand')],
         ['key' => 'unit', 'permission' => 'unit', 'route' => 'unit.index', 'icon' => 'dripicons-scale', 'label' => __('db.Unit')],
-        ['key' => 'barcode', 'permission' => 'print_barcode', 'route' => 'product.printBarcode', 'icon' => 'dripicons-print', 'label' => __('db.print_barcode')],
+        ['key' => 'barcode', 'permission' => 'print_barcode', 'route' => 'product.printBarcode', 'icon' => 'dripicons-print', 'label' => (__('db.print_barcode') === 'print_barcode' ? 'Print barcode' : __('db.print_barcode'))],
     ];
     $inventorySections = app(\App\Services\Platform\InventoryNavigation::class)->sections(new \App\Services\Platform\NavigationAccess($role_has_permissions_list ?? null));
 @endphp

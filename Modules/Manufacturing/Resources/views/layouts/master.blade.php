@@ -9,7 +9,8 @@
        {{-- Laravel Mix - CSS File --}}
        {{-- <link rel="stylesheet" href="{{ mix('css/manufacturing.css') }}"> --}}
 
-    </head>
+        @include('backend.partials.display-system')
+</head>
     <body>
         @yield('content')
 

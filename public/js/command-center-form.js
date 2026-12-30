@@ -199,6 +199,7 @@
             $('#hidden-total-cost, #hidden-total-price').val(net.toFixed(4));
             $('#hidden-total-tax').val(totals.total_tax);
             $('#hidden-grand-total').val(totals.grand_total);
+            if (!purchase) form.dispatchEvent(new CustomEvent('zolo:bill-preview', { detail: totals }));
             return { ...data, items: totals.items, grand_total: totals.grand_total };
         });
     }

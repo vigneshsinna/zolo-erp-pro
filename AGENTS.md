@@ -151,6 +151,10 @@ zolo-erp-pro/
 - **Web Routes:** Dot-notation lowercase for named routes (e.g., `route('accounting.general_ledger')`, `route('ai.workspace')`).
 - **API Endpoints:** Plural nouns under versioned prefix (e.g., `POST /api/v1/ai/threads`, `POST /api/v1/ai/chat`).
 
+### Frontend maintenance
+
+Before frontend changes, read and apply [.agents/skills/zoloerp-design-system/SKILL.md](.agents/skills/zoloerp-design-system/SKILL.md). Follow [the global design system](docs/design-system.md) and [component guidelines](docs/component-guidelines.md) across every module. Reuse Royal Plum and Deep Teal tokens, shared components, keyboard conventions, accessible states, density and responsive behavior. Verify Sales Billing and Fast Order Sheet with Playwright alongside affected screens. Preserve business logic.
+
 ### 4.4 Strict UI Architecture Rule: Zero Novel AI UI Designs — Reuse Existing ERP Design System Exclusively
 - **Mandate:** Default, bespoke, or novel "AI UI designs" (such as custom colored left-border metric cards, floating cards, unstandardized widget layouts, invented border colors, or novel card components) are **STRICTLY RESTRICTED AND FORBIDDEN**.
 - **Core Principle: 100% Reuse of Existing zoloERP Design Patterns:**

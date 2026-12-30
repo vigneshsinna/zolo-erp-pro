@@ -59,6 +59,14 @@
 </script>
 <div id="comm-progress-bar"></div>
 
+<dialog class="z-dialog" id="z-invoice" aria-labelledby="z-invoice-title">
+    <form method="dialog">
+        <h2 id="z-invoice-title">Bill summary</h2>
+        <p>Current bill values. Use Review to confirm totals with the server.</p>
+        <dl class="z-money-list"></dl>
+        <button class="btn btn-primary">Close</button>
+    </form>
+</dialog>
 <section class="commercial-workspace-view">
 @include('backend.partials.command-center-nav', ['kind' => 'sale', 'showFieldCustomizer' => request('orders') != 1 && request('view') !== 'orders'])
     <!-- 2-Column Command Center Grid: Main Entry Workspace + Side Bill List Panel -->
@@ -117,7 +125,7 @@
                 ])
 
                 <!-- 2. Primary Document Fields (Customizable Header Rows + Inline Warranty & End-User Capture) -->
-                <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1" data-bill-fields-container="sale">
+                <div class="desk-card doc-primary-fields compact-fields has-field-customization mb-1" data-bill-fields-container="sale" id="z-bill-fields">
                     <!-- Compact Row 1: Bill No, Customer PO, Dates, Party & Inline Info -->
                     <div class="fields-compact-row doc-row-a">
                         <div class="field-compact-item u-w-140px u-shrink-0" data-bill-field="reference_no" data-bill-field-label="Our Bill No" data-bill-group="Document & Party">

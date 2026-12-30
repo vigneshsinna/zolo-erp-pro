@@ -8,7 +8,7 @@
         // Only the first list read for this exact Sales editor can be shared.
         // Version checks, saves, deletes, individual reads and retries use native transport.
         const source = host.lensDraftSource;
-        if (source && source.scope === config.billScope) {
+        if (source && source.scope === config.sheetScope) {
             let consumed = false;
             window.jQuery.ajaxTransport("+json", (options) => {
                 if (
@@ -98,6 +98,34 @@
         // Share one pristine same-origin response for this sheet only. Never
         // serialize the live document, which may contain edits or linked items.
         let template;
+        const scope = config.sheetScope;
+        const recoveryKey = "ld.sheet." + scope;
+        // Store presentation only. Bills and their versions always come from the workspace.
+        let recovery, exited = false;
+        try {
+            if (performance.getEntriesByType("navigation")[0]?.type === "reload" &&
+                !params.size && !location.hash) {
+                recovery = JSON.parse(sessionStorage.getItem(recoveryKey));
+            }
+            sessionStorage.removeItem(recoveryKey);
+        } catch { /* Storage can be unavailable. */ }
+        window.addEventListener("beforeunload", event => {
+            if (!dialog.open || exited) return;
+            if ([...rows].some(row => row.busy || row.ws?.isDirty())) {
+                event.preventDefault();
+                event.returnValue = true;
+            }
+        });
+        window.addEventListener("pagehide", () => {
+            if (!dialog.open || exited || !scope) return;
+            try {
+                sessionStorage.setItem(recoveryKey, JSON.stringify({
+                    count: rows.size,
+                    expanded: [...rows].filter(r => r.el.classList.contains("ld-open"))
+                        .map(r => String(r.ws?.activeDraftId() || r.draft || "blank-" + r.number)),
+                }));
+            } catch { /* The ERP still owns draft persistence. */ }
+        });
         const draftUrl = new URL(ws.adapter.baseUrl + "/drafts", location.href);
         // Fetch once per visible group, concurrently with the form. Keep no
         // draft data in browser storage. Later groups request current versions.
@@ -129,6 +157,7 @@
             if (source.origin !== location.origin)
                 throw Error("Invalid Sales origin");
             const response = await fetch(source, {
+                headers: { "X-LensDesk-Editor": scope },
                 redirect: "error",
                 cache: "no-store",
             });
@@ -138,7 +167,7 @@
             )
                 throw Error("Sales unavailable");
             const html = await response.text();
-            if (!html.includes('data-bill-scope="' + config.billScope + '"'))
+            if (!html.includes('data-sheet-scope="' + scope + '"'))
                 throw Error("Sales context changed");
             return html;
         }
@@ -231,6 +260,17 @@
                 };
             }
         }
+        // Start the isolated form request on intent, never on ordinary Sales navigation.
+        const warm = () => {
+            if (template || dialog.open || byId("edit-sale-id")?.value) return;
+            const pending = template = loadForm();
+            pending.catch(() => { if (template === pending) template = null; });
+            setTimeout(() => {
+                if (!dialog.open && template === pending) template = null;
+            }, 15000);
+        };
+        launch.addEventListener("pointerenter", warm);
+        launch.addEventListener("focus", warm);
         async function open() {
             if (dialog.open || launch.disabled) return;
             if (
@@ -260,7 +300,8 @@
                         Number(a.draftId === current)
                 );
                 for (const tab of saved) append(tab);
-                while (rows.size < Math.min(max, 2)) append();
+                const count = Number.isInteger(recovery?.count) ? recovery.count : 2;
+                while (rows.size < Math.min(max, Math.max(2, count))) append();
             } finally {
                 launch.disabled = false;
             }
@@ -288,6 +329,7 @@
                     }
                 }
                 ws.leave();
+                exited = true;
                 location.assign(config.sales);
             } finally {
                 list.inert = false;
@@ -382,7 +424,7 @@
                 if (!d) return unavailable();
                 const script = d.querySelector("script[data-bill-scope]");
                 if (
-                    script?.dataset.billScope !== config.billScope ||
+                    script?.dataset.sheetScope !== scope ||
                     !d.getElementById("sale-entry-form")
                 )
                     return unavailable();
@@ -410,6 +452,15 @@
                     d.body.classList.add("ld-sheet-bill", "ld-desk-focus");
                     update();
                     const jq = w.jQuery;
+                    // Bootstrap's automatic size uses the short iframe viewport.
+                    // Bound the list instead and let the frame follow the menu.
+                    jq(bill).find("select.selectpicker").each(function () {
+                        const picker = jq(this).data("selectpicker");
+                        if (!picker) return;
+                        picker.options.size = 6;
+                        picker.options.dropupAuto = false;
+                    });
+                    jq(d).on("shown.bs.select hidden.bs.select", () => row.fit?.());
                     row.apply = () => {
                         for (const [id, value] of Object.entries(row.initial)) {
                             const field = get(id);
@@ -465,14 +516,16 @@
                     frame.inert = false;
                     loading.hidden = true;
                     details.disabled = false;
+                    if (recovery?.expanded?.includes(String(row.draft || "blank-" + number)))
+                        expand(true);
                     const resize = () => {
                         const full = !!d.querySelector(
                             "dialog[open],.modal.show,.modal.in,.swal2-container,.modal-backdrop"
                         );
                         el.classList.toggle("ld-overlay", full);
                         if (full) return;
-                        const popup = jq(
-                            ".dropdown-menu:visible, .ui-autocomplete:visible"
+                        let popup = jq(
+                            ".dropdown-menu:not(.inner):visible, .ui-autocomplete:visible"
                         )
                             .toArray()
                             .reduce(
@@ -485,6 +538,17 @@
                                     ),
                                 0
                             );
+                        // Popper can initially shift the list over the button in
+                        // a short viewport. Reserve space for its natural placement.
+                        for (const toggle of bill.querySelectorAll(
+                            '.bootstrap-select > button[aria-expanded="true"]'
+                        )) {
+                            const menu = jq(toggle.parentElement.querySelector("select"))
+                                .data("selectpicker")?.$menu?.[0];
+                            if (menu?.offsetHeight)
+                                popup = Math.max(popup, Math.ceil(toggle.getBoundingClientRect().bottom)
+                                    + menu.offsetHeight + 12);
+                        }
                         const overrides = defaults.filter(
                             (id) =>
                                 get(id) &&
@@ -591,7 +655,7 @@
             row.start = async (data) => {
                 loading.classList.add("ld-starting");
                 frame.lensDraftSource = {
-                    scope: config.billScope,
+                    scope,
                     url: draftUrl.href,
                     data,
                 };
@@ -623,6 +687,7 @@
             list.append(el);
             if (scroll) el.scrollIntoView({ block: "nearest" });
         }
+        if (recovery && !ws.isDirty() && ws.adapter.empty(ws.snapshot())) open();
     }
     if (window.zoloDocumentWorkspace?.ready) mount();
     else

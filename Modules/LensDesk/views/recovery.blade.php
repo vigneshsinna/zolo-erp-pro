@@ -25,7 +25,7 @@
         data-settings="{{ route('settings.gst') }}" data-dues="{{ route('dues.settle') }}" data-batch="{{ route('dues.batchSettle') }}"
         data-mappings="{{ route('accounting.semantic-mappings') }}"
         data-delivery="{{ route('lensdesk.gst.delivery') }}"
-        data-bill-scope="{{ $billScope ?? '' }}" data-today="{{ today()->toDateString() }}">
+        data-sheet-scope="{{ $sheetScope ?? '' }}" data-bill-scope="{{ $billScope ?? '' }}" data-today="{{ today()->toDateString() }}">
 {!! file_get_contents(base_path('Modules/LensDesk/js/recovery.js')) !!}
 {!! file_get_contents(base_path('Modules/LensDesk/js/workspace.js')) !!}
 {!! file_get_contents(base_path('Modules/LensDesk/js/billing.js')) !!}

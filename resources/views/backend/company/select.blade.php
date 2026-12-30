@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="{{ versioned_asset('css/company-picker.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('css/field-help.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('css/zolo-components.css') }}">
+    @include('backend.partials.display-system')
 </head>
 <body class="cp-body {{ $theme === 'dark' ? 'dark-mode' : '' }}">
 <header class="cp-top">

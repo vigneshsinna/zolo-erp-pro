@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="{{ versioned_asset('css/zolo-tokens.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('css/zolo-components.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('css/pages/developer.css') }}">
+    @include('backend.partials.display-system')
 </head>
 <body class="dev-blocked-page">
     <main class="dev-blocked-card" role="alert">

@@ -1,0 +1,1416 @@
+Method,URI,Name,Action,Review group
+GET|HEAD,/,,App\Http\Controllers\HomeController@index,GET screen or data
+POST,_ignition/execute-solution,ignition.executeSolution,Spatie\LaravelIgnition\Http\Controllers\ExecuteSolutionController,Write or action
+GET|HEAD,_ignition/health-check,ignition.healthCheck,Spatie\LaravelIgnition\Http\Controllers\HealthCheckController,GET screen or data
+POST,_ignition/update-config,ignition.updateConfig,Spatie\LaravelIgnition\Http\Controllers\UpdateConfigController,Write or action
+POST,account-statement,accounts.statement,App\Http\Controllers\AccountsController@accountStatement,Write or action
+GET|HEAD,accounting/ageing,accounting.ageing,App\Http\Controllers\Accounting\VoucherController@ageing,GET screen or data
+POST,accounting/allocations,accounting.allocations.store,App\Http\Controllers\Accounting\VoucherController@allocate,Write or action
+POST,accounting/allocations/{id}/reverse,accounting.allocations.reverse,App\Http\Controllers\Accounting\VoucherController@reverseAllocation,Write or action
+GET|HEAD,accounting/balance-sheet,accounting.balance-sheet,App\Http\Controllers\Accounting\FinancialReportController@balanceSheet,GET screen or data
+GET|HEAD,accounting/cash-book,accounting.cash-book,App\Http\Controllers\Accounting\VoucherController@book,GET screen or data
+GET|HEAD,accounting/cash-flow-statement,accounting.cash-flow,App\Http\Controllers\Accounting\FinancialReportController@cashFlowStatement,GET screen or data
+GET|HEAD,accounting/chart-of-accounts,accounting.coa,App\Http\Controllers\Accounting\ChartOfAccountsController@index,GET screen or data
+POST,accounting/chart-of-accounts,accounting.coa.store,App\Http\Controllers\Accounting\ChartOfAccountsController@store,Write or action
+PUT,accounting/chart-of-accounts/{id},accounting.coa.update,App\Http\Controllers\Accounting\ChartOfAccountsController@update,Write or action
+DELETE,accounting/chart-of-accounts/{id},accounting.coa.destroy,App\Http\Controllers\Accounting\ChartOfAccountsController@destroy,Write or action
+POST,accounting/collection-preview,accounting.collections.preview,App\Http\Controllers\Accounting\CollectionController@preview,Write or action
+GET|HEAD,accounting/collections,accounting.collections,App\Http\Controllers\Accounting\CollectionController@index,GET screen or data
+POST,accounting/collections,accounting.collections.store,App\Http\Controllers\Accounting\CollectionController@store,Write or action
+PUT,accounting/collections/{id},accounting.collections.update,App\Http\Controllers\Accounting\CollectionController@update,Write or action
+GET|HEAD,accounting/day-book,accounting.day-book,App\Http\Controllers\Accounting\VoucherController@book,GET screen or data
+GET|HEAD,accounting/general-ledger,accounting.general-ledger,App\Http\Controllers\Accounting\FinancialReportController@generalLedger,GET screen or data
+GET|HEAD,accounting/inventory-close,accounting.inventory-close,App\Http\Controllers\Accounting\PeriodicInventoryCloseController@index,GET screen or data
+POST,accounting/inventory-close,accounting.inventory-close.store,App\Http\Controllers\Accounting\PeriodicInventoryCloseController@postClose,Write or action
+POST,accounting/inventory-close/post,accounting.inventory-close.post,App\Http\Controllers\Accounting\PeriodicInventoryCloseController@postClose,Write or action
+GET|HEAD,accounting/journal-entries,accounting.journal-entries,App\Http\Controllers\Accounting\JournalEntryController@index,GET screen or data
+POST,accounting/journal-entries,accounting.journal-entries.store,App\Http\Controllers\Accounting\JournalEntryController@store,Write or action
+GET|HEAD,accounting/journal-entries/{id},accounting.journal-entries.show,App\Http\Controllers\Accounting\JournalEntryController@show,GET screen or data
+POST,accounting/journal-entries/{id}/reverse,accounting.journal.reverse,App\Http\Controllers\Accounting\VoucherController@reverse,Write or action
+GET|HEAD,accounting/monthly-ledger/{id},accounting.monthly-ledger,App\Http\Controllers\Accounting\VoucherController@monthly,GET screen or data
+GET|HEAD,accounting/open-items,accounting.open-items,App\Http\Controllers\Accounting\VoucherController@openItems,GET screen or data
+POST,accounting/period,accounting.period,App\Http\Controllers\Accounting\VoucherController@period,Write or action
+GET|HEAD,accounting/profit-loss,accounting.profit-loss,App\Http\Controllers\Accounting\FinancialReportController@profitLoss,GET screen or data
+GET|HEAD,accounting/semantic-account-mappings,accounting.semantic-mappings,App\Http\Controllers\Accounting\SemanticMappingController@index,GET screen or data
+POST,accounting/semantic-account-mappings,accounting.semantic-mappings.store,App\Http\Controllers\Accounting\SemanticMappingController@update,Write or action
+POST,accounting/semantic-account-mappings/update,accounting.semantic-mappings.update,App\Http\Controllers\Accounting\SemanticMappingController@update,Write or action
+POST,accounting/settlement-accounts/{id}/link,accounting.settlement-accounts.link,App\Http\Controllers\Accounting\VoucherController@linkAccount,Write or action
+GET|HEAD,accounting/trial-balance,accounting.trial-balance,App\Http\Controllers\Accounting\FinancialReportController@trialBalance,GET screen or data
+GET|HEAD,accounting/voucher/entry,accounting.voucher.entry,App\Http\Controllers\Accounting\JournalEntryController@voucherEntry,GET screen or data
+POST,accounting/voucher/inline-account,accounting.voucher.inline-account,App\Http\Controllers\Accounting\JournalEntryController@inlineAccount,Write or action
+GET|HEAD,accounting/voucher/next-number,accounting.voucher.next-number,App\Http\Controllers\Accounting\JournalEntryController@nextVoucherNumber,GET screen or data
+GET|HEAD,accounting/vouchers,accounting.vouchers,App\Http\Controllers\Accounting\VoucherController@index,GET screen or data
+POST,accounting/vouchers,accounting.vouchers.store,App\Http\Controllers\Accounting\VoucherController@store,Write or action
+GET|HEAD,accounting/vouchers/{id},accounting.vouchers.show,App\Http\Controllers\Accounting\VoucherController@show,GET screen or data
+GET|HEAD,accounts,accounts.index,App\Http\Controllers\AccountsController@index,GET screen or data
+POST,accounts,accounts.store,App\Http\Controllers\AccountsController@store,Write or action
+GET|HEAD,accounts/all,account.all,App\Http\Controllers\AccountsController@accountsAll,GET screen or data
+GET|HEAD,accounts/create,accounts.create,App\Http\Controllers\AccountsController@create,GET screen or data
+GET|HEAD,accounts/{account},accounts.show,App\Http\Controllers\AccountsController@show,GET screen or data
+PUT|PATCH,accounts/{account},accounts.update,App\Http\Controllers\AccountsController@update,Write or action
+DELETE,accounts/{account},accounts.destroy,App\Http\Controllers\AccountsController@destroy,Write or action
+GET|HEAD,accounts/{account}/edit,accounts.edit,App\Http\Controllers\AccountsController@edit,GET screen or data
+GET|HEAD,addon-list,,App\Http\Controllers\HomeController@addonList,GET screen or data
+POST,addon/toggle,addon.toggle,App\Http\Controllers\HomeController@addonToggle,Write or action
+GET|HEAD,agent,agent.index,App\Http\Controllers\AgentController@index,GET screen or data
+POST,agent,agent.store,App\Http\Controllers\AgentController@store,Write or action
+GET|HEAD,agent/create,agent.create,App\Http\Controllers\AgentController@create,GET screen or data
+GET|HEAD,agent/{agent},agent.show,App\Http\Controllers\AgentController@show,GET screen or data
+PUT|PATCH,agent/{agent},agent.update,App\Http\Controllers\AgentController@update,Write or action
+DELETE,agent/{agent},agent.destroy,App\Http\Controllers\AgentController@destroy,Write or action
+GET|HEAD,agent/{agent}/edit,agent.edit,App\Http\Controllers\AgentController@edit,GET screen or data
+GET|HEAD,ai,ai.workspace,App\Http\Controllers\Ai\AiWorkspaceController@index,GET screen or data
+GET|HEAD,ai/action-review,ai.actions.review,App\Http\Controllers\Ai\ActionReviewCenterController@index,GET screen or data
+POST,ai/chat,ai.chat,App\Http\Controllers\Api\V1\AiChatController@chat,Write or action
+POST,ai/chat/stream,ai.chat.stream,App\Http\Controllers\Api\V1\AiChatController@stream,Write or action
+GET|HEAD,ai/credits/balance,ai.credits.balance,App\Http\Controllers\Api\V1\AiCreditController@balance,GET screen or data
+GET|HEAD,ai/credits/estimate,ai.credits.estimate,App\Http\Controllers\Api\V1\AiCreditController@estimate,GET screen or data
+GET|HEAD,ai/credits/packs,ai.credits.packs,App\Http\Controllers\Api\V1\AiCreditController@packs,GET screen or data
+POST,ai/credits/topup-orders,ai.credits.topup-orders,App\Http\Controllers\Api\V1\AiCreditController@createTopupOrder,Write or action
+GET|HEAD,ai/credits/usage,ai.credits.usage,App\Http\Controllers\Api\V1\AiCreditController@usage,GET screen or data
+POST,ai/documents,ai.,App\Http\Controllers\Api\V1\AiDocumentController@upload,Write or action
+GET|HEAD,ai/documents-workspace,ai.,App\Http\Controllers\Api\V1\AiDocumentController@workspace,GET screen or data
+GET|HEAD,ai/documents/{id},ai.,App\Http\Controllers\Api\V1\AiDocumentController@show,GET screen or data
+DELETE,ai/documents/{id},ai.,App\Http\Controllers\Api\V1\AiDocumentController@revoke,Write or action
+POST,ai/documents/{id}/approve-knowledge,ai.,App\Http\Controllers\Api\V1\AiDocumentController@approveKnowledge,Write or action
+POST,ai/documents/{id}/process,ai.,App\Http\Controllers\Api\V1\AiDocumentController@process,Write or action
+GET|HEAD,ai/documents/{type}/{id}/pdf,ai.documents.pdf,App\Http\Controllers\Api\V1\AiChatController@downloadDocumentPdf,Output candidate
+GET|HEAD,ai/entity-lookup,ai.entity-lookup,App\Http\Controllers\Api\V1\AiEntityLookupController@index,GET screen or data
+GET|HEAD,ai/entity-options,ai.entity-options,App\Http\Controllers\Api\V1\AiEntityLookupController@index,GET screen or data
+POST,ai/knowledge/search,ai.,App\Http\Controllers\Api\V1\AiDocumentController@search,Write or action
+POST,ai/media,ai.media.store,App\Http\Controllers\Api\V1\AiMediaController@store,Write or action
+POST,ai/media/prepare,ai.media.prepare,App\Http\Controllers\Api\V1\AiMediaController@prepare,Write or action
+GET|HEAD,ai/media/processing-tasks,ai.media.processing-tasks.index,App\Http\Controllers\Api\V1\AiMediaController@listProcessingTasks,GET screen or data
+POST,ai/media/processing-tasks,ai.media.processing-tasks.store,App\Http\Controllers\Api\V1\AiMediaController@createProcessingTask,Write or action
+GET|HEAD,ai/media/processing-tasks/{taskId},ai.media.processing-tasks.show,App\Http\Controllers\Api\V1\AiMediaController@showProcessingTask,GET screen or data
+POST,ai/media/processing-tasks/{taskId}/cancel,ai.media.processing-tasks.cancel,App\Http\Controllers\Api\V1\AiMediaController@cancelProcessingTask,Write or action
+POST,ai/media/processing-tasks/{taskId}/retry,ai.media.processing-tasks.retry,App\Http\Controllers\Api\V1\AiMediaController@retryProcessingTask,Write or action
+GET|HEAD,ai/media/{id},ai.media.show,App\Http\Controllers\Api\V1\AiMediaController@show,GET screen or data
+DELETE,ai/media/{id},ai.media.destroy,App\Http\Controllers\Api\V1\AiMediaController@destroy,Write or action
+POST,ai/media/{id}/confirm,ai.media.confirm,App\Http\Controllers\Api\V1\AiMediaController@confirm,Write or action
+POST,ai/media/{id}/extract,ai.media.extract,App\Http\Controllers\Api\V1\AiMediaController@extract,Write or action
+GET|HEAD,ai/media/{id}/extraction,ai.media.extraction,App\Http\Controllers\Api\V1\AiMediaController@extraction,GET screen or data
+PATCH,ai/media/{id}/extraction,ai.media.extraction.update,App\Http\Controllers\Api\V1\AiMediaController@updateExtraction,Write or action
+POST,ai/media/{id}/handoff,ai.media.handoff,App\Http\Controllers\Api\V1\AiMediaController@handoff,Write or action
+POST,ai/media/{id}/prepare,ai.media.prepare-existing,App\Http\Controllers\Api\V1\AiMediaController@prepareExisting,Write or action
+GET|HEAD,ai/media/{id}/preview,ai.media.preview,App\Http\Controllers\Api\V1\AiMediaController@preview,GET screen or data
+GET|HEAD,ai/monitoring,ai.monitoring,App\Http\Controllers\Api\V1\AiChatController@monitoring,GET screen or data
+POST,ai/opening-imports/preview,ai.,App\Ai\Imports\OpeningImportController@preview,Write or action
+GET|HEAD,ai/operations,ai.operations,App\Http\Controllers\Ai\AiOperationsController@index,GET screen or data
+GET|HEAD,ai/operations/builder,ai.builder.index,App\Http\Controllers\Ai\AiAutomationBuilderController@index,GET screen or data
+POST,ai/operations/builder,ai.builder.store,App\Http\Controllers\Ai\AiAutomationBuilderController@store,Write or action
+GET|HEAD,ai/operations/builder/catalog,ai.builder.catalog,App\Http\Controllers\Ai\AiAutomationBuilderController@catalog,GET screen or data
+POST,ai/operations/builder/{id}/cancel,ai.builder.cancel,App\Http\Controllers\Ai\AiAutomationBuilderController@cancel,Write or action
+GET|HEAD,ai/operations/builder/{id}/runs,ai.builder.runs,App\Http\Controllers\Ai\AiAutomationBuilderController@runs,GET screen or data
+GET|HEAD,ai/operations/events,ai.events.index,App\Http\Controllers\Ai\AiEventInboxController@index,GET screen or data
+GET|HEAD,ai/operations/exceptions,ai.exceptions.index,App\Http\Controllers\Ai\AiExceptionTriageController@index,GET screen or data
+GET|HEAD,ai/operations/performance,ai.performance.index,App\Http\Controllers\Ai\AiAutomationPerformanceController@index,GET screen or data
+POST,ai/operations/performance/reviews,ai.performance.review,App\Http\Controllers\Ai\AiAutomationPerformanceController@review,Write or action
+GET|HEAD,ai/operations/policies,ai.autonomy.index,App\Http\Controllers\Ai\AiAutonomyPolicyController@index,GET screen or data
+POST,ai/operations/policies/{actionKey},ai.autonomy.store,App\Http\Controllers\Ai\AiAutonomyPolicyController@store,Write or action
+GET|HEAD,ai/operations/reversals,ai.reversals.index,App\Http\Controllers\Ai\AiReversalReviewController@index,GET screen or data
+POST,ai/operations/reversals,ai.reversals.store,App\Http\Controllers\Ai\AiReversalReviewController@store,Write or action
+POST,ai/product-imports,ai.,App\Http\Controllers\Api\V1\AiDocumentController@previewImport,Write or action
+GET|HEAD,ai/product-imports/{id},ai.,App\Http\Controllers\Api\V1\AiDocumentController@showImport,GET screen or data
+POST,ai/product-imports/{id}/commit,ai.,App\Http\Controllers\Api\V1\AiDocumentController@commitImport,Write or action
+GET|HEAD,ai/product-imports/{id}/errors,ai.,App\Http\Controllers\Api\V1\AiDocumentController@importErrors,GET screen or data
+GET|HEAD,ai/proposals,ai.proposals.index,App\Http\Controllers\Api\V1\AiChatController@proposals,GET screen or data
+POST,ai/proposals,ai.proposals.store,App\Http\Controllers\Api\V1\AiChatController@propose,Write or action
+POST,ai/proposals/{id}/approve,ai.proposals.approve,App\Http\Controllers\Api\V1\AiChatController@approveProposal,Write or action
+POST,ai/proposals/{id}/change-request,ai.proposals.change-request,App\Http\Controllers\Api\V1\AiChatController@changeRequest,Write or action
+POST,ai/proposals/{id}/execute-async,ai.actions.execute-async,App\Ai\Infrastructure\AsyncActionController@execute,Write or action
+GET|HEAD,ai/proposals/{id}/execution,ai.actions.execution,App\Ai\Infrastructure\AsyncActionController@status,GET screen or data
+GET|HEAD,ai/proposals/{id}/pdf,ai.proposals.pdf,App\Http\Controllers\Api\V1\AiChatController@downloadProposalPdf,Output candidate
+POST,ai/proposals/{id}/reject,ai.proposals.reject,App\Http\Controllers\Api\V1\AiChatController@rejectProposal,Write or action
+GET|HEAD,ai/schedules,ai.schedules.index,App\Ai\Scheduling\ScheduledRuleController@index,GET screen or data
+POST,ai/schedules,ai.schedules.store,App\Ai\Scheduling\ScheduledRuleController@store,Write or action
+POST,ai/schedules/{id}/cancel,ai.schedules.cancel,App\Ai\Scheduling\ScheduledRuleController@cancel,Write or action
+GET|HEAD,ai/schedules/{id}/runs,ai.schedules.runs,App\Ai\Scheduling\ScheduledRuleController@runs,GET screen or data
+GET|HEAD,ai/settings,ai.settings,App\Http\Controllers\Api\V1\AiChatController@settings,GET screen or data
+GET|HEAD,ai/threads,ai.threads.index,App\Http\Controllers\Api\V1\AiChatController@threads,GET screen or data
+POST,ai/threads,ai.threads.store,App\Http\Controllers\Api\V1\AiChatController@createThread,Write or action
+GET|HEAD,ai/threads/{id},ai.threads.show,App\Http\Controllers\Api\V1\AiChatController@showThread,GET screen or data
+POST,ai/workflow-tasks,ai.workflow-tasks.store,App\Http\Controllers\Api\V1\AiWorkflowTaskController@store,Write or action
+GET|HEAD,ai/workflow-tasks/{id},ai.workflow-tasks.show,App\Http\Controllers\Api\V1\AiWorkflowTaskController@show,GET screen or data
+POST,ai/workflow-tasks/{id}/cancel,ai.workflow-tasks.cancel,App\Http\Controllers\Api\V1\AiWorkflowTaskController@cancel,Write or action
+POST,ai/workflow-tasks/{id}/dependent-masters/approve-and-execute,ai.workflow-tasks.dependent-masters.approve-and-execute,App\Http\Controllers\Api\V1\AiWorkflowTaskController@approveAndExecuteDependentMaster,Write or action
+POST,ai/workflow-tasks/{id}/dependent-masters/preview,ai.workflow-tasks.dependent-masters.preview,App\Http\Controllers\Api\V1\AiWorkflowTaskController@previewDependentMaster,Write or action
+POST,ai/workflow-tasks/{id}/dependent-masters/spawn,ai.workflow-tasks.dependent-masters.spawn,App\Http\Controllers\Api\V1\AiWorkflowTaskController@spawnDependentMaster,Write or action
+PATCH,ai/workflow-tasks/{id}/inputs,ai.workflow-tasks.update-inputs,App\Http\Controllers\Api\V1\AiWorkflowTaskController@updateInputs,Write or action
+POST,ai/workflow-tasks/{id}/prepare-proposal,ai.workflow-tasks.prepare-proposal,App\Http\Controllers\Api\V1\AiWorkflowTaskController@prepareProposal,Write or action
+POST,api-install,api.install,App\Http\Controllers\AddonInstallController@apiInstall,Write or action
+GET|HEAD,api/manufacturing,,Closure,API
+GET|HEAD,api/v1/accounting/ageing,api.v1.accounting.ageing,App\Http\Controllers\Accounting\VoucherController@ageing,API
+POST,api/v1/accounting/allocations,api.v1.accounting.allocations.store,App\Http\Controllers\Accounting\VoucherController@allocate,API
+POST,api/v1/accounting/allocations/{id}/reverse,api.v1.accounting.allocations.reverse,App\Http\Controllers\Accounting\VoucherController@reverseAllocation,API
+GET|HEAD,api/v1/accounting/balance-sheet,api.v1.accounting.balance-sheet,App\Http\Controllers\Api\V1\AccountingApiController@balanceSheet,API
+GET|HEAD,api/v1/accounting/cash-book,api.v1.accounting.cash-book,App\Http\Controllers\Accounting\VoucherController@book,API
+GET|HEAD,api/v1/accounting/chart-of-accounts,api.v1.accounting.coa,App\Http\Controllers\Api\V1\AccountingApiController@chartOfAccounts,API
+POST,api/v1/accounting/collection-preview,api.v1.accounting.collections.preview,App\Http\Controllers\Accounting\CollectionController@preview,API
+GET|HEAD,api/v1/accounting/collections,api.v1.accounting.collections,App\Http\Controllers\Accounting\CollectionController@index,API
+POST,api/v1/accounting/collections,api.v1.accounting.collections.store,App\Http\Controllers\Accounting\CollectionController@store,API
+PUT,api/v1/accounting/collections/{id},api.v1.accounting.collections.update,App\Http\Controllers\Accounting\CollectionController@update,API
+GET|HEAD,api/v1/accounting/day-book,api.v1.accounting.day-book,App\Http\Controllers\Accounting\VoucherController@book,API
+GET|HEAD,api/v1/accounting/general-ledger/{id},api.v1.accounting.gl,App\Http\Controllers\Api\V1\AccountingApiController@generalLedger,API
+POST,api/v1/accounting/journal-entries,api.v1.accounting.journal-entry.store,App\Http\Controllers\Api\V1\AccountingApiController@storeJournalEntry,API
+POST,api/v1/accounting/journal-entries/{id}/reverse,api.v1.accounting.journal.reverse,App\Http\Controllers\Accounting\VoucherController@reverse,API
+GET|HEAD,api/v1/accounting/monthly-ledger/{id},api.v1.accounting.monthly-ledger,App\Http\Controllers\Accounting\VoucherController@monthly,API
+GET|HEAD,api/v1/accounting/open-items,api.v1.accounting.open-items,App\Http\Controllers\Accounting\VoucherController@openItems,API
+POST,api/v1/accounting/period,api.v1.accounting.period,App\Http\Controllers\Accounting\VoucherController@period,API
+GET|HEAD,api/v1/accounting/profit-and-loss,api.v1.accounting.pnl,App\Http\Controllers\Api\V1\AccountingApiController@profitAndLoss,API
+GET|HEAD,api/v1/accounting/trial-balance,api.v1.accounting.trial-balance,App\Http\Controllers\Api\V1\AccountingApiController@trialBalance,API
+POST,api/v1/accounting/vouchers,api.v1.accounting.vouchers.store,App\Http\Controllers\Accounting\VoucherController@store,API
+GET|HEAD,api/v1/addons/status,api.v1.addons.status,App\Http\Controllers\Api\V1\AddonApiController@status,API
+GET|HEAD,api/v1/ai/business-workflows,api.v1.ai.business-workflows.index,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@index,API
+POST,api/v1/ai/business-workflows,api.v1.ai.business-workflows.store,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@store,API
+GET|HEAD,api/v1/ai/business-workflows/definitions/{processId},api.v1.ai.business-workflows.preview,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@preview,API
+GET|HEAD,api/v1/ai/business-workflows/metrics,api.v1.ai.business-workflows.metrics,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@metrics,API
+GET|HEAD,api/v1/ai/business-workflows/{id},api.v1.ai.business-workflows.show,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@show,API
+POST,api/v1/ai/business-workflows/{id}/cancel,api.v1.ai.business-workflows.cancel,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@cancel,API
+POST,api/v1/ai/business-workflows/{id}/clarify,api.v1.ai.business-workflows.clarify,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@clarify,API
+PATCH,api/v1/ai/business-workflows/{id}/facts,api.v1.ai.business-workflows.correct,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@correct,API
+POST,api/v1/ai/business-workflows/{id}/link-proposal,api.v1.ai.business-workflows.link-proposal,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@linkProposal,API
+POST,api/v1/ai/business-workflows/{id}/pause,api.v1.ai.business-workflows.pause,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@pause,API
+POST,api/v1/ai/business-workflows/{id}/reconcile,api.v1.ai.business-workflows.reconcile,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@reconcile,API
+POST,api/v1/ai/business-workflows/{id}/resume,api.v1.ai.business-workflows.resume,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@resume,API
+POST,api/v1/ai/business-workflows/{id}/validate,api.v1.ai.business-workflows.validate,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@validateStep,API
+POST,api/v1/ai/business-workflows/{id}/verify-event,api.v1.ai.business-workflows.verify-event,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@verifyEvent,API
+POST,api/v1/ai/business-workflows/{id}/verify-return,api.v1.ai.business-workflows.verify-return,App\Http\Controllers\Api\V1\AiBusinessWorkflowController@verifyReturn,API
+GET|HEAD,api/v1/ai/capabilities,api.v1.ai.capabilities.index,App\Http\Controllers\Api\V1\AiCapabilityDiscoveryController@index,API
+POST,api/v1/ai/chat,api.v1.ai.chat,App\Http\Controllers\Api\V1\AiChatController@chat,API
+GET|POST|HEAD,api/v1/ai/chat/stream,api.v1.ai.chat.stream,App\Http\Controllers\Api\V1\AiChatController@stream,API
+GET|HEAD,api/v1/ai/credits/balance,api.v1.ai.credits.balance,App\Http\Controllers\Api\V1\AiCreditController@balance,API
+GET|HEAD,api/v1/ai/credits/estimate,api.v1.ai.credits.estimate,App\Http\Controllers\Api\V1\AiCreditController@estimate,API
+GET|HEAD,api/v1/ai/credits/packs,api.v1.ai.credits.packs,App\Http\Controllers\Api\V1\AiCreditController@packs,API
+POST,api/v1/ai/credits/topup-orders,api.v1.ai.credits.topup-orders,App\Http\Controllers\Api\V1\AiCreditController@createTopupOrder,API
+GET|HEAD,api/v1/ai/credits/usage,api.v1.ai.credits.usage,App\Http\Controllers\Api\V1\AiCreditController@usage,API
+POST,api/v1/ai/documents,,App\Http\Controllers\Api\V1\AiDocumentController@upload,API
+GET|HEAD,api/v1/ai/documents-workspace,,App\Http\Controllers\Api\V1\AiDocumentController@workspace,API
+GET|HEAD,api/v1/ai/documents/{id},,App\Http\Controllers\Api\V1\AiDocumentController@show,API
+DELETE,api/v1/ai/documents/{id},,App\Http\Controllers\Api\V1\AiDocumentController@revoke,API
+POST,api/v1/ai/documents/{id}/approve-knowledge,,App\Http\Controllers\Api\V1\AiDocumentController@approveKnowledge,API
+POST,api/v1/ai/documents/{id}/process,,App\Http\Controllers\Api\V1\AiDocumentController@process,API
+GET|HEAD,api/v1/ai/documents/{type}/{id}/pdf,api.v1.ai.documents.pdf,App\Http\Controllers\Api\V1\AiChatController@downloadDocumentPdf,API
+GET|HEAD,api/v1/ai/entity-lookup,api.v1.ai.entity-lookup,App\Http\Controllers\Api\V1\AiEntityLookupController@index,API
+GET|HEAD,api/v1/ai/entity-options,api.v1.ai.entity-options,App\Http\Controllers\Api\V1\AiEntityOptionsController@index,API
+POST,api/v1/ai/knowledge/search,,App\Http\Controllers\Api\V1\AiDocumentController@search,API
+POST,api/v1/ai/media,api.v1.ai.media.store,App\Http\Controllers\Api\V1\AiMediaController@store,API
+POST,api/v1/ai/media/prepare,api.v1.ai.media.prepare,App\Http\Controllers\Api\V1\AiMediaController@prepare,API
+GET|HEAD,api/v1/ai/media/processing-tasks,api.v1.ai.media.processing-tasks.index,App\Http\Controllers\Api\V1\AiMediaController@listProcessingTasks,API
+POST,api/v1/ai/media/processing-tasks,api.v1.ai.media.processing-tasks.store,App\Http\Controllers\Api\V1\AiMediaController@createProcessingTask,API
+GET|HEAD,api/v1/ai/media/processing-tasks/{taskId},api.v1.ai.media.processing-tasks.show,App\Http\Controllers\Api\V1\AiMediaController@showProcessingTask,API
+POST,api/v1/ai/media/processing-tasks/{taskId}/cancel,api.v1.ai.media.processing-tasks.cancel,App\Http\Controllers\Api\V1\AiMediaController@cancelProcessingTask,API
+POST,api/v1/ai/media/processing-tasks/{taskId}/retry,api.v1.ai.media.processing-tasks.retry,App\Http\Controllers\Api\V1\AiMediaController@retryProcessingTask,API
+GET|HEAD,api/v1/ai/media/{id},api.v1.ai.media.show,App\Http\Controllers\Api\V1\AiMediaController@show,API
+DELETE,api/v1/ai/media/{id},api.v1.ai.media.destroy,App\Http\Controllers\Api\V1\AiMediaController@destroy,API
+POST,api/v1/ai/media/{id}/confirm,api.v1.ai.media.confirm,App\Http\Controllers\Api\V1\AiMediaController@confirm,API
+POST,api/v1/ai/media/{id}/extract,api.v1.ai.media.extract,App\Http\Controllers\Api\V1\AiMediaController@extract,API
+GET|HEAD,api/v1/ai/media/{id}/extraction,api.v1.ai.media.extraction,App\Http\Controllers\Api\V1\AiMediaController@extraction,API
+PATCH,api/v1/ai/media/{id}/extraction,api.v1.ai.media.extraction.update,App\Http\Controllers\Api\V1\AiMediaController@updateExtraction,API
+POST,api/v1/ai/media/{id}/handoff,api.v1.ai.media.handoff,App\Http\Controllers\Api\V1\AiMediaController@handoff,API
+POST,api/v1/ai/media/{id}/prepare,api.v1.ai.media.prepare-existing,App\Http\Controllers\Api\V1\AiMediaController@prepareExisting,API
+GET|HEAD,api/v1/ai/media/{id}/preview,api.v1.ai.media.preview,App\Http\Controllers\Api\V1\AiMediaController@preview,API
+GET|HEAD,api/v1/ai/monitoring,api.v1.ai.monitoring,App\Http\Controllers\Api\V1\AiChatController@monitoring,API
+POST,api/v1/ai/opening-imports/preview,,App\Ai\Imports\OpeningImportController@preview,API
+POST,api/v1/ai/product-imports,,App\Http\Controllers\Api\V1\AiDocumentController@previewImport,API
+GET|HEAD,api/v1/ai/product-imports/{id},,App\Http\Controllers\Api\V1\AiDocumentController@showImport,API
+POST,api/v1/ai/product-imports/{id}/commit,,App\Http\Controllers\Api\V1\AiDocumentController@commitImport,API
+GET|HEAD,api/v1/ai/product-imports/{id}/errors,,App\Http\Controllers\Api\V1\AiDocumentController@importErrors,API
+GET|HEAD,api/v1/ai/proposals,api.v1.ai.proposals.index,App\Http\Controllers\Api\V1\AiChatController@proposals,API
+POST,api/v1/ai/proposals,api.v1.ai.proposals.store,App\Http\Controllers\Api\V1\AiChatController@propose,API
+POST,api/v1/ai/proposals/{id}/approve,api.v1.ai.proposals.approve,App\Http\Controllers\Api\V1\AiChatController@approveProposal,API
+POST,api/v1/ai/proposals/{id}/change-request,api.v1.ai.proposals.change-request,App\Http\Controllers\Api\V1\AiChatController@changeRequest,API
+POST,api/v1/ai/proposals/{id}/execute-async,api.v1.ai.actions.execute-async,App\Ai\Infrastructure\AsyncActionController@execute,API
+GET|HEAD,api/v1/ai/proposals/{id}/execution,api.v1.ai.actions.execution,App\Ai\Infrastructure\AsyncActionController@status,API
+GET|HEAD,api/v1/ai/proposals/{id}/pdf,api.v1.ai.proposals.pdf,App\Http\Controllers\Api\V1\AiChatController@downloadProposalPdf,API
+POST,api/v1/ai/proposals/{id}/reject,api.v1.ai.proposals.reject,App\Http\Controllers\Api\V1\AiChatController@rejectProposal,API
+GET|HEAD,api/v1/ai/schedules,api.v1.ai.schedules.index,App\Ai\Scheduling\ScheduledRuleController@index,API
+POST,api/v1/ai/schedules,api.v1.ai.schedules.store,App\Ai\Scheduling\ScheduledRuleController@store,API
+POST,api/v1/ai/schedules/{id}/cancel,api.v1.ai.schedules.cancel,App\Ai\Scheduling\ScheduledRuleController@cancel,API
+GET|HEAD,api/v1/ai/schedules/{id}/runs,api.v1.ai.schedules.runs,App\Ai\Scheduling\ScheduledRuleController@runs,API
+GET|HEAD,api/v1/ai/settings,api.v1.ai.settings,App\Http\Controllers\Api\V1\AiChatController@settings,API
+POST,api/v1/ai/setup/bootstrap/tasks,api.v1.ai.setup.bootstrap.tasks,App\Http\Controllers\Api\V1\AiSetupBootstrapController@initiateTask,API
+POST,api/v1/ai/setup/bootstrap/tasks/{id}/approve,api.v1.ai.setup.bootstrap.approve,App\Http\Controllers\Api\V1\AiSetupBootstrapController@approve,API
+POST,api/v1/ai/setup/bootstrap/tasks/{id}/change-request,api.v1.ai.setup.bootstrap.change-request,App\Http\Controllers\Api\V1\AiSetupBootstrapController@changeRequest,API
+POST,api/v1/ai/setup/bootstrap/tasks/{id}/preview,api.v1.ai.setup.bootstrap.preview,App\Http\Controllers\Api\V1\AiSetupBootstrapController@preview,API
+GET|HEAD,api/v1/ai/threads,api.v1.ai.threads.index,App\Http\Controllers\Api\V1\AiChatController@threads,API
+POST,api/v1/ai/threads,api.v1.ai.threads.store,App\Http\Controllers\Api\V1\AiChatController@createThread,API
+GET|HEAD,api/v1/ai/threads/{id},api.v1.ai.threads.show,App\Http\Controllers\Api\V1\AiChatController@showThread,API
+POST,api/v1/ai/workflow-tasks,api.v1.ai.workflow-tasks.store,App\Http\Controllers\Api\V1\AiWorkflowTaskController@store,API
+GET|HEAD,api/v1/ai/workflow-tasks/{id},api.v1.ai.workflow-tasks.show,App\Http\Controllers\Api\V1\AiWorkflowTaskController@show,API
+POST,api/v1/ai/workflow-tasks/{id}/cancel,api.v1.ai.workflow-tasks.cancel,App\Http\Controllers\Api\V1\AiWorkflowTaskController@cancel,API
+POST,api/v1/ai/workflow-tasks/{id}/dependent-masters/approve-and-execute,api.v1.ai.workflow-tasks.dependent-masters.approve-and-execute,App\Http\Controllers\Api\V1\AiWorkflowTaskController@approveAndExecuteDependentMaster,API
+POST,api/v1/ai/workflow-tasks/{id}/dependent-masters/preview,api.v1.ai.workflow-tasks.dependent-masters.preview,App\Http\Controllers\Api\V1\AiWorkflowTaskController@previewDependentMaster,API
+POST,api/v1/ai/workflow-tasks/{id}/dependent-masters/spawn,api.v1.ai.workflow-tasks.dependent-masters.spawn,App\Http\Controllers\Api\V1\AiWorkflowTaskController@spawnDependentMaster,API
+PATCH,api/v1/ai/workflow-tasks/{id}/inputs,api.v1.ai.workflow-tasks.update-inputs,App\Http\Controllers\Api\V1\AiWorkflowTaskController@updateInputs,API
+POST,api/v1/ai/workflow-tasks/{id}/prepare-proposal,api.v1.ai.workflow-tasks.prepare-proposal,App\Http\Controllers\Api\V1\AiWorkflowTaskController@prepareProposal,API
+POST,api/v1/auth/login,api.v1.auth.login,App\Http\Controllers\Api\V1\AuthController@login,API
+POST,api/v1/auth/logout,api.v1.auth.logout,App\Http\Controllers\Api\V1\AuthController@logout,API
+GET|HEAD,api/v1/auth/me,api.v1.auth.me,App\Http\Controllers\Api\V1\MeApiController@me,API
+POST,api/v1/billing/webhooks/{provider},api.v1.billing.webhooks,App\Http\Controllers\Api\V1\AiCreditController@webhook,API
+POST,api/v1/cafe/drawer-reconcile,api.v1.cafe.drawer-reconcile,App\Http\Controllers\Api\V1\CafeApiController@reconcileDrawer,API
+GET|HEAD,api/v1/cafe/menu,api.v1.cafe.menu,App\Http\Controllers\Api\V1\CafeApiController@menu,API
+POST,api/v1/cafe/orders,api.v1.cafe.orders,App\Http\Controllers\Api\V1\CafeApiController@storeOrder,API
+POST,api/v1/can-deliveries,api.v1.can-deliveries.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@storeCanDelivery,API
+POST,api/v1/collect-payment,api.v1.collect-payment.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@collectPayment,API
+GET|HEAD,api/v1/companies,,App\Http\Controllers\WorkspaceController@companies,API
+GET|HEAD,api/v1/company-context/capabilities,api.v1.capabilities.index,App\Http\Controllers\Api\V1\CapabilityApiController@index,API
+POST,api/v1/company-context/capabilities/import-legacy,api.v1.capabilities.import,App\Http\Controllers\Api\V1\CapabilityApiController@import,API
+PUT,api/v1/company-context/capabilities/{key},api.v1.capabilities.update,App\Http\Controllers\Api\V1\CapabilityApiController@update,API
+GET|HEAD,api/v1/company-context/document-series,api.v1.document-series.index,App\Http\Controllers\Api\V1\DocumentSeriesApiController@index,API
+POST,api/v1/company-context/document-series,api.v1.document-series.store,App\Http\Controllers\Api\V1\DocumentSeriesApiController@store,API
+GET|HEAD,api/v1/company-context/financial-years,api.v1.company.financial-years.setup,App\Http\Controllers\CompanyFinancialYearController@index,API
+POST,api/v1/company-context/financial-years,api.v1.company.financial-years.store,App\Http\Controllers\CompanyFinancialYearController@store,API
+GET|HEAD,api/v1/company-context/license,api.v1.license.show,App\Http\Controllers\Api\V1\CapabilityApiController@license,API
+POST,api/v1/company-context/profiles/{key},api.v1.capabilities.profile,App\Http\Controllers\Api\V1\CapabilityApiController@profile,API
+GET|HEAD,api/v1/company-context/setup,,App\Http\Controllers\WorkspaceController@setup,API
+PUT,api/v1/company-context/setup/{section},,App\Http\Controllers\WorkspaceController@save,API
+POST,api/v1/compliance/dispatch/{id}/retry,,App\Http\Controllers\ComplianceController@retry,API
+GET|HEAD,api/v1/compliance/documents/{documentKind}/{id},,App\Http\Controllers\ComplianceController@document,API
+POST,api/v1/compliance/documents/{documentKind}/{id}/dispatch,,App\Http\Controllers\ComplianceController@dispatch,API
+GET|HEAD,api/v1/compliance/documents/{documentKind}/{id}/print,,App\Http\Controllers\ComplianceController@printDocument,API
+POST,api/v1/compliance/exchange/{id},,App\Http\Controllers\ComplianceController@exchange,API
+GET|HEAD,api/v1/compliance/gst/export,,App\Http\Controllers\ComplianceController@export,API
+POST,api/v1/compliance/gst/lookup,,App\Http\Controllers\ComplianceController@lookup,API
+GET|HEAD,api/v1/compliance/gst/report,,App\Http\Controllers\ComplianceController@report,API
+GET|HEAD,api/v1/compliance/returns,,App\Http\Controllers\ComplianceController@notes,API
+POST,api/v1/compliance/setup/{resource},,App\Http\Controllers\ComplianceController@saveSetup,API
+POST,api/v1/compliance/stock-loss,,App\Http\Controllers\ComplianceController@loss,API
+POST,api/v1/compliance/{kind}/notes/{id}/approve,,App\Http\Controllers\ComplianceController@approve,API
+POST,api/v1/compliance/{kind}/{id}/notes,,App\Http\Controllers\ComplianceController@createNote,API
+POST,api/v1/customer-onboard,api.v1.customer-onboard.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@customerOnboard,API
+GET|HEAD,api/v1/customers,api.v1.customers.index,App\Http\Controllers\Api\V1\PartnerApiController@customers,API
+POST,api/v1/customers,api.v1.customers.create.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@customerOnboard,API
+POST,api/v1/driver-surrender,api.v1.driver-surrender.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@driverCashSurrender,API
+GET|HEAD,api/v1/expenses,api.v1.expenses.index,App\Http\Controllers\Api\V1\ExpenseApiController@index,API
+POST,api/v1/expenses,api.v1.expenses.store,App\Http\Controllers\Api\V1\ExpenseApiController@store,API
+GET|HEAD,api/v1/expenses/categories,api.v1.expenses.categories,App\Http\Controllers\Api\V1\ExpenseApiController@categories,API
+GET|HEAD,api/v1/financials,api.v1.financials.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@financials,API
+GET|HEAD,api/v1/health,api.v1.health,Closure,API
+POST,api/v1/hrm/attendance/check-in,api.v1.hrm.check-in,App\Http\Controllers\Api\V1\HrmApiController@checkIn,API
+POST,api/v1/hrm/attendance/check-out,api.v1.hrm.check-out,App\Http\Controllers\Api\V1\HrmApiController@checkOut,API
+GET|HEAD,api/v1/hrm/leave-types,api.v1.hrm.leave-types,App\Http\Controllers\Api\V1\HrmApiController@leaveTypes,API
+GET|HEAD,api/v1/hrm/leaves,api.v1.hrm.leaves,App\Http\Controllers\Api\V1\HrmApiController@leaves,API
+POST,api/v1/hrm/leaves,api.v1.hrm.apply-leave,App\Http\Controllers\Api\V1\HrmApiController@applyLeave,API
+POST,api/v1/inventory/stock-count,api.v1.inventory.stock-count.direct,App\Http\Controllers\Api\V1\InventoryApiController@stockCount,API
+POST,api/v1/inventory/transfer,api.v1.inventory.transfer,App\Http\Controllers\Api\V1\InventoryApiController@transfer,API
+GET|HEAD,api/v1/inventory/valuation,api.v1.inventory.valuation,App\Http\Controllers\Api\V1\InventoryApiController@valuation,API
+GET|HEAD,api/v1/invoices,api.v1.invoices.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@invoicesList,API
+GET|HEAD,api/v1/me,api.v1.me,App\Http\Controllers\Api\V1\MeApiController@me,API
+GET|HEAD,api/v1/mobile/bootstrap,api.v1.mobile.bootstrap,App\Http\Controllers\Api\V1\WaterLogisticsApiController@mobileBootstrap,API
+POST,api/v1/mobile/collect-payment,api.v1.mobile.collect-payment,App\Http\Controllers\Api\V1\WaterLogisticsApiController@collectPayment,API
+POST,api/v1/mobile/customer-onboard,api.v1.mobile.customer-onboard,App\Http\Controllers\Api\V1\WaterLogisticsApiController@customerOnboard,API
+GET|HEAD,api/v1/mobile/customers,api.v1.mobile.customers,App\Http\Controllers\Api\V1\WaterLogisticsApiController@customersList,API
+POST,api/v1/mobile/customers,api.v1.mobile.customers.create,App\Http\Controllers\Api\V1\WaterLogisticsApiController@customerOnboard,API
+POST,api/v1/mobile/customers/{id}/location,api.v1.mobile.customers.location,App\Http\Controllers\Api\V1\WaterLogisticsApiController@updateCustomerLocation,API
+GET|HEAD,api/v1/mobile/dashboard/{role},api.v1.mobile.dashboard,App\Http\Controllers\Api\V1\WaterLogisticsApiController@roleDashboard,API
+POST,api/v1/mobile/driver-surrender,api.v1.mobile.driver-surrender,App\Http\Controllers\Api\V1\WaterLogisticsApiController@driverCashSurrender,API
+GET|HEAD,api/v1/mobile/driver/manifest,api.v1.mobile.driver.manifest,App\Http\Controllers\Api\V1\WaterLogisticsApiController@driverManifest,API
+GET|HEAD,api/v1/mobile/financials,api.v1.mobile.financials,App\Http\Controllers\Api\V1\WaterLogisticsApiController@financials,API
+GET|HEAD,api/v1/mobile/fleet/live,api.v1.mobile.fleet.live,App\Http\Controllers\Api\V1\WaterLogisticsApiController@fleetLive,API
+POST,api/v1/mobile/fleet/ping,api.v1.mobile.fleet.ping,App\Http\Controllers\Api\V1\WaterLogisticsApiController@fleetPing,API
+GET|HEAD,api/v1/mobile/invoices,api.v1.mobile.invoices,App\Http\Controllers\Api\V1\WaterLogisticsApiController@invoicesList,API
+POST,api/v1/mobile/login,api.v1.mobile.login,App\Http\Controllers\Api\V1\WaterLogisticsApiController@mobileLogin,API
+POST,api/v1/mobile/operations/cafe-pos,api.v1.mobile.cafe-pos.alias,App\Http\Controllers\Api\V1\CafeApiController@storeOrder,API
+GET|HEAD,api/v1/mobile/products,api.v1.mobile.products,App\Http\Controllers\Api\V1\WaterLogisticsApiController@productsList,API
+POST,api/v1/mobile/spot-audit,api.v1.mobile.spot-audit,App\Http\Controllers\Api\V1\WaterLogisticsApiController@spotAudit,API
+GET|HEAD,api/v1/mobile/workspace,api.v1.mobile.workspace,App\Http\Controllers\Api\V1\WaterLogisticsApiController@groupWorkspaceInsights,API
+GET|HEAD,api/v1/operations,api.operations.index,Closure,API
+POST,api/v1/operations/cafe-pos,api.v1.cafe-pos.alias,App\Http\Controllers\Api\V1\CafeApiController@storeOrder,API
+POST,api/v1/operations/configure/{action},api.operations.,App\Http\Controllers\OperationsController@configure,API
+GET|HEAD,api/v1/operations/dispatch/{id}/print,api.operations.,App\Http\Controllers\OperationsController@materialDocument,API
+GET|HEAD,api/v1/operations/inventory/fefo,api.operations.,App\Http\Controllers\OperationsController@fefo,API
+GET|HEAD,api/v1/operations/inventory/lots,api.operations.,App\Http\Controllers\OperationsController@lots,API
+GET|HEAD,api/v1/operations/inventory/pieces,api.operations.,App\Http\Controllers\OperationsController@pieces,API
+GET|POST|HEAD,api/v1/operations/product/{id}/attributes,api.operations.,App\Http\Controllers\OperationsController@attributes,API
+GET|HEAD,api/v1/operations/receipt/{id}/print,api.operations.,App\Http\Controllers\OperationsController@receiptDocument,API
+POST,api/v1/operations/{action},api.operations.,App\Http\Controllers\OperationsController@action,API
+POST,api/v1/operations/{action}/{id},api.operations.,App\Http\Controllers\OperationsController@action,API
+GET|HEAD,api/v1/operations/{area},api.operations.hub,App\Http\Controllers\OperationsController@hub,API
+GET|HEAD,api/v1/operations/{kind}/{id},api.operations.detail,App\Http\Controllers\OperationsController@detail,API
+GET|HEAD,api/v1/optical/whatsapp/webhook,api.v1.optical.whatsapp.verify,App\Http\Controllers\Api\V1\OpticalWhatsappWebhookController@verify,API
+POST,api/v1/optical/whatsapp/webhook,api.v1.optical.whatsapp.handle,App\Http\Controllers\Api\V1\OpticalWhatsappWebhookController@handle,API
+GET|HEAD,api/v1/ping,api.v1.ping,Closure,API
+POST,api/v1/plant-intakes,api.v1.plant-intakes.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@storePlantIntake,API
+GET|HEAD,api/v1/products,api.v1.products.index,App\Http\Controllers\Api\V1\ProductApiController@index,API
+POST,api/v1/products,api.v1.products.store,App\Http\Controllers\Api\V1\ProductApiController@store,API
+GET|HEAD,api/v1/products/metadata,api.v1.products.metadata,App\Http\Controllers\Api\V1\ProductApiController@metadata,API
+GET|HEAD,api/v1/products/search/{term},api.v1.products.search,App\Http\Controllers\Api\V1\ProductApiController@search,API
+GET|HEAD,api/v1/products/{id},api.v1.products.show,App\Http\Controllers\Api\V1\ProductApiController@show,API
+PUT,api/v1/products/{id},api.v1.products.update,App\Http\Controllers\Api\V1\ProductApiController@update,API
+GET|HEAD,api/v1/purchases,api.v1.purchases.index,App\Http\Controllers\Api\V1\PurchaseApiController@index,API
+POST,api/v1/purchases,api.v1.purchases.store,App\Http\Controllers\Api\V1\PurchaseApiController@store,API
+GET|HEAD,api/v1/purchases/{id},api.v1.purchases.show,App\Http\Controllers\Api\V1\PurchaseApiController@show,API
+POST,api/v1/purchases/{id}/payments,api.v1.purchases.add-payment,App\Http\Controllers\Api\V1\PurchaseApiController@addPayment,API
+GET|HEAD,api/v1/repair/jobs,api.v1.repair.jobs,App\Http\Controllers\Api\V1\RepairApiController@jobs,API
+POST,api/v1/repair/jobs,api.v1.repair.store-job,App\Http\Controllers\Api\V1\RepairApiController@storeJob,API
+PUT,api/v1/repair/jobs/{id}/status,api.v1.repair.update-status,App\Http\Controllers\Api\V1\RepairApiController@updateStatus,API
+GET|HEAD,api/v1/reports/customers/{id}/ledger,api.v1.reports.customer-ledger,App\Http\Controllers\Api\V1\ReportApiController@customerLedger,API
+GET|HEAD,api/v1/reports/purchases,api.v1.reports.purchases,App\Http\Controllers\Api\V1\ReportApiController@purchases,API
+GET|HEAD,api/v1/reports/sales,api.v1.reports.sales,App\Http\Controllers\Api\V1\ReportApiController@sales,API
+GET|HEAD,api/v1/reports/stock,api.v1.reports.stock,App\Http\Controllers\Api\V1\ReportApiController@stock,API
+GET|HEAD,api/v1/routes,api.v1.routes.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@routes,API
+GET|HEAD,api/v1/sales,api.v1.sales.index,App\Http\Controllers\Api\V1\SaleApiController@index,API
+POST,api/v1/sales,api.v1.sales.store,App\Http\Controllers\Api\V1\SaleApiController@store,API
+GET|HEAD,api/v1/sales/{id},api.v1.sales.show,App\Http\Controllers\Api\V1\SaleApiController@show,API
+POST,api/v1/sales/{id}/payments,api.v1.sales.add-payment,App\Http\Controllers\Api\V1\SaleApiController@addPayment,API
+POST,api/v1/spot-audit,api.v1.spot-audit.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@spotAudit,API
+POST,api/v1/stock-count,api.v1.stock-count.alias,App\Http\Controllers\Api\V1\InventoryApiController@stockCount,API
+GET|HEAD,api/v1/suppliers,api.v1.suppliers.index,App\Http\Controllers\Api\V1\PartnerApiController@suppliers,API
+POST,api/v1/trip-sheets,api.v1.trip-sheets.alias,App\Http\Controllers\Api\V1\WaterLogisticsApiController@storeTripSheet,API
+POST,api/v1/water/can-deliveries,api.v1.water.can-deliveries,App\Http\Controllers\Api\V1\WaterLogisticsApiController@storeCanDelivery,API
+POST,api/v1/water/driver-surrender,api.v1.water.driver-surrender,App\Http\Controllers\Api\V1\WaterLogisticsApiController@driverCashSurrender,API
+POST,api/v1/water/plant-intakes,api.v1.water.plant-intakes,App\Http\Controllers\Api\V1\WaterLogisticsApiController@storePlantIntake,API
+GET|HEAD,api/v1/water/routes,api.v1.water.routes,App\Http\Controllers\Api\V1\WaterLogisticsApiController@routes,API
+POST,api/v1/water/trip-sheets,api.v1.water.trip-sheets,App\Http\Controllers\Api\V1\WaterLogisticsApiController@storeTripSheet,API
+GET|HEAD,api/v1/workspace,,App\Http\Controllers\WorkspaceController@index,API
+GET|HEAD,approve-holiday/{id},approveHoliday,App\Http\Controllers\HolidayController@approveHoliday,GET screen or data
+GET|HEAD,area,area.index,App\Http\Controllers\AreaController@index,GET screen or data
+POST,area,area.store,App\Http\Controllers\AreaController@store,Write or action
+GET|HEAD,area/create,area.create,App\Http\Controllers\AreaController@create,GET screen or data
+GET|HEAD,area/{area},area.show,App\Http\Controllers\AreaController@show,GET screen or data
+PUT|PATCH,area/{area},area.update,App\Http\Controllers\AreaController@update,Write or action
+DELETE,area/{area},area.destroy,App\Http\Controllers\AreaController@destroy,Write or action
+GET|HEAD,area/{area}/edit,area.edit,App\Http\Controllers\AreaController@edit,GET screen or data
+GET|HEAD,attendance,attendance.index,App\Http\Controllers\AttendanceController@index,GET screen or data
+POST,attendance,attendance.store,App\Http\Controllers\AttendanceController@store,Write or action
+GET|HEAD,attendance/create,attendance.create,App\Http\Controllers\AttendanceController@create,GET screen or data
+POST,attendance/delete/{date}/{employee_id},attendances.delete,App\Http\Controllers\AttendanceController@delete,Write or action
+POST,attendance/deletebyselection,,App\Http\Controllers\AttendanceController@deleteBySelection,Write or action
+POST,attendance/importDeviceCsv,attendances.importDeviceCsv,App\Http\Controllers\AttendanceController@importDeviceCsv,Write or action
+GET|HEAD,attendance/{attendance},attendance.show,App\Http\Controllers\AttendanceController@show,GET screen or data
+PUT|PATCH,attendance/{attendance},attendance.update,App\Http\Controllers\AttendanceController@update,Write or action
+DELETE,attendance/{attendance},attendance.destroy,App\Http\Controllers\AttendanceController@destroy,Write or action
+GET|HEAD,attendance/{attendance}/edit,attendance.edit,App\Http\Controllers\AttendanceController@edit,GET screen or data
+GET|HEAD,backup,setting.backup,App\Http\Controllers\SettingController@backup,GET screen or data
+GET|HEAD,barcodes,barcodes.index,App\Http\Controllers\BarcodeController@index,GET screen or data
+POST,barcodes,barcodes.store,App\Http\Controllers\BarcodeController@store,Write or action
+POST,barcodes/barcode-data,barcodes.data,App\Http\Controllers\BarcodeController@barcodeData,Write or action
+GET|HEAD,barcodes/create,barcodes.create,App\Http\Controllers\BarcodeController@create,GET screen or data
+GET|HEAD,barcodes/set_default/{id},,App\Http\Controllers\BarcodeController@setDefault,GET screen or data
+GET|HEAD,barcodes/{barcode},barcodes.show,App\Http\Controllers\BarcodeController@show,GET screen or data
+PUT|PATCH,barcodes/{barcode},barcodes.update,App\Http\Controllers\BarcodeController@update,Write or action
+DELETE,barcodes/{barcode},barcodes.destroy,App\Http\Controllers\BarcodeController@destroy,Write or action
+GET|HEAD,barcodes/{barcode}/edit,barcodes.edit,App\Http\Controllers\BarcodeController@edit,GET screen or data
+GET|HEAD,bill-payments/{id},bill-payments.show,App\Http\Controllers\BillPaymentController@show,GET screen or data
+GET|HEAD,bill-sundry,bill-sundry.index,App\Http\Controllers\BillSundryController@index,GET screen or data
+POST,bill-sundry,bill-sundry.store,App\Http\Controllers\BillSundryController@store,Write or action
+GET|HEAD,bill-sundry/create,bill-sundry.create,App\Http\Controllers\BillSundryController@create,GET screen or data
+GET|HEAD,bill-sundry/{bill_sundry},bill-sundry.show,App\Http\Controllers\BillSundryController@show,GET screen or data
+PUT|PATCH,bill-sundry/{bill_sundry},bill-sundry.update,App\Http\Controllers\BillSundryController@update,Write or action
+DELETE,bill-sundry/{bill_sundry},bill-sundry.destroy,App\Http\Controllers\BillSundryController@destroy,Write or action
+GET|HEAD,bill-sundry/{bill_sundry}/edit,bill-sundry.edit,App\Http\Controllers\BillSundryController@edit,GET screen or data
+GET|HEAD,biller,biller.index,App\Http\Controllers\BillerController@index,GET screen or data
+POST,biller,biller.store,App\Http\Controllers\BillerController@store,Write or action
+GET|HEAD,biller/create,biller.create,App\Http\Controllers\BillerController@create,GET screen or data
+POST,biller/deletebyselection,,App\Http\Controllers\BillerController@deleteBySelection,Write or action
+GET|HEAD,biller/lims_biller_search,biller.search,App\Http\Controllers\BillerController@limsBillerSearch,GET screen or data
+GET|HEAD,biller/{biller},biller.show,App\Http\Controllers\BillerController@show,GET screen or data
+PUT|PATCH,biller/{biller},biller.update,App\Http\Controllers\BillerController@update,Write or action
+DELETE,biller/{biller},biller.destroy,App\Http\Controllers\BillerController@destroy,Write or action
+GET|HEAD,biller/{biller}/edit,biller.edit,App\Http\Controllers\BillerController@edit,GET screen or data
+POST,bookings,bookings.store,App\Http\Controllers\BookingController@store,Write or action
+GET|HEAD,bookings/calendar,bookings.calendar,App\Http\Controllers\BookingController@calendar,GET screen or data
+GET|HEAD,brand,brand.index,App\Http\Controllers\BrandController@index,GET screen or data
+POST,brand,brand.store,App\Http\Controllers\BrandController@store,Write or action
+GET|HEAD,brand/create,brand.create,App\Http\Controllers\BrandController@create,GET screen or data
+POST,brand/deletebyselection,,App\Http\Controllers\BrandController@deleteBySelection,Write or action
+GET|HEAD,brand/lims_brand_search,brand.search,App\Http\Controllers\BrandController@limsBrandSearch,GET screen or data
+GET|HEAD,brand/{brand},brand.show,App\Http\Controllers\BrandController@show,GET screen or data
+PUT|PATCH,brand/{brand},brand.update,App\Http\Controllers\BrandController@update,Write or action
+DELETE,brand/{brand},brand.destroy,App\Http\Controllers\BrandController@destroy,Write or action
+GET|HEAD,brand/{brand}/edit,brand.edit,App\Http\Controllers\BrandController@edit,GET screen or data
+POST,brands/quick-store,brands.quick-store,App\Http\Controllers\CommercialController@quickStoreBrand,Write or action
+GET|HEAD,buying/payments,buying.payments,App\Http\Controllers\BillPaymentController@index,GET screen or data
+POST,buying/payments,buying.payments.store,App\Http\Controllers\BillPaymentController@store,Write or action
+GET|HEAD,cafe,cafe.index,App\Http\Controllers\CafeOperationsController@index,GET screen or data
+POST,cafe/drawer,cafe.drawer.store,App\Http\Controllers\CafeOperationsController@reconcileDrawer,Write or action
+POST,cafe/orders,cafe.orders.store,App\Http\Controllers\CafeOperationsController@storeOrder,Write or action
+GET|HEAD,cafe/pos,cafe.pos,App\Http\Controllers\CafeOperationsController@pos,GET screen or data
+POST,cafe/raw-material,cafe.raw-material.store,App\Http\Controllers\CafeOperationsController@storeRawMaterial,Write or action
+POST,cafe/raw-materials,cafe.raw-materials.store,App\Http\Controllers\CafeOperationsController@storeRawMaterial,Write or action
+POST,cafe/reconcile-drawer,cafe.reconcile-drawer,App\Http\Controllers\CafeOperationsController@reconcileDrawer,Write or action
+GET|HEAD,cash-register,cashRegister.index,App\Http\Controllers\CashRegisterController@index,GET screen or data
+GET|HEAD,cash-register/check-availability/{warehouse_id},cashRegister.checkAvailability,App\Http\Controllers\CashRegisterController@checkAvailability,GET screen or data
+POST,cash-register/close,cashRegister.close,App\Http\Controllers\CashRegisterController@close,Write or action
+GET|HEAD,cash-register/getDetails/{id},,App\Http\Controllers\CashRegisterController@getDetails,GET screen or data
+POST,cash-register/store,cashRegister.store,App\Http\Controllers\CashRegisterController@store,Write or action
+POST,categories/quick-store,categories.quick-store,App\Http\Controllers\CommercialController@quickStoreCategory,Write or action
+GET|HEAD,category,category.index,App\Http\Controllers\CategoryController@index,GET screen or data
+POST,category,category.store,App\Http\Controllers\CategoryController@store,Write or action
+POST,category/category-data,,App\Http\Controllers\CategoryController@categoryData,Write or action
+GET|HEAD,category/create,category.create,App\Http\Controllers\CategoryController@create,GET screen or data
+POST,category/deletebyselection,,App\Http\Controllers\CategoryController@deleteBySelection,Write or action
+POST,category/import,category.import,App\Http\Controllers\CategoryController@import,Write or action
+GET|HEAD,category/{category},category.show,App\Http\Controllers\CategoryController@show,GET screen or data
+PUT|PATCH,category/{category},category.update,App\Http\Controllers\CategoryController@update,Write or action
+DELETE,category/{category},category.destroy,App\Http\Controllers\CategoryController@destroy,Write or action
+GET|HEAD,category/{category}/edit,category.edit,App\Http\Controllers\CategoryController@edit,GET screen or data
+GET|HEAD,challans,challan.index,App\Http\Controllers\ChallanController@index,GET screen or data
+POST,challans/challan-data,,App\Http\Controllers\ChallanController@challanData,Write or action
+POST,challans/create,challan.create,App\Http\Controllers\ChallanController@create,Write or action
+GET|HEAD,challans/finalize/{id},challan.finalize,App\Http\Controllers\ChallanController@finalize,GET screen or data
+GET|HEAD,challans/invoice/{id},challan.genInvoice,App\Http\Controllers\ChallanController@genInvoice,GET screen or data
+GET|HEAD,challans/money-reciept/{id},challan.moneyReciept,App\Http\Controllers\ChallanController@moneyReciept,GET screen or data
+POST,challans/store,challan.store,App\Http\Controllers\ChallanController@store,Write or action
+POST,challans/update/{id},challan.update,App\Http\Controllers\ChallanController@update,Write or action
+GET|HEAD,check-batch-availability/{product_id}/{batch_no}/{warehouse_id},,App\Http\Controllers\ProductController@checkBatchAvailability,GET screen or data
+POST,clear,cache.clear,App\Http\Controllers\MaintenanceController@clear,Write or action
+GET|HEAD,commercial/optical/order-sheet,commercial.optical.order_sheet.index,App\Http\Controllers\OpticalOrderSheetController@index,GET screen or data
+POST,commercial/optical/order-sheet,commercial.optical.order_sheet.store,App\Http\Controllers\OpticalOrderSheetController@store,Write or action
+POST,commercial/optical/order-sheet/intake/extract,commercial.optical.order_sheet.intake.extract,App\Http\Controllers\OpticalOrderSheetController@extractUpload,Write or action
+GET|HEAD,commercial/optical/order-sheet/intake/queue,commercial.optical.order_sheet.intake.queue,App\Http\Controllers\OpticalOrderSheetController@intakeQueue,GET screen or data
+POST,commercial/optical/order-sheet/intake/{id}/dismiss,commercial.optical.order_sheet.intake.dismiss,App\Http\Controllers\OpticalOrderSheetController@dismissIntake,Write or action
+POST,commercial/optical/order-sheet/intake/{id}/mark-converted,commercial.optical.order_sheet.intake.converted,App\Http\Controllers\OpticalOrderSheetController@markIntakeConverted,Write or action
+GET|HEAD,commercial/optical/order-sheet/intake/{id}/media,commercial.optical.order_sheet.intake.media,App\Http\Controllers\OpticalOrderSheetController@intakeMedia,GET screen or data
+GET|HEAD,commercial/optical/order-sheet/products,commercial.optical.order_sheet.products,App\Http\Controllers\OpticalOrderSheetController@products,GET screen or data
+POST,commercial/orders/sale,commercial.orders.sale.store,App\Http\Controllers\CommercialOrderController@storeSale,Write or action
+GET|HEAD,commercial/orders/{kind},commercial.orders.index,App\Http\Controllers\CommercialOrderController@index,GET screen or data
+GET|HEAD,commercial/orders/{kind}/{id},commercial.orders.show,App\Http\Controllers\CommercialOrderController@show,GET screen or data
+PUT,commercial/orders/{kind}/{id},commercial.orders.amend,App\Http\Controllers\CommercialOrderController@amend,Write or action
+POST,commercial/orders/{kind}/{id}/cancel,commercial.orders.cancel,App\Http\Controllers\CommercialOrderController@cancel,Write or action
+POST,commercial/purchase/{id}/receipts,,App\Http\Controllers\CommercialController@receive,Write or action
+POST,commercial/{kind},,App\Http\Controllers\CommercialController@store,Write or action
+GET|HEAD,commercial/{kind}/clone/{id},,App\Http\Controllers\CommercialController@cloneDocument,GET screen or data
+GET|HEAD,commercial/{kind}/drafts,,App\Http\Controllers\CommercialController@drafts,GET screen or data
+POST,commercial/{kind}/drafts,,App\Http\Controllers\CommercialController@draft,Write or action
+GET|HEAD,commercial/{kind}/drafts/{id},,App\Http\Controllers\CommercialController@showDraft,GET screen or data
+DELETE,commercial/{kind}/drafts/{id},,App\Http\Controllers\CommercialController@destroyDraft,Write or action
+POST,commercial/{kind}/masters/{resource},,App\Http\Controllers\CommercialController@inlineMaster,Write or action
+GET|HEAD,commercial/{kind}/material-sources,,App\Http\Controllers\CommercialController@materialSources,GET screen or data
+GET|HEAD,commercial/{kind}/party/{id},,App\Http\Controllers\CommercialController@party,GET screen or data
+POST,commercial/{kind}/preview,,App\Http\Controllers\CommercialController@preview,Write or action
+GET|HEAD,commercial/{kind}/previous-rates,,App\Http\Controllers\CommercialController@previousRates,GET screen or data
+GET|HEAD,commercial/{kind}/search/products,,App\Http\Controllers\CommercialController@search,GET screen or data
+GET|HEAD,commercial/{kind}/search/{resource},,App\Http\Controllers\CommercialController@search,GET screen or data
+PUT,commercial/{kind}/{id},,App\Http\Controllers\CommercialController@replace,Write or action
+POST,commercial/{kind}/{id}/convert-to-gst,commercial.convert-to-gst,App\Http\Controllers\CommercialController@convertToGst,Write or action
+POST,commercial/{kind}/{id}/payments,,App\Http\Controllers\CommercialController@payment,Write or action
+POST,commercial/{kind}/{id}/reverse,,App\Http\Controllers\CommercialController@reverse,Write or action
+GET|HEAD,commercial/{kind}/{id}/reverse,,App\Http\Controllers\CommercialController@reversalForm,GET screen or data
+POST,company-picker/companies,company.companies.store,App\Http\Controllers\CompanySelectorController@storeCompany,Write or action
+POST,company-picker/companies/{company},company.companies.update,App\Http\Controllers\CompanySelectorController@updateCompany,Write or action
+POST,company-picker/companies/{company}/delete,company.companies.delete,App\Http\Controllers\CompanySelectorController@deleteCompany,Write or action
+POST,company-picker/companies/{company}/restore,company.companies.restore,App\Http\Controllers\CompanySelectorController@restoreCompany,Write or action
+POST,company-picker/groups,company.groups.store,App\Http\Controllers\CompanySelectorController@storeGroup,Write or action
+POST,company-picker/groups/{group},company.groups.update,App\Http\Controllers\CompanySelectorController@updateGroup,Write or action
+POST,company-picker/groups/{group}/delete,company.groups.delete,App\Http\Controllers\CompanySelectorController@deleteGroup,Write or action
+GET|HEAD,company-portal,company.portal,App\Http\Controllers\CompanySelectorController@create,GET screen or data
+GET|HEAD,company/create,company.create,App\Http\Controllers\CompanySelectorController@create,GET screen or data
+GET|HEAD,company/financial-years/setup,company.financial-years.setup,App\Http\Controllers\CompanyFinancialYearController@index,GET screen or data
+POST,company/financial-years/setup,company.financial-years.store,App\Http\Controllers\CompanyFinancialYearController@store,Write or action
+POST,compliance/dispatch/{id}/retry,,App\Http\Controllers\ComplianceController@retry,Write or action
+GET|HEAD,compliance/documents/{documentKind}/{id},,App\Http\Controllers\ComplianceController@document,GET screen or data
+POST,compliance/documents/{documentKind}/{id}/dispatch,,App\Http\Controllers\ComplianceController@dispatch,Write or action
+GET|HEAD,compliance/documents/{documentKind}/{id}/print,,App\Http\Controllers\ComplianceController@printDocument,Output candidate
+POST,compliance/exchange/{id},,App\Http\Controllers\ComplianceController@exchange,Write or action
+GET|HEAD,compliance/gst/export,,App\Http\Controllers\ComplianceController@export,Output candidate
+POST,compliance/gst/lookup,,App\Http\Controllers\ComplianceController@lookup,Write or action
+GET|HEAD,compliance/gst/report,,App\Http\Controllers\ComplianceController@report,GET screen or data
+GET|HEAD,compliance/gst/returns,compliance.gst-returns,App\Http\Controllers\ComplianceController@gstReturns,GET screen or data
+GET|HEAD,compliance/returns,,App\Http\Controllers\ComplianceController@notes,GET screen or data
+GET|HEAD,compliance/setup,,App\Http\Controllers\ComplianceController@setup,GET screen or data
+POST,compliance/setup/{resource},,App\Http\Controllers\ComplianceController@saveSetup,Write or action
+POST,compliance/stock-loss,,App\Http\Controllers\ComplianceController@loss,Write or action
+GET|HEAD,compliance/{format}/{source}/{id},compliance.e-document,App\Http\Controllers\ComplianceController@eDocument,GET screen or data
+POST,compliance/{kind}/notes/{id}/approve,,App\Http\Controllers\ComplianceController@approve,Write or action
+GET|HEAD,compliance/{kind}/returnable,,App\Http\Controllers\ComplianceController@returnable,GET screen or data
+POST,compliance/{kind}/{id}/notes,,App\Http\Controllers\ComplianceController@createNote,Write or action
+GET|HEAD,compliance/{kind}/{id}/return,,App\Http\Controllers\ComplianceController@returnForm,GET screen or data
+GET|HEAD,coupons,coupons.index,App\Http\Controllers\CouponController@index,GET screen or data
+POST,coupons,coupons.store,App\Http\Controllers\CouponController@store,Write or action
+GET|HEAD,coupons/create,coupons.create,App\Http\Controllers\CouponController@create,GET screen or data
+POST,coupons/deletebyselection,,App\Http\Controllers\CouponController@deleteBySelection,Write or action
+GET|HEAD,coupons/gencode,,App\Http\Controllers\CouponController@generateCode,GET screen or data
+GET|HEAD,coupons/{coupon},coupons.show,App\Http\Controllers\CouponController@show,GET screen or data
+PUT|PATCH,coupons/{coupon},coupons.update,App\Http\Controllers\CouponController@update,Write or action
+DELETE,coupons/{coupon},coupons.destroy,App\Http\Controllers\CouponController@destroy,Write or action
+GET|HEAD,coupons/{coupon}/edit,coupons.edit,App\Http\Controllers\CouponController@edit,GET screen or data
+GET|HEAD,couriers,couriers.index,App\Http\Controllers\CourierController@index,GET screen or data
+POST,couriers,couriers.store,App\Http\Controllers\CourierController@store,Write or action
+GET|HEAD,couriers/create,couriers.create,App\Http\Controllers\CourierController@create,GET screen or data
+GET|HEAD,couriers/{courier},couriers.show,App\Http\Controllers\CourierController@show,GET screen or data
+PUT|PATCH,couriers/{courier},couriers.update,App\Http\Controllers\CourierController@update,Write or action
+DELETE,couriers/{courier},couriers.destroy,App\Http\Controllers\CourierController@destroy,Write or action
+GET|HEAD,couriers/{courier}/edit,couriers.edit,App\Http\Controllers\CourierController@edit,GET screen or data
+GET|HEAD,currency,currency.index,App\Http\Controllers\CurrencyController@index,GET screen or data
+POST,currency,currency.store,App\Http\Controllers\CurrencyController@store,Write or action
+GET|HEAD,currency/create,currency.create,App\Http\Controllers\CurrencyController@create,GET screen or data
+GET|HEAD,currency/{currency},currency.show,App\Http\Controllers\CurrencyController@show,GET screen or data
+PUT|PATCH,currency/{currency},currency.update,App\Http\Controllers\CurrencyController@update,Write or action
+DELETE,currency/{currency},currency.destroy,App\Http\Controllers\CurrencyController@destroy,Write or action
+GET|HEAD,currency/{currency}/edit,currency.edit,App\Http\Controllers\CurrencyController@edit,GET screen or data
+GET|HEAD,custom-fields,custom-fields.index,App\Http\Controllers\CustomFieldController@index,GET screen or data
+POST,custom-fields,custom-fields.store,App\Http\Controllers\CustomFieldController@store,Write or action
+GET|HEAD,custom-fields/create,custom-fields.create,App\Http\Controllers\CustomFieldController@create,GET screen or data
+GET|HEAD,custom-fields/{custom_field},custom-fields.show,App\Http\Controllers\CustomFieldController@show,GET screen or data
+PUT|PATCH,custom-fields/{custom_field},custom-fields.update,App\Http\Controllers\CustomFieldController@update,Write or action
+DELETE,custom-fields/{custom_field},custom-fields.destroy,App\Http\Controllers\CustomFieldController@destroy,Write or action
+GET|HEAD,custom-fields/{custom_field}/edit,custom-fields.edit,App\Http\Controllers\CustomFieldController@edit,GET screen or data
+GET|HEAD,customer,customer.index,App\Http\Controllers\CustomerController@index,GET screen or data
+POST,customer,customer.store,App\Http\Controllers\CustomerController@store,Write or action
+GET|HEAD,customer-display,sales.customerDisplay,App\Http\Controllers\SaleController@customerDisplay,GET screen or data
+GET|HEAD,customer-sales/{customer_id},sales.customer,App\Http\Controllers\SaleController@customerSales,GET screen or data
+POST,customer/add-point,customer.addPoint,App\Http\Controllers\CustomerController@addPoint,Write or action
+POST,customer/add_deposit,customer.addDeposit,App\Http\Controllers\CustomerController@addDeposit,Write or action
+GET|HEAD,customer/create,customer.create,App\Http\Controllers\CustomerController@create,GET screen or data
+POST,customer/deleteDeposit,customer.deleteDeposit,App\Http\Controllers\CustomerController@deleteDeposit,Write or action
+POST,customer/deletePoints,customer.deletePoints,App\Http\Controllers\CustomerController@deletePoints,Write or action
+POST,customer/deletebyselection,,App\Http\Controllers\CustomerController@deleteBySelection,Write or action
+GET|HEAD,customer/getDeposit/{id},,App\Http\Controllers\CustomerController@getDeposit,GET screen or data
+GET|HEAD,customer/getPoints/{id},,App\Http\Controllers\CustomerController@getPoints,GET screen or data
+GET|HEAD,customer/lims_customer_search,customer.search,App\Http\Controllers\CustomerController@limsCustomerSearch,GET screen or data
+POST,customer/update_deposit,customer.updateDeposit,App\Http\Controllers\CustomerController@updateDeposit,Write or action
+POST,customer/update_point,customer.updatePoint,App\Http\Controllers\CustomerController@updatePoint,Write or action
+GET|HEAD,customer/{customer},customer.show,App\Http\Controllers\CustomerController@show,GET screen or data
+PUT|PATCH,customer/{customer},customer.update,App\Http\Controllers\CustomerController@update,Write or action
+DELETE,customer/{customer},customer.destroy,App\Http\Controllers\CustomerController@destroy,Write or action
+GET|HEAD,customer/{customer}/edit,customer.edit,App\Http\Controllers\CustomerController@edit,GET screen or data
+GET|HEAD,customer_group,customer_group.index,App\Http\Controllers\CustomerGroupController@index,GET screen or data
+POST,customer_group,customer_group.store,App\Http\Controllers\CustomerGroupController@store,Write or action
+GET|HEAD,customer_group/all,customer_group.all,App\Http\Controllers\CustomerGroupController@customerGroupAll,GET screen or data
+GET|HEAD,customer_group/create,customer_group.create,App\Http\Controllers\CustomerGroupController@create,GET screen or data
+POST,customer_group/deletebyselection,,App\Http\Controllers\CustomerGroupController@deleteBySelection,Write or action
+GET|HEAD,customer_group/lims_customer_group_search,customer_group.search,App\Http\Controllers\CustomerGroupController@limsCustomerGroupSearch,GET screen or data
+GET|HEAD,customer_group/{customer_group},customer_group.show,App\Http\Controllers\CustomerGroupController@show,GET screen or data
+PUT|PATCH,customer_group/{customer_group},customer_group.update,App\Http\Controllers\CustomerGroupController@update,Write or action
+DELETE,customer_group/{customer_group},customer_group.destroy,App\Http\Controllers\CustomerGroupController@destroy,Write or action
+GET|HEAD,customer_group/{customer_group}/edit,customer_group.edit,App\Http\Controllers\CustomerGroupController@edit,GET screen or data
+GET|HEAD,customers/all,customer.all,App\Http\Controllers\CustomerController@customersAll,GET screen or data
+POST,customers/clear-due,customer.clearDue,App\Http\Controllers\CustomerController@clearDue,Write or action
+POST,customers/customer-data,,App\Http\Controllers\CustomerController@customerData,Write or action
+GET|HEAD,customers/ledger/{id},customers.ledger,App\Http\Controllers\CustomerController@ledger,GET screen or data
+GET|HEAD,customers/{customer_id},customers.payments,App\Http\Controllers\CustomerController@customerPayments,GET screen or data
+GET|HEAD,damage-stock,damage-stock.index,App\Http\Controllers\DamageStockController@index,GET screen or data
+POST,damage-stock,damage-stock.store,App\Http\Controllers\DamageStockController@store,Write or action
+GET|HEAD,dashboard,dashboard,App\Http\Controllers\HomeController@dashboard,GET screen or data
+GET|HEAD,dashboard-filter/{start_date}/{end_date}/{warehouse_id},,App\Http\Controllers\HomeController@dashboardFilter,GET screen or data
+GET|HEAD,delivery,delivery.index,App\Http\Controllers\DeliveryController@index,GET screen or data
+GET|HEAD,delivery-challans,delivery-challans.index,App\Http\Controllers\DeliveryChallanController@index,GET screen or data
+POST,delivery-challans,delivery-challans.store,App\Http\Controllers\DeliveryChallanController@store,Write or action
+GET|HEAD,delivery-challans/{delivery_challan},delivery-challans.show,App\Http\Controllers\DeliveryChallanController@show,GET screen or data
+PUT|PATCH,delivery-challans/{delivery_challan},delivery-challans.update,App\Http\Controllers\DeliveryChallanController@update,Write or action
+DELETE,delivery-challans/{delivery_challan},delivery-challans.destroy,App\Http\Controllers\DeliveryChallanController@destroy,Write or action
+POST,delivery-challans/{id}/convert-to-sale,delivery-challans.convert-to-sale,App\Http\Controllers\DeliveryChallanController@convertToSale,Write or action
+POST,delivery-challans/{id}/return,delivery-challans.return,App\Http\Controllers\DeliveryChallanController@returnGoods,Write or action
+GET|HEAD,delivery/create/{id},,App\Http\Controllers\DeliveryController@create,GET screen or data
+POST,delivery/delete/{id},delivery.delete,App\Http\Controllers\DeliveryController@delete,Write or action
+POST,delivery/deletebyselection,,App\Http\Controllers\DeliveryController@deleteBySelection,Write or action
+GET|HEAD,delivery/delivery_list_data,,App\Http\Controllers\DeliveryController@deliveryListData,GET screen or data
+GET|HEAD,delivery/product_delivery/{id},,App\Http\Controllers\DeliveryController@productDeliveryData,GET screen or data
+POST,delivery/sendmail,delivery.sendMail,App\Http\Controllers\DeliveryController@sendMail,Write or action
+POST,delivery/store,delivery.store,App\Http\Controllers\DeliveryController@store,Write or action
+POST,delivery/update,delivery.update,App\Http\Controllers\DeliveryController@update,Write or action
+GET|HEAD,delivery/{id}/edit,,App\Http\Controllers\DeliveryController@edit,GET screen or data
+GET|HEAD,departments,departments.index,App\Http\Controllers\DepartmentController@index,GET screen or data
+POST,departments,departments.store,App\Http\Controllers\DepartmentController@store,Write or action
+GET|HEAD,departments/create,departments.create,App\Http\Controllers\DepartmentController@create,GET screen or data
+POST,departments/deletebyselection,,App\Http\Controllers\DepartmentController@deleteBySelection,Write or action
+GET|HEAD,departments/{department},departments.show,App\Http\Controllers\DepartmentController@show,GET screen or data
+PUT|PATCH,departments/{department},departments.update,App\Http\Controllers\DepartmentController@update,Write or action
+DELETE,departments/{department},departments.destroy,App\Http\Controllers\DepartmentController@destroy,Write or action
+GET|HEAD,departments/{department}/edit,departments.edit,App\Http\Controllers\DepartmentController@edit,GET screen or data
+GET|HEAD,designations,designations.index,App\Http\Controllers\DesignationController@index,GET screen or data
+POST,designations,designations.store,App\Http\Controllers\DesignationController@store,Write or action
+GET|HEAD,designations/create,designations.create,App\Http\Controllers\DesignationController@create,GET screen or data
+GET|HEAD,designations/{designation},designations.show,App\Http\Controllers\DesignationController@show,GET screen or data
+PUT|PATCH,designations/{designation},designations.update,App\Http\Controllers\DesignationController@update,Write or action
+DELETE,designations/{designation},designations.destroy,App\Http\Controllers\DesignationController@destroy,Write or action
+GET|HEAD,designations/{designation}/edit,designations.edit,App\Http\Controllers\DesignationController@edit,GET screen or data
+GET|HEAD,developer,developer.index,App\Http\Controllers\DeveloperController@index,GET screen or data
+POST,developer/activations/{user}/approve,developer.activations.approve,App\Http\Controllers\DeveloperController@approvePendingUser,Write or action
+POST,developer/admins,developer.admins.store,App\Http\Controllers\DeveloperController@storeAdmin,Write or action
+DELETE,developer/admins/{user},developer.admins.destroy,App\Http\Controllers\DeveloperController@destroyAdmin,Write or action
+POST,developer/admins/{user}/companies,developer.admins.companies,App\Http\Controllers\DeveloperController@companies,Write or action
+POST,developer/admins/{user}/password,developer.admins.password,App\Http\Controllers\DeveloperController@password,Write or action
+POST,developer/admins/{user}/status,developer.admins.status,App\Http\Controllers\DeveloperController@status,Write or action
+POST,developer/groups,developer.groups.store,App\Http\Controllers\DeveloperController@storeGroup,Write or action
+POST,developer/groups/{group},developer.groups.update,App\Http\Controllers\DeveloperController@updateGroup,Write or action
+DELETE,developer/groups/{group},developer.groups.destroy,App\Http\Controllers\DeveloperController@deleteGroup,Write or action
+POST,developer/plans,developer.plans.store,App\Http\Controllers\DeveloperController@storePlan,Write or action
+POST,developer/plans/{plan},developer.plans.update,App\Http\Controllers\DeveloperController@updatePlan,Write or action
+POST,developer/plans/{plan}/toggle,developer.plans.toggle,App\Http\Controllers\DeveloperController@togglePlan,Write or action
+POST,developer/switches,developer.switches,App\Http\Controllers\DeveloperController@switches,Write or action
+POST,developer/tenants,developer.tenants.store,App\Http\Controllers\DeveloperController@storeTenant,Write or action
+POST,developer/tenants/{company}/branches,developer.tenants.branches.store,App\Http\Controllers\DeveloperController@storeBranch,Write or action
+POST,developer/tenants/{company}/branches/{branch}/admin,developer.tenants.branches.admin,App\Http\Controllers\DeveloperController@assignBranchAdmin,Write or action
+POST,developer/tenants/{company}/branches/{branch}/gates,developer.tenants.branches.gates,App\Http\Controllers\DeveloperController@updateBranchGate,Write or action
+POST,developer/tenants/{company}/group,developer.tenants.group,App\Http\Controllers\DeveloperController@assignGroup,Write or action
+POST,developer/tenants/{company}/lifecycle,developer.tenants.lifecycle,App\Http\Controllers\DeveloperController@lifecycle,Write or action
+POST,developer/tenants/{company}/modules,developer.tenants.modules,App\Http\Controllers\DeveloperController@saveModules,Write or action
+POST,developer/tenants/{company}/owner,developer.tenants.owner,App\Http\Controllers\DeveloperController@assignOwner,Write or action
+POST,developer/tenants/{company}/plan,developer.tenants.plan,App\Http\Controllers\DeveloperController@assignPlan,Write or action
+POST,developer/tenants/{company}/profile,developer.tenants.profile,App\Http\Controllers\DeveloperController@applyIndustry,Write or action
+POST,developer/tenants/{company}/switches,developer.tenants.switches,App\Http\Controllers\DeveloperController@switches,Write or action
+POST,developer/tenants/{company}/users/{user}/matrix,developer.tenants.users.matrix,App\Http\Controllers\DeveloperController@updateUserMatrix,Write or action
+GET|HEAD,discount-plans,discount-plans.index,App\Http\Controllers\DiscountPlanController@index,GET screen or data
+POST,discount-plans,discount-plans.store,App\Http\Controllers\DiscountPlanController@store,Write or action
+GET|HEAD,discount-plans/create,discount-plans.create,App\Http\Controllers\DiscountPlanController@create,GET screen or data
+GET|HEAD,discount-plans/{discount_plan},discount-plans.show,App\Http\Controllers\DiscountPlanController@show,GET screen or data
+PUT|PATCH,discount-plans/{discount_plan},discount-plans.update,App\Http\Controllers\DiscountPlanController@update,Write or action
+DELETE,discount-plans/{discount_plan},discount-plans.destroy,App\Http\Controllers\DiscountPlanController@destroy,Write or action
+GET|HEAD,discount-plans/{discount_plan}/edit,discount-plans.edit,App\Http\Controllers\DiscountPlanController@edit,GET screen or data
+GET|HEAD,discounts,discounts.index,App\Http\Controllers\DiscountController@index,GET screen or data
+POST,discounts,discounts.store,App\Http\Controllers\DiscountController@store,Write or action
+GET|HEAD,discounts/create,discounts.create,App\Http\Controllers\DiscountController@create,GET screen or data
+GET|HEAD,discounts/product-search/{code},,App\Http\Controllers\DiscountController@productSearch,GET screen or data
+GET|HEAD,discounts/{discount},discounts.show,App\Http\Controllers\DiscountController@show,GET screen or data
+PUT|PATCH,discounts/{discount},discounts.update,App\Http\Controllers\DiscountController@update,Write or action
+DELETE,discounts/{discount},discounts.destroy,App\Http\Controllers\DiscountController@destroy,Write or action
+GET|HEAD,discounts/{discount}/edit,discounts.edit,App\Http\Controllers\DiscountController@edit,GET screen or data
+GET|HEAD,dispatch-register,dispatch-register.index,App\Http\Controllers\DispatchRegisterController@index,GET screen or data
+GET|HEAD,document-series,document-series.index,App\Http\Controllers\DocumentSeriesController@index,GET screen or data
+POST,document-series,document-series.store,App\Http\Controllers\DocumentSeriesController@store,Write or action
+GET|HEAD,document-series/create,document-series.create,App\Http\Controllers\DocumentSeriesController@create,GET screen or data
+GET|HEAD,document-series/{document_series},document-series.show,App\Http\Controllers\DocumentSeriesController@show,GET screen or data
+PUT|PATCH,document-series/{document_series},document-series.update,App\Http\Controllers\DocumentSeriesController@update,Write or action
+DELETE,document-series/{document_series},document-series.destroy,App\Http\Controllers\DocumentSeriesController@destroy,Write or action
+GET|HEAD,document-series/{document_series}/edit,document-series.edit,App\Http\Controllers\DocumentSeriesController@edit,GET screen or data
+GET|HEAD,documents/{kind}/drafts,,App\Http\Controllers\CommercialController@drafts,GET screen or data
+POST,documents/{kind}/drafts,,App\Http\Controllers\CommercialController@draft,Write or action
+GET|HEAD,documents/{kind}/drafts/{id},,App\Http\Controllers\CommercialController@showDraft,GET screen or data
+DELETE,documents/{kind}/drafts/{id},,App\Http\Controllers\CommercialController@destroyDraft,Write or action
+GET|HEAD,dues,,Closure,GET screen or data
+POST,ecommerce-install,ecommerce.install,App\Http\Controllers\AddonInstallController@ecommerceInstall,Write or action
+GET|HEAD,employees,employees.index,App\Http\Controllers\EmployeeController@index,GET screen or data
+POST,employees,employees.store,App\Http\Controllers\EmployeeController@store,Write or action
+GET|HEAD,employees/create,employees.create,App\Http\Controllers\EmployeeController@create,GET screen or data
+POST,employees/deletebyselection,,App\Http\Controllers\EmployeeController@deleteBySelection,Write or action
+GET|HEAD,employees/{employee},employees.show,App\Http\Controllers\EmployeeController@show,GET screen or data
+PUT|PATCH,employees/{employee},employees.update,App\Http\Controllers\EmployeeController@update,Write or action
+DELETE,employees/{employee},employees.destroy,App\Http\Controllers\EmployeeController@destroy,Write or action
+GET|HEAD,employees/{employee}/edit,employees.edit,App\Http\Controllers\EmployeeController@edit,GET screen or data
+GET|HEAD,exchange,exchange.index,App\Http\Controllers\ExchangeController@index,GET screen or data
+POST,exchange,exchange.store,App\Http\Controllers\ExchangeController@store,Write or action
+GET|HEAD,exchange/create,exchange.create,App\Http\Controllers\ExchangeController@create,GET screen or data
+GET|HEAD,expense_categories,expense_categories.index,App\Http\Controllers\ExpenseCategoryController@index,GET screen or data
+POST,expense_categories,expense_categories.store,App\Http\Controllers\ExpenseCategoryController@store,Write or action
+GET|HEAD,expense_categories/all,expense_category.all,App\Http\Controllers\ExpenseCategoryController@expenseCategoriesAll,GET screen or data
+GET|HEAD,expense_categories/create,expense_categories.create,App\Http\Controllers\ExpenseCategoryController@create,GET screen or data
+POST,expense_categories/deletebyselection,,App\Http\Controllers\ExpenseCategoryController@deleteBySelection,Write or action
+GET|HEAD,expense_categories/gencode,,App\Http\Controllers\ExpenseCategoryController@generateCode,GET screen or data
+POST,expense_categories/import,expense_category.import,App\Http\Controllers\ExpenseCategoryController@import,Write or action
+GET|HEAD,expense_categories/{expense_category},expense_categories.show,App\Http\Controllers\ExpenseCategoryController@show,GET screen or data
+PUT|PATCH,expense_categories/{expense_category},expense_categories.update,App\Http\Controllers\ExpenseCategoryController@update,Write or action
+DELETE,expense_categories/{expense_category},expense_categories.destroy,App\Http\Controllers\ExpenseCategoryController@destroy,Write or action
+GET|HEAD,expense_categories/{expense_category}/edit,expense_categories.edit,App\Http\Controllers\ExpenseCategoryController@edit,GET screen or data
+GET|HEAD,expenses,expenses.index,App\Http\Controllers\ExpenseController@index,GET screen or data
+POST,expenses,expenses.store,App\Http\Controllers\ExpenseController@store,Write or action
+GET|HEAD,expenses/create,expenses.create,App\Http\Controllers\ExpenseController@create,GET screen or data
+POST,expenses/deletebyselection,,App\Http\Controllers\ExpenseController@deleteBySelection,Write or action
+POST,expenses/expense-data,expenses.data,App\Http\Controllers\ExpenseController@expenseData,Write or action
+GET|HEAD,expenses/{expense},expenses.show,App\Http\Controllers\ExpenseController@show,GET screen or data
+PUT|PATCH,expenses/{expense},expenses.update,App\Http\Controllers\ExpenseController@update,Write or action
+DELETE,expenses/{expense},expenses.destroy,App\Http\Controllers\ExpenseController@destroy,Write or action
+GET|HEAD,expenses/{expense}/edit,expenses.edit,App\Http\Controllers\ExpenseController@edit,GET screen or data
+POST,exportproduct,product.export,App\Http\Controllers\ProductController@exportProduct,Write or action
+GET|HEAD,gift_cards,gift_cards.index,App\Http\Controllers\GiftCardController@index,GET screen or data
+POST,gift_cards,gift_cards.store,App\Http\Controllers\GiftCardController@store,Write or action
+GET|HEAD,gift_cards/create,gift_cards.create,App\Http\Controllers\GiftCardController@create,GET screen or data
+POST,gift_cards/deletebyselection,,App\Http\Controllers\GiftCardController@deleteBySelection,Write or action
+GET|HEAD,gift_cards/gencode,,App\Http\Controllers\GiftCardController@generateCode,GET screen or data
+POST,gift_cards/recharge/{id},gift_cards.recharge,App\Http\Controllers\GiftCardController@recharge,Write or action
+GET|HEAD,gift_cards/{gift_card},gift_cards.show,App\Http\Controllers\GiftCardController@show,GET screen or data
+PUT|PATCH,gift_cards/{gift_card},gift_cards.update,App\Http\Controllers\GiftCardController@update,Write or action
+DELETE,gift_cards/{gift_card},gift_cards.destroy,App\Http\Controllers\GiftCardController@destroy,Write or action
+GET|HEAD,gift_cards/{gift_card}/edit,gift_cards.edit,App\Http\Controllers\GiftCardController@edit,GET screen or data
+GET|HEAD,goods-received-notes,goods-received-notes.index,App\Http\Controllers\GoodsReceivedNoteController@index,GET screen or data
+POST,goods-received-notes,goods-received-notes.store,App\Http\Controllers\GoodsReceivedNoteController@store,Write or action
+GET|HEAD,goods-received-notes/{goods_received_note},goods-received-notes.show,App\Http\Controllers\GoodsReceivedNoteController@show,GET screen or data
+PUT|PATCH,goods-received-notes/{goods_received_note},goods-received-notes.update,App\Http\Controllers\GoodsReceivedNoteController@update,Write or action
+DELETE,goods-received-notes/{goods_received_note},goods-received-notes.destroy,App\Http\Controllers\GoodsReceivedNoteController@destroy,Write or action
+POST,goods-received-notes/{id}/convert-to-purchase,goods-received-notes.convert-to-purchase,App\Http\Controllers\GoodsReceivedNoteController@convertToPurchase,Write or action
+POST,goods-received-notes/{id}/return,goods-received-notes.return,App\Http\Controllers\GoodsReceivedNoteController@returnGoods,Write or action
+GET|HEAD,holidays,holidays.index,App\Http\Controllers\HolidayController@index,GET screen or data
+POST,holidays,holidays.store,App\Http\Controllers\HolidayController@store,Write or action
+GET|HEAD,holidays/create,holidays.create,App\Http\Controllers\HolidayController@create,GET screen or data
+POST,holidays/deletebyselection,,App\Http\Controllers\HolidayController@deleteBySelection,Write or action
+GET|HEAD,holidays/my-holiday/{year}/{month},myHoliday,App\Http\Controllers\HolidayController@myHoliday,GET screen or data
+GET|HEAD,holidays/{holiday},holidays.show,App\Http\Controllers\HolidayController@show,GET screen or data
+PUT|PATCH,holidays/{holiday},holidays.update,App\Http\Controllers\HolidayController@update,Write or action
+DELETE,holidays/{holiday},holidays.destroy,App\Http\Controllers\HolidayController@destroy,Write or action
+GET|HEAD,holidays/{holiday}/edit,holidays.edit,App\Http\Controllers\HolidayController@edit,GET screen or data
+GET|HEAD,home,,App\Http\Controllers\HomeController@home,GET screen or data
+GET|HEAD,hrm-panel,hrm-panel,App\Http\Controllers\HrmController@index,GET screen or data
+POST,importbiller,biller.import,App\Http\Controllers\BillerController@importBiller,Write or action
+POST,importbrand,brand.import,App\Http\Controllers\BrandController@importBrand,Write or action
+POST,importcustomer,customer.import,App\Http\Controllers\CustomerController@importCustomer,Write or action
+POST,importcustomer_group,customer_group.import,App\Http\Controllers\CustomerGroupController@importCustomerGroup,Write or action
+POST,importproduct,product.import,App\Http\Controllers\ReviewedProductImportController@preview,Write or action
+POST,importpurchase,purchase.import,App\Http\Controllers\PurchaseController@importPurchase,Write or action
+POST,importsale,sale.import,App\Http\Controllers\SaleController@importSale,Write or action
+POST,importsupplier,supplier.import,App\Http\Controllers\SupplierController@importSupplier,Write or action
+POST,importtax,tax.import,App\Http\Controllers\TaxController@importTax,Write or action
+POST,importtransfer,transfer.import,App\Http\Controllers\TransferController@importTransfer,Write or action
+POST,importunit,unit.import,App\Http\Controllers\UnitController@importUnit,Write or action
+POST,importwarehouse,warehouse.import,App\Http\Controllers\WarehouseController@importWarehouse,Write or action
+GET|HEAD,income_categories,income_categories.index,App\Http\Controllers\IncomeCategoryController@index,GET screen or data
+POST,income_categories,income_categories.store,App\Http\Controllers\IncomeCategoryController@store,Write or action
+GET|HEAD,income_categories/all,income_category.all,App\Http\Controllers\IncomeCategoryController@incomeCategoriesAll,GET screen or data
+GET|HEAD,income_categories/create,income_categories.create,App\Http\Controllers\IncomeCategoryController@create,GET screen or data
+POST,income_categories/deletebyselection,,App\Http\Controllers\IncomeCategoryController@deleteBySelection,Write or action
+GET|HEAD,income_categories/gencode,,App\Http\Controllers\IncomeCategoryController@generateCode,GET screen or data
+POST,income_categories/import,income_category.import,App\Http\Controllers\IncomeCategoryController@import,Write or action
+GET|HEAD,income_categories/{income_category},income_categories.show,App\Http\Controllers\IncomeCategoryController@show,GET screen or data
+PUT|PATCH,income_categories/{income_category},income_categories.update,App\Http\Controllers\IncomeCategoryController@update,Write or action
+DELETE,income_categories/{income_category},income_categories.destroy,App\Http\Controllers\IncomeCategoryController@destroy,Write or action
+GET|HEAD,income_categories/{income_category}/edit,income_categories.edit,App\Http\Controllers\IncomeCategoryController@edit,GET screen or data
+GET|HEAD,incomes,incomes.index,App\Http\Controllers\IncomeController@index,GET screen or data
+POST,incomes,incomes.store,App\Http\Controllers\IncomeController@store,Write or action
+GET|HEAD,incomes/create,incomes.create,App\Http\Controllers\IncomeController@create,GET screen or data
+POST,incomes/deletebyselection,,App\Http\Controllers\IncomeController@deleteBySelection,Write or action
+POST,incomes/income-data,incomes.data,App\Http\Controllers\IncomeController@incomeData,Write or action
+GET|HEAD,incomes/{income},incomes.show,App\Http\Controllers\IncomeController@show,GET screen or data
+PUT|PATCH,incomes/{income},incomes.update,App\Http\Controllers\IncomeController@update,Write or action
+DELETE,incomes/{income},incomes.destroy,App\Http\Controllers\IncomeController@destroy,Write or action
+GET|HEAD,incomes/{income}/edit,incomes.edit,App\Http\Controllers\IncomeController@edit,GET screen or data
+GET|HEAD,install/{any?},,Closure,GET screen or data
+GET|HEAD,installmentplan,installmentplan.index,App\Http\Controllers\InstallmentPlanController@index,GET screen or data
+POST,installmentplan,installmentplan.store,App\Http\Controllers\InstallmentPlanController@store,Write or action
+GET|HEAD,installmentplan/{id},installmentplan.show,App\Http\Controllers\InstallmentPlanController@show,GET screen or data
+GET|HEAD,inventory-reports/lifecycle,inventory-reports.lifecycle,App\Http\Controllers\InventoryLotReportController@lifecycle,GET screen or data
+GET|HEAD,inventory-reports/stock-by-lot,inventory-reports.stock-by-lot,App\Http\Controllers\InventoryLotReportController@index,GET screen or data
+GET|HEAD,inventory-reports/timeline,inventory-reports.timeline,App\Http\Controllers\InventoryLotReportController@timeline,GET screen or data
+GET|HEAD,labels/add-product-row,,App\Http\Controllers\LabelsController@addProductRow,GET screen or data
+GET|HEAD,labels/print,print.label,App\Http\Controllers\LabelsController@printLabel,Output candidate
+GET|HEAD,labels/show,print.labels,App\Http\Controllers\LabelsController@show,GET screen or data
+GET|HEAD,language_switch/{id},,App\Http\Controllers\LanguageController@switchLanguage,GET screen or data
+GET|HEAD,languages,languages,App\Http\Controllers\LanguageController@index,GET screen or data
+POST,languages/create,,App\Http\Controllers\LanguageController@store,Write or action
+PUT,languages/{id},,App\Http\Controllers\LanguageController@update,Write or action
+DELETE,languages/{id},,App\Http\Controllers\LanguageController@destroy,Write or action
+POST,languages/{id}/set-default,,App\Http\Controllers\LanguageController@setDefault,Write or action
+GET|HEAD,leave,leave.index,App\Http\Controllers\LeaveController@index,GET screen or data
+POST,leave,leave.store,App\Http\Controllers\LeaveController@store,Write or action
+GET|HEAD,leave-type,leave-type.index,App\Http\Controllers\LeaveTypeController@index,GET screen or data
+POST,leave-type,leave-type.store,App\Http\Controllers\LeaveTypeController@store,Write or action
+GET|HEAD,leave-type/create,leave-type.create,App\Http\Controllers\LeaveTypeController@create,GET screen or data
+GET|HEAD,leave-type/{leave_type},leave-type.show,App\Http\Controllers\LeaveTypeController@show,GET screen or data
+PUT|PATCH,leave-type/{leave_type},leave-type.update,App\Http\Controllers\LeaveTypeController@update,Write or action
+DELETE,leave-type/{leave_type},leave-type.destroy,App\Http\Controllers\LeaveTypeController@destroy,Write or action
+GET|HEAD,leave-type/{leave_type}/edit,leave-type.edit,App\Http\Controllers\LeaveTypeController@edit,GET screen or data
+GET|HEAD,leave/create,leave.create,App\Http\Controllers\LeaveController@create,GET screen or data
+GET|HEAD,leave/{leave},leave.show,App\Http\Controllers\LeaveController@show,GET screen or data
+PUT|PATCH,leave/{leave},leave.update,App\Http\Controllers\LeaveController@update,Write or action
+DELETE,leave/{leave},leave.destroy,App\Http\Controllers\LeaveController@destroy,Write or action
+GET|HEAD,leave/{leave}/edit,leave.edit,App\Http\Controllers\LeaveController@edit,GET screen or data
+GET|HEAD,lens-desk/blanks,lensdesk.blanks,Modules\LensDesk\Desk@blanks,GET screen or data
+GET|HEAD,lens-desk/catalog,lensdesk.catalog,Modules\LensDesk\Desk@catalog,GET screen or data
+POST,lens-desk/confirm/{id},lensdesk.confirm,Modules\LensDesk\Stock@confirm,Write or action
+POST,lens-desk/gst/category,lensdesk.gst.category,Modules\LensDesk\Recovery@category,Write or action
+POST,lens-desk/gst/delivery,lensdesk.gst.delivery,Modules\LensDesk\Delivery@setup,Write or action
+POST,lens-desk/gst/options,lensdesk.gst.options,Modules\LensDesk\Recovery@options,Write or action
+POST,lens-desk/gst/save,lensdesk.gst.save,Modules\LensDesk\Recovery@save,Write or action
+POST,lens-desk/orders,lensdesk.store,Modules\LensDesk\Desk@store,Write or action
+GET|HEAD,lens-desk/orders/create,lensdesk.create,Modules\LensDesk\Desk@create,GET screen or data
+GET|HEAD,lens-desk/orders/history/{id},lensdesk.history,Modules\LensDesk\OrderHistory@show,GET screen or data
+POST,lens-desk/orders/history/{id},lensdesk.history.update,Modules\LensDesk\OrderHistory@update,Write or action
+GET|HEAD,lens-desk/orders/recent,lensdesk.recent,Modules\LensDesk\Recovery@orders,GET screen or data
+GET|HEAD,lens-desk/paper,lensdesk.paper,Modules\LensDesk\Desk@paper,GET screen or data
+PUT,lens-desk/preferences/order-view,lensdesk.preference,Modules\LensDesk\Desk@preference,Write or action
+POST,lens-desk/preview,lensdesk.preview,Modules\LensDesk\Stock@preview,Write or action
+POST,lens-desk/quote,lensdesk.quote,Modules\LensDesk\Desk@quote,Write or action
+GET|HEAD,lens-desk/settings,lensdesk.settings,Modules\LensDesk\Settings@edit,GET screen or data
+POST,lens-desk/settings,lensdesk.settings.update,Modules\LensDesk\Settings@update,Write or action
+GET|HEAD,lens-desk/stock,lensdesk.stock,Modules\LensDesk\Stock@index,GET screen or data
+GET|HEAD,lens-desk/template/{type},lensdesk.template,Modules\LensDesk\Stock@template,GET screen or data
+GET|HEAD,login,login,App\Http\Controllers\Auth\LoginController@showLoginForm,GET screen or data
+POST,login,,App\Http\Controllers\Auth\LoginController@login,Write or action
+POST,logout,logout,App\Http\Controllers\Auth\LoginController@logout,Write or action
+POST,make-default/{id},,App\Http\Controllers\AccountsController@makeDefault,Write or action
+GET|HEAD,manufacturing,,Modules\Manufacturing\Http\Controllers\ManufacturingController@index,GET screen or data
+POST,manufacturing/get-Ingredients,get-Ingredients,Modules\Manufacturing\Http\Controllers\ProductionController@getIngredients,Write or action
+POST,manufacturing/product-data,manufacturing.product-data,Modules\Manufacturing\Http\Controllers\RecipeController@productData,Write or action
+GET|HEAD,manufacturing/productions,productions.index,Modules\Manufacturing\Http\Controllers\ProductionController@index,GET screen or data
+POST,manufacturing/productions,productions.store,Modules\Manufacturing\Http\Controllers\ProductionController@store,Write or action
+GET|HEAD,manufacturing/productions/create,productions.create,Modules\Manufacturing\Http\Controllers\ProductionController@create,GET screen or data
+GET|HEAD,manufacturing/productions/product_production/{id},,Modules\Manufacturing\Http\Controllers\ProductionController@productProductionData,GET screen or data
+POST,manufacturing/productions/production-data,productions.data,Modules\Manufacturing\Http\Controllers\ProductionController@productionData,Write or action
+PUT|PATCH,manufacturing/productions/{production},productions.update,Modules\Manufacturing\Http\Controllers\ProductionController@update,Write or action
+DELETE,manufacturing/productions/{production},productions.destroy,Modules\Manufacturing\Http\Controllers\ProductionController@destroy,Write or action
+GET|HEAD,manufacturing/productions/{production}/edit,productions.edit,Modules\Manufacturing\Http\Controllers\ProductionController@edit,GET screen or data
+POST,manufacturing/products/product-data,get-products,App\Http\Controllers\ProductController@productData,Write or action
+GET|HEAD,manufacturing/recipes,recipes.index,Modules\Manufacturing\Http\Controllers\RecipeController@index,GET screen or data
+POST,manufacturing/recipes,recipes.store,Modules\Manufacturing\Http\Controllers\RecipeController@store,Write or action
+GET|HEAD,manufacturing/recipes/create,recipes.create,Modules\Manufacturing\Http\Controllers\RecipeController@create,GET screen or data
+GET|HEAD,manufacturing/recipes/lims_product_search,manufacturing.product.search,App\Http\Controllers\ProductController@limsProductSearch,GET screen or data
+PUT|PATCH,manufacturing/recipes/{recipe},recipes.update,Modules\Manufacturing\Http\Controllers\RecipeController@update,Write or action
+DELETE,manufacturing/recipes/{recipe},recipes.destroy,Modules\Manufacturing\Http\Controllers\RecipeController@destroy,Write or action
+GET|HEAD,manufacturing/recipes/{recipe}/edit,recipes.edit,Modules\Manufacturing\Http\Controllers\RecipeController@edit,GET screen or data
+GET|POST|HEAD,mcp/erp,ai.mcp,App\Ai\Infrastructure\McpController,GET screen or data
+GET|HEAD,menu/{slug},qr.menu,App\Http\Controllers\CatalogueQrController@showPublicMenu,GET screen or data
+GET|HEAD,money-transfers,money-transfers.index,App\Http\Controllers\MoneyTransferController@index,GET screen or data
+POST,money-transfers,money-transfers.store,App\Http\Controllers\MoneyTransferController@store,Write or action
+GET|HEAD,money-transfers/create,money-transfers.create,App\Http\Controllers\MoneyTransferController@create,GET screen or data
+GET|HEAD,money-transfers/{money_transfer},money-transfers.show,App\Http\Controllers\MoneyTransferController@show,GET screen or data
+PUT|PATCH,money-transfers/{money_transfer},money-transfers.update,App\Http\Controllers\MoneyTransferController@update,Write or action
+DELETE,money-transfers/{money_transfer},money-transfers.destroy,App\Http\Controllers\MoneyTransferController@destroy,Write or action
+GET|HEAD,money-transfers/{money_transfer}/edit,money-transfers.edit,App\Http\Controllers\MoneyTransferController@edit,GET screen or data
+GET|HEAD,monthly-best-selling-qty,,App\Http\Controllers\HomeController@monthlyBestSellingQty,GET screen or data
+GET|HEAD,my-transactions/{year}/{month},,App\Http\Controllers\HomeController@myTransaction,GET screen or data
+GET|HEAD,new-release,new-release,App\Http\Controllers\HomeController@newVersionReleasePage,GET screen or data
+GET|HEAD,notifications,notifications.index,App\Http\Controllers\NotificationController@index,GET screen or data
+GET|HEAD,notifications/mark-as-read,,App\Http\Controllers\NotificationController@markAsRead,GET screen or data
+POST,notifications/store,notifications.store,App\Http\Controllers\NotificationController@store,Write or action
+GET|HEAD,operations,operations.index,Closure,GET screen or data
+POST,operations/configure/{action},operations.,App\Http\Controllers\OperationsController@configure,Write or action
+GET|HEAD,operations/dispatch/{id}/print,operations.,App\Http\Controllers\OperationsController@materialDocument,Output candidate
+GET|HEAD,operations/inventory/fefo,operations.,App\Http\Controllers\OperationsController@fefo,GET screen or data
+GET|HEAD,operations/inventory/lots,operations.,App\Http\Controllers\OperationsController@lots,GET screen or data
+GET|HEAD,operations/inventory/pieces,operations.,App\Http\Controllers\OperationsController@pieces,GET screen or data
+GET|POST|HEAD,operations/product/{id}/attributes,operations.,App\Http\Controllers\OperationsController@attributes,GET screen or data
+GET|HEAD,operations/receipt/{id}/print,operations.,App\Http\Controllers\OperationsController@receiptDocument,Output candidate
+POST,operations/{action},operations.,App\Http\Controllers\OperationsController@action,Write or action
+POST,operations/{action}/{id},operations.,App\Http\Controllers\OperationsController@action,Write or action
+GET|HEAD,operations/{area},operations.hub,App\Http\Controllers\OperationsController@hub,GET screen or data
+GET|HEAD,operations/{kind}/{id},operations.detail,App\Http\Controllers\OperationsController@detail,GET screen or data
+GET|HEAD,overtime,overtime.index,App\Http\Controllers\OvertimeController@index,GET screen or data
+POST,overtime,overtime.store,App\Http\Controllers\OvertimeController@store,Write or action
+GET|HEAD,overtime/create,overtime.create,App\Http\Controllers\OvertimeController@create,GET screen or data
+GET|HEAD,overtime/{overtime},overtime.show,App\Http\Controllers\OvertimeController@show,GET screen or data
+PUT|PATCH,overtime/{overtime},overtime.update,App\Http\Controllers\OvertimeController@update,Write or action
+DELETE,overtime/{overtime},overtime.destroy,App\Http\Controllers\OvertimeController@destroy,Write or action
+GET|HEAD,overtime/{overtime}/edit,overtime.edit,App\Http\Controllers\OvertimeController@edit,GET screen or data
+GET|HEAD,packing-slips,packingSlip.index,App\Http\Controllers\PackingSlipController@index,GET screen or data
+GET|HEAD,packing-slips/bill/{bill_id},packingSlip.byBill,App\Http\Controllers\PackingSlipController@byBill,GET screen or data
+GET|POST|HEAD,packing-slips/bulk,packingSlip.bulk,App\Http\Controllers\PackingSlipController@bulk,GET screen or data
+GET|POST|HEAD,packing-slips/combined,packingSlip.combined,App\Http\Controllers\PackingSlipController@combined,GET screen or data
+POST,packing-slips/delete/{id},packingSlip.delete,App\Http\Controllers\PackingSlipController@delete,Write or action
+GET|HEAD,packing-slips/invoice/{id},packingSlip.genInvoice,App\Http\Controllers\PackingSlipController@genInvoice,GET screen or data
+POST,packing-slips/packing-slip-data,,App\Http\Controllers\PackingSlipController@packingSlipData,Write or action
+GET|HEAD,packing-slips/sale/{sale_id},packingSlip.bySale,App\Http\Controllers\PackingSlipController@bySale,GET screen or data
+POST,packing-slips/store,packingSlip.store,App\Http\Controllers\PackingSlipController@store,Write or action
+POST,parties/gst-lookup,parties.gst-lookup,App\Http\Controllers\CommercialController@gstLookup,Write or action
+POST,parties/gst-search-name,parties.gst-search-name,App\Http\Controllers\CommercialController@gstSearchByName,Write or action
+POST,parties/quick-store,parties.quick-store,App\Http\Controllers\CommercialController@quickStoreParty,Write or action
+GET|HEAD,password/confirm,password.confirm,App\Http\Controllers\Auth\ConfirmPasswordController@showConfirmForm,GET screen or data
+POST,password/confirm,,App\Http\Controllers\Auth\ConfirmPasswordController@confirm,Write or action
+POST,password/email,password.email,App\Http\Controllers\Auth\ForgotPasswordController@sendResetLinkEmail,Write or action
+GET|HEAD,password/reset,password.request,App\Http\Controllers\Auth\ForgotPasswordController@showLinkRequestForm,GET screen or data
+POST,password/reset,password.update,App\Http\Controllers\Auth\ResetPasswordController@reset,Write or action
+GET|HEAD,password/reset/{token},password.reset,App\Http\Controllers\Auth\ResetPasswordController@showResetForm,GET screen or data
+POST,payment-accounts,bill-payments.accounts.store,App\Http\Controllers\BillPaymentController@createAccount,Write or action
+GET|HEAD,payroll,payroll.index,App\Http\Controllers\PayrollController@index,GET screen or data
+POST,payroll,payroll.store,App\Http\Controllers\PayrollController@store,Write or action
+GET|HEAD,payroll/create,payroll.create,App\Http\Controllers\PayrollController@create,GET screen or data
+POST,payroll/deletebyselection,,App\Http\Controllers\PayrollController@deleteBySelection,Write or action
+POST,payroll/generate,payroll.generateCards,App\Http\Controllers\PayrollController@generateCards,Write or action
+GET|HEAD,payroll/get-employees-by-warehouse,payroll.getEmployeesByWarehouse,App\Http\Controllers\PayrollController@getEmployeesByWarehouse,GET screen or data
+GET|HEAD,payroll/monthly-data,payroll.monthlyData,App\Http\Controllers\PayrollController@monthlyData,GET screen or data
+POST,payroll/store-multiple,payroll.storeMultiple,App\Http\Controllers\PayrollController@storeMultiple,Write or action
+GET|HEAD,payroll/{payroll},payroll.show,App\Http\Controllers\PayrollController@show,GET screen or data
+PUT|PATCH,payroll/{payroll},payroll.update,App\Http\Controllers\PayrollController@update,Write or action
+DELETE,payroll/{payroll},payroll.destroy,App\Http\Controllers\PayrollController@destroy,Write or action
+GET|HEAD,payroll/{payroll}/edit,payroll.edit,App\Http\Controllers\PayrollController@edit,GET screen or data
+GET|HEAD,phpfileinfo,phpfileinfo,Closure,GET screen or data
+GET|HEAD,pos/{id?},sale.pos,App\Http\Controllers\SaleController@posSale,GET screen or data
+GET|HEAD,printers,printers.index,App\Http\Controllers\PrinterController@index,Output candidate
+POST,printers,printers.store,App\Http\Controllers\PrinterController@store,Write or action
+GET|HEAD,printers/create,printers.create,App\Http\Controllers\PrinterController@create,Output candidate
+GET|HEAD,printers/{printer},printers.show,App\Http\Controllers\PrinterController@show,Output candidate
+PUT|PATCH,printers/{printer},printers.update,App\Http\Controllers\PrinterController@update,Write or action
+DELETE,printers/{printer},printers.destroy,App\Http\Controllers\PrinterController@destroy,Write or action
+GET|HEAD,printers/{printer}/edit,printers.edit,App\Http\Controllers\PrinterController@edit,Output candidate
+GET|HEAD,product-aliases,product-aliases.index,App\Http\Controllers\ProductAliasController@index,GET screen or data
+POST,product-aliases,product-aliases.store,App\Http\Controllers\ProductAliasController@store,Write or action
+DELETE,product-aliases/{id},product-aliases.destroy,App\Http\Controllers\ProductAliasController@destroy,Write or action
+GET|HEAD,product-price/{id},,App\Http\Controllers\ProductController@getProductPrice,GET screen or data
+GET|HEAD,product_type,product_type.index,App\Http\Controllers\ProductTypeController@index,GET screen or data
+POST,product_type,product_type.store,App\Http\Controllers\ProductTypeController@store,Write or action
+GET|HEAD,product_type/create,product_type.create,App\Http\Controllers\ProductTypeController@create,GET screen or data
+GET|HEAD,product_type/{product_type},product_type.show,App\Http\Controllers\ProductTypeController@show,GET screen or data
+PUT|PATCH,product_type/{product_type},product_type.update,App\Http\Controllers\ProductTypeController@update,Write or action
+DELETE,product_type/{product_type},product_type.destroy,App\Http\Controllers\ProductTypeController@destroy,Write or action
+GET|HEAD,product_type/{product_type}/edit,product_type.edit,App\Http\Controllers\ProductTypeController@edit,GET screen or data
+GET|HEAD,product_types,product_types.index,App\Http\Controllers\ProductTypeController@index,GET screen or data
+POST,product_types,product_types.store,App\Http\Controllers\ProductTypeController@store,Write or action
+GET|HEAD,product_types/create,product_types.create,App\Http\Controllers\ProductTypeController@create,GET screen or data
+GET|HEAD,product_types/{product_type},product_types.show,App\Http\Controllers\ProductTypeController@show,GET screen or data
+PUT|PATCH,product_types/{product_type},product_types.update,App\Http\Controllers\ProductTypeController@update,Write or action
+DELETE,product_types/{product_type},product_types.destroy,App\Http\Controllers\ProductTypeController@destroy,Write or action
+GET|HEAD,product_types/{product_type}/edit,product_types.edit,App\Http\Controllers\ProductTypeController@edit,GET screen or data
+GET|HEAD,products,products.index,App\Http\Controllers\ProductController@index,GET screen or data
+POST,products,products.store,App\Http\Controllers\ProductController@store,Write or action
+GET|HEAD,products/all-product-in-stock,product.allProductInStock,App\Http\Controllers\ProductController@allProductInStock,GET screen or data
+GET|HEAD,products/create,products.create,App\Http\Controllers\ProductController@create,GET screen or data
+POST,products/deletebyselection,products.deletebyselection,App\Http\Controllers\ProductController@deleteBySelection,Write or action
+GET|HEAD,products/gencode,product.gencode,App\Http\Controllers\ProductController@generateCode,GET screen or data
+GET|HEAD,products/getdata/{id}/{variant_id},products.getdata,App\Http\Controllers\ProductController@getData,GET screen or data
+GET|HEAD,products/history,products.history,App\Http\Controllers\ProductController@history,GET screen or data
+GET|HEAD,products/import/review,products.import.index,App\Http\Controllers\ReviewedProductImportController@index,GET screen or data
+GET|HEAD,products/import/template,products.import.template,App\Http\Controllers\ReviewedProductImportController@template,GET screen or data
+POST,products/import/{id}/commit,products.import.commit,App\Http\Controllers\ReviewedProductImportController@commit,Write or action
+GET|HEAD,products/lims_product_search,product.search,App\Http\Controllers\ProductController@limsProductSearch,GET screen or data
+GET|HEAD,products/print_barcode,product.printBarcode,App\Http\Controllers\ProductController@printBarcode,Output candidate
+POST,products/product-data,,App\Http\Controllers\ProductController@productData,Write or action
+GET|HEAD,products/product_warehouse/{id},product.warehouse,App\Http\Controllers\ProductController@productWarehouseData,GET screen or data
+POST,products/purchase-history-data,,App\Http\Controllers\ProductController@purchaseHistoryData,Write or action
+POST,products/purchase-return-history-data,,App\Http\Controllers\ProductController@purchaseReturnHistoryData,Write or action
+POST,products/quick-store,products.quick-store,App\Http\Controllers\CommercialController@quickStoreProduct,Write or action
+POST,products/sale-history-data,,App\Http\Controllers\ProductController@saleHistoryData,Write or action
+POST,products/sale-return-history-data,,App\Http\Controllers\ProductController@saleReturnHistoryData,Write or action
+GET|HEAD,products/saleunit/{id},product-saleunit,App\Http\Controllers\ProductController@saleUnit,GET screen or data
+GET|HEAD,products/search,,App\Http\Controllers\ProductController@search,GET screen or data
+GET|HEAD,products/show-all-product-online,product.showAllProductOnline,App\Http\Controllers\ProductController@showAllProductOnline,GET screen or data
+POST,products/update,products.updateProduct,App\Http\Controllers\ProductController@updateProduct,Write or action
+GET|HEAD,products/variant-data/{id},,App\Http\Controllers\ProductController@variantData,GET screen or data
+GET|HEAD,products/{id}/quick-edit,products.quick-edit,App\Http\Controllers\CommercialController@quickEditProduct,GET screen or data
+POST,products/{id}/quick-update,products.quick-update,App\Http\Controllers\CommercialController@quickUpdateProduct,Write or action
+PUT|PATCH,products/{product},products.update,App\Http\Controllers\ProductController@update,Write or action
+DELETE,products/{product},products.destroy,App\Http\Controllers\ProductController@destroy,Write or action
+GET|HEAD,products/{product}/edit,products.edit,App\Http\Controllers\ProductController@edit,GET screen or data
+GET|HEAD,project-management/categories,project-management.categories,App\Http\Controllers\ProjectManagementController@categories,GET screen or data
+POST,project-management/categories,project-management.categories.store,App\Http\Controllers\ProjectManagementController@storeCategory,Write or action
+GET|HEAD,project-management/projects,project-management.projects,App\Http\Controllers\ProjectManagementController@projects,GET screen or data
+POST,project-management/projects,project-management.projects.store,App\Http\Controllers\ProjectManagementController@storeProject,Write or action
+GET|HEAD,project-management/tasks,project-management.tasks,App\Http\Controllers\ProjectManagementController@tasks,GET screen or data
+POST,project-management/tasks,project-management.tasks.store,App\Http\Controllers\ProjectManagementController@storeTask,Write or action
+POST,project-management/tasks/{id}/status,project-management.tasks.status,App\Http\Controllers\ProjectManagementController@updateTaskStatus,Write or action
+GET|HEAD,purchase-type,purchase-type.index,App\Http\Controllers\PurchaseTypeController@index,GET screen or data
+POST,purchase-type,purchase-type.store,App\Http\Controllers\PurchaseTypeController@store,Write or action
+GET|HEAD,purchase-type/create,purchase-type.create,App\Http\Controllers\PurchaseTypeController@create,GET screen or data
+GET|HEAD,purchase-type/{purchase_type},purchase-type.show,App\Http\Controllers\PurchaseTypeController@show,GET screen or data
+PUT|PATCH,purchase-type/{purchase_type},purchase-type.update,App\Http\Controllers\PurchaseTypeController@update,Write or action
+DELETE,purchase-type/{purchase_type},purchase-type.destroy,App\Http\Controllers\PurchaseTypeController@destroy,Write or action
+GET|HEAD,purchase-type/{purchase_type}/edit,purchase-type.edit,App\Http\Controllers\PurchaseTypeController@edit,GET screen or data
+GET|HEAD,purchases,purchases.index,App\Http\Controllers\PurchaseController@index,GET screen or data
+POST,purchases,purchases.store,App\Http\Controllers\PurchaseController@store,Write or action
+POST,purchases/add_payment,purchase.add-payment,App\Http\Controllers\PurchaseController@addPayment,Write or action
+GET|HEAD,purchases/create,purchases.create,App\Http\Controllers\PurchaseController@create,GET screen or data
+POST,purchases/deletebyselection,,App\Http\Controllers\PurchaseController@deleteBySelection,Write or action
+GET|HEAD,purchases/deleted_data,,App\Http\Controllers\PurchaseController@showDeletedPurchases,GET screen or data
+POST,purchases/deletepayment,purchase.delete-payment,App\Http\Controllers\PurchaseController@deletePayment,Write or action
+GET|HEAD,purchases/duplicate/{id},purchase.duplicate,App\Http\Controllers\PurchaseController@duplicate,GET screen or data
+DELETE,purchases/force-delete-selected,purchases.forceDeleteSelected,App\Http\Controllers\PurchaseController@forceDeleteSelected,Write or action
+GET|HEAD,purchases/getpayment/{id},purchase.get-payment,App\Http\Controllers\PurchaseController@getPayment,GET screen or data
+GET|HEAD,purchases/lims_product_search,product_purchase.search,App\Http\Controllers\PurchaseController@limsProductSearch,GET screen or data
+GET|HEAD,purchases/product_purchase/{id},,App\Http\Controllers\PurchaseController@productPurchaseData,GET screen or data
+POST,purchases/purchase-data,purchases.data,App\Http\Controllers\PurchaseController@purchaseData,Write or action
+GET|HEAD,purchases/purchase_by_csv,,App\Http\Controllers\PurchaseController@purchaseByCsv,GET screen or data
+GET|HEAD,purchases/supplier/{supplier_id},purchase.supplier,App\Http\Controllers\PurchaseController@supplierPurchase,GET screen or data
+POST,purchases/updatepayment,purchase.update-payment,App\Http\Controllers\PurchaseController@updatePayment,Write or action
+POST,purchases/{id}/convert-to-gst,purchases.convert-to-gst,App\Http\Controllers\CommercialController@convertToGst,Write or action
+DELETE,purchases/{id}/force-delete,purchases.forceDelete,App\Http\Controllers\PurchaseController@forceDelete,Write or action
+GET|HEAD,purchases/{purchase},purchases.show,App\Http\Controllers\PurchaseController@show,GET screen or data
+PUT|PATCH,purchases/{purchase},purchases.update,App\Http\Controllers\PurchaseController@update,Write or action
+DELETE,purchases/{purchase},purchases.destroy,App\Http\Controllers\PurchaseController@destroy,Write or action
+GET|HEAD,purchases/{purchase}/edit,purchases.edit,App\Http\Controllers\PurchaseController@edit,GET screen or data
+GET|HEAD,qr,qr.index,App\Http\Controllers\CatalogueQrController@index,GET screen or data
+POST,qr,qr.store,App\Http\Controllers\CatalogueQrController@store,Write or action
+GET|HEAD,qty_adjustment,qty_adjustment.index,App\Http\Controllers\AdjustmentController@index,GET screen or data
+POST,qty_adjustment,qty_adjustment.store,App\Http\Controllers\AdjustmentController@store,Write or action
+GET|HEAD,qty_adjustment/create,qty_adjustment.create,App\Http\Controllers\AdjustmentController@create,GET screen or data
+POST,qty_adjustment/deletebyselection,,App\Http\Controllers\AdjustmentController@deleteBySelection,Write or action
+GET|HEAD,qty_adjustment/getproduct/{id},adjustment.getproduct,App\Http\Controllers\AdjustmentController@getProduct,GET screen or data
+GET|HEAD,qty_adjustment/lims_product_search,product_adjustment.search,App\Http\Controllers\AdjustmentController@limsProductSearch,GET screen or data
+GET|HEAD,qty_adjustment/{qty_adjustment},qty_adjustment.show,App\Http\Controllers\AdjustmentController@show,GET screen or data
+PUT|PATCH,qty_adjustment/{qty_adjustment},qty_adjustment.update,App\Http\Controllers\AdjustmentController@update,Write or action
+DELETE,qty_adjustment/{qty_adjustment},qty_adjustment.destroy,App\Http\Controllers\AdjustmentController@destroy,Write or action
+GET|HEAD,qty_adjustment/{qty_adjustment}/edit,qty_adjustment.edit,App\Http\Controllers\AdjustmentController@edit,GET screen or data
+GET|HEAD,quotations,quotations.index,App\Http\Controllers\QuotationController@index,GET screen or data
+POST,quotations,quotations.store,App\Http\Controllers\QuotationController@store,Write or action
+GET|HEAD,quotations/create,quotations.create,App\Http\Controllers\QuotationController@create,GET screen or data
+POST,quotations/deletebyselection,,App\Http\Controllers\QuotationController@deleteBySelection,Write or action
+GET|HEAD,quotations/getcustomergroup/{id},quotation.getcustomergroup,App\Http\Controllers\QuotationController@getCustomerGroup,GET screen or data
+GET|HEAD,quotations/getproduct/{id},quotation.getproduct,App\Http\Controllers\QuotationController@getProduct,GET screen or data
+GET|HEAD,quotations/lims_product_search,product_quotation.search,App\Http\Controllers\QuotationController@limsProductSearch,GET screen or data
+GET|HEAD,quotations/product_quotation/{id},,App\Http\Controllers\QuotationController@productQuotationData,GET screen or data
+POST,quotations/quotation-data,quotations.data,App\Http\Controllers\QuotationController@quotationData,Write or action
+POST,quotations/sendmail,quotation.sendmail,App\Http\Controllers\QuotationController@sendMail,Write or action
+GET|HEAD,quotations/{id}/conversion,quotation.conversion,App\Http\Controllers\QuotationController@conversionData,GET screen or data
+GET|HEAD,quotations/{id}/create_purchase,quotation.create_purchase,App\Http\Controllers\QuotationController@createPurchase,GET screen or data
+GET|HEAD,quotations/{id}/create_sale,quotation.create_sale,App\Http\Controllers\QuotationController@createSale,GET screen or data
+GET|HEAD,quotations/{quotation},quotations.show,App\Http\Controllers\QuotationController@show,GET screen or data
+PUT|PATCH,quotations/{quotation},quotations.update,App\Http\Controllers\QuotationController@update,Write or action
+DELETE,quotations/{quotation},quotations.destroy,App\Http\Controllers\QuotationController@destroy,Write or action
+GET|HEAD,quotations/{quotation}/edit,quotations.edit,App\Http\Controllers\QuotationController@edit,GET screen or data
+POST,razorpay/pay,,App\Http\Controllers\RazorpayController@createOrder,Write or action
+POST,razorpay/verify,,App\Http\Controllers\RazorpayController@verifyPayment,Write or action
+GET|HEAD,recent-payment,,App\Http\Controllers\HomeController@recentPayment,GET screen or data
+GET|HEAD,recent-purchase,,App\Http\Controllers\HomeController@recentPurchase,GET screen or data
+GET|HEAD,recent-quotation,,App\Http\Controllers\HomeController@recentQuotation,GET screen or data
+GET|HEAD,recent-sale,,App\Http\Controllers\HomeController@recentSale,GET screen or data
+GET|HEAD,register,register,App\Http\Controllers\Auth\RegisterController@showRegistrationForm,GET screen or data
+POST,register,,App\Http\Controllers\Auth\RegisterController@register,Write or action
+GET|HEAD,register/payment/{orderToken},register.payment,App\Http\Controllers\Auth\RegisterController@showPayment,GET screen or data
+POST,register/verify-payment,register.verify_payment,App\Http\Controllers\Auth\RegisterController@verifyPayment,Write or action
+GET|HEAD,repair/dashboard,repair.dashboard,App\Http\Controllers\RepairController@dashboard,GET screen or data
+GET|HEAD,repair/device-types,repair.device-types,App\Http\Controllers\RepairController@deviceTypes,GET screen or data
+POST,repair/device-types,repair.device-types.store,App\Http\Controllers\RepairController@storeDeviceType,Write or action
+GET|HEAD,repair/services,repair.services,App\Http\Controllers\RepairController@services,GET screen or data
+POST,repair/services,repair.services.store,App\Http\Controllers\RepairController@storeService,Write or action
+GET|HEAD,report/best_seller,,App\Http\Controllers\ReportController@bestSeller,GET screen or data
+POST,report/best_seller,report.bestSellerByWarehouse,App\Http\Controllers\ReportController@bestSellerByWarehouse,Write or action
+GET|POST|HEAD,report/biller,,App\Http\Controllers\ReportController@billerReport,GET screen or data
+POST,report/biller-payment-data,,App\Http\Controllers\ReportController@billerPaymentData,Write or action
+POST,report/biller-quotation-data,,App\Http\Controllers\ReportController@billerQuotationData,Write or action
+POST,report/biller-sale-data,,App\Http\Controllers\ReportController@billerSaleData,Write or action
+GET|POST|HEAD,report/biller_report,report.biller,App\Http\Controllers\ReportController@billerReport,GET screen or data
+GET|HEAD,report/challan-report,report.challan,App\Http\Controllers\ReportController@challanReport,GET screen or data
+GET|POST|HEAD,report/customer-due-report,report.customerDueByDate,App\Http\Controllers\ReportController@customerDueReportByDate,GET screen or data
+POST,report/customer-due-report-data,,App\Http\Controllers\ReportController@customerDueReportData,Write or action
+GET|POST|HEAD,report/customer-group,report.customer_group,App\Http\Controllers\ReportController@customerGroupReport,GET screen or data
+POST,report/customer-group-payment-data,,App\Http\Controllers\ReportController@customerGroupPaymentData,Write or action
+POST,report/customer-group-quotation-data,,App\Http\Controllers\ReportController@customerGroupQuotationData,Write or action
+POST,report/customer-group-return-data,,App\Http\Controllers\ReportController@customerGroupReturnData,Write or action
+POST,report/customer-group-sale-data,,App\Http\Controllers\ReportController@customerGroupSaleData,Write or action
+GET|HEAD,report/customer-group/excel,report.customerGroupExcel,App\Http\Controllers\ReportController@customerGroupExcel,GET screen or data
+GET|HEAD,report/customer-group/summary-print,report.customerGroupSummaryPrint,App\Http\Controllers\ReportController@customerGroupSummaryPrint,Output candidate
+POST,report/customer-payment-data,,App\Http\Controllers\ReportController@customerPaymentData,Write or action
+POST,report/customer-quotation-data,,App\Http\Controllers\ReportController@customerQuotationData,Write or action
+POST,report/customer-return-data,,App\Http\Controllers\ReportController@customerReturnData,Write or action
+POST,report/customer-sale-data,,App\Http\Controllers\ReportController@customerSaleData,Write or action
+GET|POST|HEAD,report/customer_group,,App\Http\Controllers\ReportController@customerGroupReport,GET screen or data
+GET|POST|HEAD,report/customer_report,report.customer,App\Http\Controllers\ReportController@customerReport,GET screen or data
+GET|POST|HEAD,report/daily-sale-objective,report.dailySaleObjective,App\Http\Controllers\ReportController@dailySaleObjective,GET screen or data
+POST,report/daily-sale-objective-data,,App\Http\Controllers\ReportController@dailySaleObjectiveData,Write or action
+GET|HEAD,report/daily_purchase/{year}/{month},,App\Http\Controllers\ReportController@dailyPurchase,GET screen or data
+POST,report/daily_purchase/{year}/{month},report.dailyPurchaseByWarehouse,App\Http\Controllers\ReportController@dailyPurchaseByWarehouse,Write or action
+GET|HEAD,report/daily_sale/{year}/{month},,App\Http\Controllers\ReportController@dailySale,GET screen or data
+POST,report/daily_sale/{year}/{month},report.dailySaleByWarehouse,App\Http\Controllers\ReportController@dailySaleByWarehouse,Write or action
+GET|POST|HEAD,report/daily_sale_objective,,App\Http\Controllers\ReportController@dailySaleObjective,GET screen or data
+GET|HEAD,report/monthly_purchase/{year},,App\Http\Controllers\ReportController@monthlyPurchase,GET screen or data
+POST,report/monthly_purchase/{year},report.monthlyPurchaseByWarehouse,App\Http\Controllers\ReportController@monthlyPurchaseByWarehouse,Write or action
+GET|HEAD,report/monthly_sale/{year},,App\Http\Controllers\ReportController@monthlySale,GET screen or data
+POST,report/monthly_sale/{year},report.monthlySaleByWarehouse,App\Http\Controllers\ReportController@monthlySaleByWarehouse,Write or action
+GET|POST|HEAD,report/outstanding-due-report,report.outstandingDues,App\Http\Controllers\ReportController@outstandingDuesReport,GET screen or data
+GET|POST|HEAD,report/outstanding-dues,,App\Http\Controllers\ReportController@outstandingDuesReport,GET screen or data
+GET|POST|HEAD,report/payment_report_by_date,report.paymentByDate,App\Http\Controllers\ReportController@paymentReportByDate,GET screen or data
+GET|HEAD,report/product-expiry,report.productExpiry,App\Http\Controllers\ReportController@productExpiry,GET screen or data
+GET|POST|HEAD,report/product_quantity_alert,report.qtyAlert,App\Http\Controllers\ReportController@productQuantityAlert,GET screen or data
+GET|HEAD,report/product_report,report.product,App\Http\Controllers\ReportController@productReport,GET screen or data
+POST,report/product_report_data,,App\Http\Controllers\ReportController@productReportData,Write or action
+GET|POST|HEAD,report/purchase,report.purchase,App\Http\Controllers\ReportController@purchaseReport,GET screen or data
+GET|POST|HEAD,report/purchase_report,,App\Http\Controllers\ReportController@purchaseReport,GET screen or data
+POST,report/purchase_report_data,,App\Http\Controllers\ReportController@purchaseReportData,Write or action
+GET|POST|HEAD,report/qty_alert_report,,App\Http\Controllers\ReportController@productQuantityAlert,GET screen or data
+GET|POST|HEAD,report/sale-report-chart,report.saleChart,App\Http\Controllers\ReportController@saleReportChart,GET screen or data
+GET|POST|HEAD,report/sale_report,report.sale,App\Http\Controllers\ReportController@saleReport,GET screen or data
+GET|POST|HEAD,report/sale_report_chart,,App\Http\Controllers\ReportController@saleReportChart,GET screen or data
+POST,report/sale_report_data,,App\Http\Controllers\ReportController@saleReportData,Write or action
+GET|POST|HEAD,report/stock,report.stock,App\Http\Controllers\ReportController@stockReport,GET screen or data
+GET|POST|HEAD,report/stock_report,,App\Http\Controllers\ReportController@stockReport,GET screen or data
+POST,report/stock_report_data,report.stockData,App\Http\Controllers\ReportController@stockReportData,Write or action
+GET|POST|HEAD,report/supplier,report.supplier,App\Http\Controllers\ReportController@supplierReport,GET screen or data
+GET|POST|HEAD,report/supplier-due-report,report.supplierDueByDate,App\Http\Controllers\ReportController@supplierDueReportByDate,GET screen or data
+POST,report/supplier-due-report-data,,App\Http\Controllers\ReportController@supplierDueReportData,Write or action
+POST,report/supplier-payment-data,,App\Http\Controllers\ReportController@supplierPaymentData,Write or action
+POST,report/supplier-purchase-data,,App\Http\Controllers\ReportController@supplierPurchaseData,Write or action
+POST,report/supplier-quotation-data,,App\Http\Controllers\ReportController@supplierQuotationData,Write or action
+POST,report/supplier-return-data,,App\Http\Controllers\ReportController@supplierReturnData,Write or action
+GET|POST|HEAD,report/supplier_report,,App\Http\Controllers\ReportController@supplierReport,GET screen or data
+POST,report/user-expense-data,,App\Http\Controllers\ReportController@userExpenseData,Write or action
+POST,report/user-payment-data,,App\Http\Controllers\ReportController@userPaymentData,Write or action
+POST,report/user-payroll-data,,App\Http\Controllers\ReportController@userPayrollData,Write or action
+POST,report/user-purchase-data,,App\Http\Controllers\ReportController@userPurchaseData,Write or action
+POST,report/user-quotation-data,,App\Http\Controllers\ReportController@userQuotationData,Write or action
+POST,report/user-sale-data,,App\Http\Controllers\ReportController@userSaleData,Write or action
+POST,report/user-transfer-data,,App\Http\Controllers\ReportController@userTransferData,Write or action
+GET|POST|HEAD,report/user_report,report.user,App\Http\Controllers\ReportController@userReport,GET screen or data
+POST,report/warehouse-expense-data,,App\Http\Controllers\ReportController@warehouseExpenseData,Write or action
+POST,report/warehouse-purchase-data,,App\Http\Controllers\ReportController@warehousePurchaseData,Write or action
+POST,report/warehouse-quotation-data,,App\Http\Controllers\ReportController@warehouseQuotationData,Write or action
+POST,report/warehouse-return-data,,App\Http\Controllers\ReportController@warehouseReturnData,Write or action
+POST,report/warehouse-sale-data,,App\Http\Controllers\ReportController@warehouseSaleData,Write or action
+GET|POST|HEAD,report/warehouse_report,report.warehouse,App\Http\Controllers\ReportController@warehouseReport,GET screen or data
+GET|HEAD,report/warehouse_stock,report.warehouseStock,App\Http\Controllers\ReportController@warehouseStock,GET screen or data
+GET|HEAD,report/warranty/claims,warranty.reports.claims,App\Http\Controllers\Warranty\WarrantyReportController@claims,GET screen or data
+GET|HEAD,report/warranty/periodic-billing,warranty.reports.periodic_billing,App\Http\Controllers\Warranty\WarrantyReportController@periodicBilling,GET screen or data
+GET|HEAD,report/warranty/register,warranty.reports.register,App\Http\Controllers\Warranty\WarrantyReportController@register,GET screen or data
+GET|HEAD,return-purchase,return-purchase.index,App\Http\Controllers\ReturnPurchaseController@index,GET screen or data
+POST,return-purchase,return-purchase.store,App\Http\Controllers\ReturnPurchaseController@store,Write or action
+GET|HEAD,return-purchase/create,return-purchase.create,App\Http\Controllers\ReturnPurchaseController@create,GET screen or data
+POST,return-purchase/deletebyselection,,App\Http\Controllers\ReturnPurchaseController@deleteBySelection,Write or action
+GET|HEAD,return-purchase/getcustomergroup/{id},return-purchase.getcustomergroup,App\Http\Controllers\ReturnPurchaseController@getCustomerGroup,GET screen or data
+GET|HEAD,return-purchase/getproduct/{id},return-purchase.getproduct,App\Http\Controllers\ReturnPurchaseController@getProduct,GET screen or data
+GET|HEAD,return-purchase/lims_product_search,product_return-purchase.search,App\Http\Controllers\ReturnPurchaseController@limsProductSearch,GET screen or data
+GET|HEAD,return-purchase/product_return/{id},,App\Http\Controllers\ReturnPurchaseController@productReturnData,GET screen or data
+POST,return-purchase/return-data,,App\Http\Controllers\ReturnPurchaseController@returnData,Write or action
+POST,return-purchase/sendmail,return-purchase.sendmail,App\Http\Controllers\ReturnPurchaseController@sendMail,Write or action
+GET|HEAD,return-purchase/{return_purchase},return-purchase.show,App\Http\Controllers\ReturnPurchaseController@show,GET screen or data
+PUT|PATCH,return-purchase/{return_purchase},return-purchase.update,App\Http\Controllers\ReturnPurchaseController@update,Write or action
+DELETE,return-purchase/{return_purchase},return-purchase.destroy,App\Http\Controllers\ReturnPurchaseController@destroy,Write or action
+GET|HEAD,return-purchase/{return_purchase}/edit,return-purchase.edit,App\Http\Controllers\ReturnPurchaseController@edit,GET screen or data
+GET|HEAD,return-sale,return-sale.index,App\Http\Controllers\ReturnController@index,GET screen or data
+POST,return-sale,return-sale.store,App\Http\Controllers\ReturnController@store,Write or action
+GET|HEAD,return-sale/create,return-sale.create,App\Http\Controllers\ReturnController@create,GET screen or data
+POST,return-sale/deletebyselection,,App\Http\Controllers\ReturnController@deleteBySelection,Write or action
+GET|HEAD,return-sale/getcustomergroup/{id},return-sale.getcustomergroup,App\Http\Controllers\ReturnController@getCustomerGroup,GET screen or data
+GET|HEAD,return-sale/getproduct/{id},return-sale.getproduct,App\Http\Controllers\ReturnController@getProduct,GET screen or data
+GET|HEAD,return-sale/lims_product_search,product_return-sale.search,App\Http\Controllers\ReturnController@limsProductSearch,GET screen or data
+GET|HEAD,return-sale/product_return/{id},,App\Http\Controllers\ReturnController@productReturnData,GET screen or data
+POST,return-sale/return-data,,App\Http\Controllers\ReturnController@returnData,Write or action
+POST,return-sale/sendmail,return-sale.sendmail,App\Http\Controllers\ReturnController@sendMail,Write or action
+GET|HEAD,return-sale/{return_sale},return-sale.show,App\Http\Controllers\ReturnController@show,GET screen or data
+PUT|PATCH,return-sale/{return_sale},return-sale.update,App\Http\Controllers\ReturnController@update,Write or action
+DELETE,return-sale/{return_sale},return-sale.destroy,App\Http\Controllers\ReturnController@destroy,Write or action
+GET|HEAD,return-sale/{return_sale}/edit,return-sale.edit,App\Http\Controllers\ReturnController@edit,GET screen or data
+GET|HEAD,role,role.index,App\Http\Controllers\RoleController@index,GET screen or data
+POST,role,role.store,App\Http\Controllers\RoleController@store,Write or action
+GET|HEAD,role/create,role.create,App\Http\Controllers\RoleController@create,GET screen or data
+GET|HEAD,role/permission/{id},role.permission,App\Http\Controllers\RoleController@permission,GET screen or data
+POST,role/set_permission,role.setPermission,App\Http\Controllers\RoleController@setPermission,Write or action
+GET|HEAD,role/{role},role.show,App\Http\Controllers\RoleController@show,GET screen or data
+PUT|PATCH,role/{role},role.update,App\Http\Controllers\RoleController@update,Write or action
+DELETE,role/{role},role.destroy,App\Http\Controllers\RoleController@destroy,Write or action
+GET|HEAD,role/{role}/edit,role.edit,App\Http\Controllers\RoleController@edit,GET screen or data
+POST,saas-install,saas.install,App\Http\Controllers\AddonInstallController@saasInstall,Write or action
+GET|HEAD,sale-agents,sale-agents.index,App\Http\Controllers\SaleAgentController@index,GET screen or data
+POST,sale-agents,sale-agents.store,App\Http\Controllers\SaleAgentController@store,Write or action
+GET|HEAD,sale-agents/create,sale-agents.create,App\Http\Controllers\SaleAgentController@create,GET screen or data
+PUT|PATCH,sale-agents/{sale_agent},sale-agents.update,App\Http\Controllers\SaleAgentController@update,Write or action
+DELETE,sale-agents/{sale_agent},sale-agents.destroy,App\Http\Controllers\SaleAgentController@destroy,Write or action
+GET|HEAD,sale-agents/{sale_agent}/edit,sale-agents.edit,App\Http\Controllers\SaleAgentController@edit,GET screen or data
+GET|HEAD,sale-type,sale-type.index,App\Http\Controllers\SaleTypeController@index,GET screen or data
+POST,sale-type,sale-type.store,App\Http\Controllers\SaleTypeController@store,Write or action
+GET|HEAD,sale-type/create,sale-type.create,App\Http\Controllers\SaleTypeController@create,GET screen or data
+GET|HEAD,sale-type/{sale_type},sale-type.show,App\Http\Controllers\SaleTypeController@show,GET screen or data
+PUT|PATCH,sale-type/{sale_type},sale-type.update,App\Http\Controllers\SaleTypeController@update,Write or action
+DELETE,sale-type/{sale_type},sale-type.destroy,App\Http\Controllers\SaleTypeController@destroy,Write or action
+GET|HEAD,sale-type/{sale_type}/edit,sale-type.edit,App\Http\Controllers\SaleTypeController@edit,GET screen or data
+GET|HEAD,sales,sales.index,App\Http\Controllers\SaleController@index,GET screen or data
+POST,sales,sales.store,App\Http\Controllers\SaleController@store,Write or action
+POST,sales/add_payment,sale.add-payment,App\Http\Controllers\SaleController@addPayment,Write or action
+GET|HEAD,sales/address-print/{id},sale.address_print,App\Http\Controllers\SaleController@addressPrint,Output candidate
+GET|HEAD,sales/bulk-invoices,sale.bulk_invoices,App\Http\Controllers\SaleController@bulkInvoices,GET screen or data
+GET|HEAD,sales/bulk-lab-receipts,sale.bulk_lab_receipts,App\Http\Controllers\SaleController@bulkLabReceipts,GET screen or data
+GET|HEAD,sales/check-discount,,App\Http\Controllers\SaleController@checkDiscount,GET screen or data
+GET|HEAD,sales/create,sales.create,App\Http\Controllers\SaleController@create,GET screen or data
+POST,sales/deletebyselection,,App\Http\Controllers\SaleController@deleteBySelection,Write or action
+GET|HEAD,sales/deleted_data,,App\Http\Controllers\SaleController@showDeletedSales,GET screen or data
+POST,sales/deletepayment,sale.delete-payment,App\Http\Controllers\SaleController@deletePayment,Write or action
+DELETE,sales/force-delete-selected,sales.forceDeleteSelected,App\Http\Controllers\SaleController@forceDeleteSelected,Write or action
+GET|HEAD,sales/gen_invoice/{id},sale.invoice,App\Http\Controllers\SaleController@genInvoice,GET screen or data
+GET|HEAD,sales/get-sale/{id},,App\Http\Controllers\SaleController@getSale,GET screen or data
+GET|HEAD,sales/get-sold-items/{id},,App\Http\Controllers\SaleController@getSoldItem,GET screen or data
+GET|HEAD,sales/get_gift_card,,App\Http\Controllers\SaleController@getGiftCard,GET screen or data
+GET|HEAD,sales/getcustomergroup/{id},sale.getcustomergroup,App\Http\Controllers\SaleController@getCustomerGroup,GET screen or data
+GET|HEAD,sales/getpayment/{id},sale.get-payment,App\Http\Controllers\SaleController@getPayment,GET screen or data
+GET|HEAD,sales/getproduct/{id},sale.getproduct,App\Http\Controllers\SaleController@getProduct,GET screen or data
+GET|HEAD,sales/getproducts/{warehouse_id}/{key}/{value},,App\Http\Controllers\SaleController@getProducts,GET screen or data
+GET|HEAD,sales/lab_receipt/{id},sale.lab_receipt,App\Http\Controllers\SaleController@genLabReceipt,GET screen or data
+GET|HEAD,sales/lims_product_search,product_sale.search,App\Http\Controllers\SaleController@limsProductSearch,GET screen or data
+GET|HEAD,sales/lims_sale_search,sale.search,App\Http\Controllers\SaleController@limsSaleSearch,GET screen or data
+GET|HEAD,sales/next-lab-no,sale.lab_no.next,App\Http\Controllers\SaleController@nextLabNo,GET screen or data
+GET|HEAD,sales/packing_slip/{id},sale.packing_slip,App\Http\Controllers\SaleController@packingSlip,GET screen or data
+GET|HEAD,sales/paypalPaymentSuccess/{id},,App\Http\Controllers\SaleController@paypalPaymentSuccess,GET screen or data
+GET|HEAD,sales/paypalSuccess,,App\Http\Controllers\SaleController@paypalSuccess,GET screen or data
+GET|HEAD,sales/print-last-reciept,sales.printLastReciept,App\Http\Controllers\SaleController@printLastReciept,Output candidate
+GET|HEAD,sales/product_sale/{id},,App\Http\Controllers\SaleController@productSaleData,GET screen or data
+GET|HEAD,sales/recent-draft,,App\Http\Controllers\SaleController@recentDraft,GET screen or data
+GET|HEAD,sales/recent-sale,,App\Http\Controllers\SaleController@recentSale,GET screen or data
+POST,sales/sale-data,,App\Http\Controllers\SaleController@saleData,Write or action
+GET|HEAD,sales/sale_by_csv,,App\Http\Controllers\SaleController@saleByCsv,GET screen or data
+GET|HEAD,sales/search/{warehouse_id}/{search},,App\Http\Controllers\SaleController@search,GET screen or data
+POST,sales/sendmail,sale.sendmail,App\Http\Controllers\SaleController@sendMail,Write or action
+POST,sales/sendsms,sale.sendsms,App\Http\Controllers\SaleController@sendSMS,Write or action
+GET|HEAD,sales/today-profit/{warehouse_id},,App\Http\Controllers\SaleController@todayProfit,GET screen or data
+GET|HEAD,sales/today-sale,,App\Http\Controllers\SaleController@todaySale,GET screen or data
+POST,sales/update-lab-no/{id},sale.lab_no.update,App\Http\Controllers\SaleController@updateLabNo,Write or action
+POST,sales/updatepayment,sale.update-payment,App\Http\Controllers\SaleController@updatePayment,Write or action
+POST,sales/whatsapp-notification,sale.wappnotification,App\Http\Controllers\SaleController@whatsappNotificationSend,Write or action
+GET|HEAD,sales/{id},sales.show,App\Http\Controllers\SaleController@show,GET screen or data
+POST,sales/{id}/convert-to-gst,sales.convert-to-gst,App\Http\Controllers\CommercialController@convertToGst,Write or action
+DELETE,sales/{id}/force-delete,sales.forceDelete,App\Http\Controllers\SaleController@forceDelete,Write or action
+GET|HEAD,sales/{id}/json,,App\Http\Controllers\SaleController@getSaleJson,GET screen or data
+PUT|PATCH,sales/{sale},sales.update,App\Http\Controllers\SaleController@update,Write or action
+DELETE,sales/{sale},sales.destroy,App\Http\Controllers\SaleController@destroy,Write or action
+GET|HEAD,sales/{sale}/edit,sales.edit,App\Http\Controllers\SaleController@edit,GET screen or data
+GET|HEAD,sanctum/csrf-cookie,sanctum.csrf-cookie,Laravel\Sanctum\Http\Controllers\CsrfCookieController@show,GET screen or data
+GET|HEAD,secure-documents/{folder}/{file},documents.file,App\Http\Controllers\DocumentFileController@show,GET screen or data
+GET|HEAD,select-company,company.select,App\Http\Controllers\CompanySelectorController@index,GET screen or data
+POST,select-company,company.choose,App\Http\Controllers\CompanySelectorController@choose,Write or action
+GET|HEAD,selling/payments,selling.payments,App\Http\Controllers\BillPaymentController@index,GET screen or data
+POST,selling/payments,selling.payments.store,App\Http\Controllers\BillPaymentController@store,Write or action
+GET|HEAD,setting/activity-log,setting.activityLog,App\Http\Controllers\SettingController@activityLog,GET screen or data
+GET|HEAD,setting/createsms,setting.createSms,App\Http\Controllers\SettingController@createSms,GET screen or data
+POST,setting/empty-database,setting.emptyDatabase,App\Http\Controllers\SettingController@emptyDatabase,Write or action
+GET|HEAD,setting/general_setting,setting.general,App\Http\Controllers\SettingController@generalSetting,GET screen or data
+GET|HEAD,setting/general_setting/change-theme/{theme},,App\Http\Controllers\SettingController@changeTheme,GET screen or data
+POST,setting/general_setting_store,setting.generalStore,App\Http\Controllers\SettingController@generalSettingStore,Write or action
+GET|HEAD,setting/hrm_setting,setting.hrm,App\Http\Controllers\SettingController@hrmSetting,GET screen or data
+POST,setting/hrm_setting_store,setting.hrmStore,App\Http\Controllers\SettingController@hrmSettingStore,Write or action
+GET|HEAD,setting/invoice,settings.invoice.index,App\Http\Controllers\InvoiceSettingController@index,GET screen or data
+POST,setting/invoice,settings.invoice.store,App\Http\Controllers\InvoiceSettingController@store,Write or action
+GET|HEAD,setting/invoice/create,settings.invoice.create,App\Http\Controllers\InvoiceSettingController@create,GET screen or data
+GET|HEAD,setting/invoice/{invoice},settings.invoice.show,App\Http\Controllers\InvoiceSettingController@show,GET screen or data
+PUT|PATCH,setting/invoice/{invoice},settings.invoice.update,App\Http\Controllers\InvoiceSettingController@update,Write or action
+DELETE,setting/invoice/{invoice},settings.invoice.destroy,App\Http\Controllers\InvoiceSettingController@destroy,Write or action
+GET|HEAD,setting/invoice/{invoice}/edit,settings.invoice.edit,App\Http\Controllers\InvoiceSettingController@edit,GET screen or data
+GET|HEAD,setting/mail_setting,setting.mail,App\Http\Controllers\SettingController@mailSetting,GET screen or data
+POST,setting/mail_setting_store,setting.mailStore,App\Http\Controllers\SettingController@mailSettingStore,Write or action
+GET|HEAD,setting/payment-gateways/list,setting.gateway,App\Http\Controllers\SettingController@gateway,GET screen or data
+POST,setting/payment-gateways/update,setting.gateway.update,App\Http\Controllers\SettingController@gatewayUpdate,Write or action
+GET|HEAD,setting/pos_setting,setting.pos,App\Http\Controllers\SettingController@posSetting,GET screen or data
+POST,setting/pos_setting_store,setting.posStore,App\Http\Controllers\SettingController@posSettingStore,Write or action
+GET|HEAD,setting/reward-point-setting,setting.rewardPoint,App\Http\Controllers\SettingController@rewardPointSetting,GET screen or data
+POST,setting/reward-point-setting_store,setting.rewardPointStore,App\Http\Controllers\SettingController@rewardPointSettingStore,Write or action
+POST,setting/sendsms,setting.sendSms,App\Http\Controllers\SettingController@sendSMS,Write or action
+GET|HEAD,setting/sms_setting,setting.sms,App\Http\Controllers\SettingController@smsSetting,GET screen or data
+POST,setting/sms_setting_store,setting.smsStore,App\Http\Controllers\SettingController@smsSettingStore,Write or action
+GET|HEAD,settings,settings.workspace,App\Http\Controllers\SettingsWorkspaceController@index,GET screen or data
+GET|HEAD,settings/company,settings.company,App\Http\Controllers\CompanyProfileController@edit,GET screen or data
+POST,settings/company,settings.company.update,App\Http\Controllers\CompanyProfileController@update,Write or action
+GET|HEAD,settings/gst,settings.gst,App\Http\Controllers\GstSettingsController@index,GET screen or data
+POST,settings/gst/{action},settings.gst.save,App\Http\Controllers\GstSettingsController@save,Write or action
+GET|HEAD,settings/lab-receipt,fulfillment.lab-settings,App\Http\Controllers\Fulfillment\FulfillmentSettingsController@editLabReceipt,GET screen or data
+POST,settings/lab-receipt,fulfillment.lab-settings.update,App\Http\Controllers\Fulfillment\FulfillmentSettingsController@updateLabReceipt,Write or action
+GET|HEAD,settings/shipping-labels,fulfillment.shipping-settings,App\Http\Controllers\Fulfillment\FulfillmentSettingsController@editShippingLabels,GET screen or data
+POST,settings/shipping-labels,fulfillment.shipping-settings.update,App\Http\Controllers\Fulfillment\FulfillmentSettingsController@updateShippingLabels,Write or action
+GET|HEAD,settings/warranty,warranty.settings,App\Http\Controllers\Warranty\WarrantySettingsController@edit,GET screen or data
+POST,settings/warranty,warranty.settings.update,App\Http\Controllers\Warranty\WarrantySettingsController@update,Write or action
+GET|HEAD,shift,shift.index,App\Http\Controllers\ShiftController@index,GET screen or data
+POST,shift,shift.store,App\Http\Controllers\ShiftController@store,Write or action
+GET|HEAD,shift/create,shift.create,App\Http\Controllers\ShiftController@create,GET screen or data
+GET|HEAD,shift/{shift},shift.show,App\Http\Controllers\ShiftController@show,GET screen or data
+PUT|PATCH,shift/{shift},shift.update,App\Http\Controllers\ShiftController@update,Write or action
+DELETE,shift/{shift},shift.destroy,App\Http\Controllers\ShiftController@destroy,Write or action
+GET|HEAD,shift/{shift}/edit,shift.edit,App\Http\Controllers\ShiftController@edit,GET screen or data
+GET|HEAD,smstemplates,smstemplates.index,App\Http\Controllers\SmsTemplateController@index,GET screen or data
+POST,smstemplates,smstemplates.store,App\Http\Controllers\SmsTemplateController@store,Write or action
+GET|HEAD,smstemplates/create,smstemplates.create,App\Http\Controllers\SmsTemplateController@create,GET screen or data
+GET|HEAD,smstemplates/{smstemplate},smstemplates.show,App\Http\Controllers\SmsTemplateController@show,GET screen or data
+PUT|PATCH,smstemplates/{smstemplate},smstemplates.update,App\Http\Controllers\SmsTemplateController@update,Write or action
+DELETE,smstemplates/{smstemplate},smstemplates.destroy,App\Http\Controllers\SmsTemplateController@destroy,Write or action
+GET|HEAD,smstemplates/{smstemplate}/edit,smstemplates.edit,App\Http\Controllers\SmsTemplateController@edit,GET screen or data
+GET|HEAD,standard-remark,standard-remark.index,App\Http\Controllers\StandardRemarkController@index,GET screen or data
+POST,standard-remark,standard-remark.store,App\Http\Controllers\StandardRemarkController@store,Write or action
+GET|HEAD,standard-remark/create,standard-remark.create,App\Http\Controllers\StandardRemarkController@create,GET screen or data
+GET|HEAD,standard-remark/{standard_remark},standard-remark.show,App\Http\Controllers\StandardRemarkController@show,GET screen or data
+PUT|PATCH,standard-remark/{standard_remark},standard-remark.update,App\Http\Controllers\StandardRemarkController@update,Write or action
+DELETE,standard-remark/{standard_remark},standard-remark.destroy,App\Http\Controllers\StandardRemarkController@destroy,Write or action
+GET|HEAD,standard-remark/{standard_remark}/edit,standard-remark.edit,App\Http\Controllers\StandardRemarkController@edit,GET screen or data
+GET|HEAD,stock-count,stock-count.index,App\Http\Controllers\StockCountController@index,GET screen or data
+POST,stock-count,stock-count.store,App\Http\Controllers\StockCountController@store,Write or action
+GET|HEAD,stock-count/create,stock-count.create,App\Http\Controllers\StockCountController@create,GET screen or data
+POST,stock-count/finalize,stock-count.finalize,App\Http\Controllers\StockCountController@finalize,Write or action
+GET|HEAD,stock-count/stockdif/{id},,App\Http\Controllers\StockCountController@stockDif,GET screen or data
+GET|HEAD,stock-count/{id}/qty_adjustment,stock-count.adjustment,App\Http\Controllers\StockCountController@qtyAdjustment,GET screen or data
+GET|HEAD,stock-count/{stock_count},stock-count.show,App\Http\Controllers\StockCountController@show,GET screen or data
+PUT|PATCH,stock-count/{stock_count},stock-count.update,App\Http\Controllers\StockCountController@update,Write or action
+DELETE,stock-count/{stock_count},stock-count.destroy,App\Http\Controllers\StockCountController@destroy,Write or action
+GET|HEAD,stock-count/{stock_count}/edit,stock-count.edit,App\Http\Controllers\StockCountController@edit,GET screen or data
+GET|HEAD,supplier,supplier.index,App\Http\Controllers\SupplierController@index,GET screen or data
+POST,supplier,supplier.store,App\Http\Controllers\SupplierController@store,Write or action
+GET|HEAD,supplier-due/{id},supplier.due,App\Http\Controllers\SupplierController@supplierDue,GET screen or data
+GET|HEAD,supplier/create,supplier.create,App\Http\Controllers\SupplierController@create,GET screen or data
+POST,supplier/deletebyselection,,App\Http\Controllers\SupplierController@deleteBySelection,Write or action
+GET|HEAD,supplier/{supplier},supplier.show,App\Http\Controllers\SupplierController@show,GET screen or data
+PUT|PATCH,supplier/{supplier},supplier.update,App\Http\Controllers\SupplierController@update,Write or action
+DELETE,supplier/{supplier},supplier.destroy,App\Http\Controllers\SupplierController@destroy,Write or action
+GET|HEAD,supplier/{supplier}/edit,supplier.edit,App\Http\Controllers\SupplierController@edit,GET screen or data
+GET|HEAD,suppliers/all,supplier.all,App\Http\Controllers\SupplierController@suppliersAll,GET screen or data
+POST,suppliers/clear-due,supplier.clearDue,App\Http\Controllers\SupplierController@clearDue,Write or action
+GET|HEAD,suppliers/ledger/{id},suppliers.ledger,App\Http\Controllers\SupplierController@ledger,GET screen or data
+GET|HEAD,suppliers/{supplier_id},suppliers.payments,App\Http\Controllers\SupplierController@supplierPayments,GET screen or data
+GET|HEAD,switch-theme/{theme},switchTheme,App\Http\Controllers\HomeController@switchTheme,GET screen or data
+GET|HEAD,tables,tables.index,App\Http\Controllers\TableController@index,GET screen or data
+POST,tables,tables.store,App\Http\Controllers\TableController@store,Write or action
+GET|HEAD,tables/create,tables.create,App\Http\Controllers\TableController@create,GET screen or data
+GET|HEAD,tables/{table},tables.show,App\Http\Controllers\TableController@show,GET screen or data
+PUT|PATCH,tables/{table},tables.update,App\Http\Controllers\TableController@update,Write or action
+DELETE,tables/{table},tables.destroy,App\Http\Controllers\TableController@destroy,Write or action
+GET|HEAD,tables/{table}/edit,tables.edit,App\Http\Controllers\TableController@edit,GET screen or data
+GET|HEAD,tax,tax.index,App\Http\Controllers\TaxController@index,GET screen or data
+POST,tax,tax.store,App\Http\Controllers\TaxController@store,Write or action
+GET|HEAD,tax/create,tax.create,App\Http\Controllers\TaxController@create,GET screen or data
+POST,tax/deletebyselection,,App\Http\Controllers\TaxController@deleteBySelection,Write or action
+GET|HEAD,tax/lims_tax_search,tax.search,App\Http\Controllers\TaxController@limsTaxSearch,GET screen or data
+GET|HEAD,tax/{tax},tax.show,App\Http\Controllers\TaxController@show,GET screen or data
+PUT|PATCH,tax/{tax},tax.update,App\Http\Controllers\TaxController@update,Write or action
+DELETE,tax/{tax},tax.destroy,App\Http\Controllers\TaxController@destroy,Write or action
+GET|HEAD,tax/{tax}/edit,tax.edit,App\Http\Controllers\TaxController@edit,GET screen or data
+GET|HEAD,trade/brokerage,,App\Http\Controllers\TextileTradeController@brokerage,GET screen or data
+POST,trade/brokerage,,App\Http\Controllers\TextileTradeController@bookBrokerage,Write or action
+GET|HEAD,trade/customer-jobs,,App\Http\Controllers\TextileTradeController@customerJobs,GET screen or data
+POST,trade/customer-jobs/{action}/{id?},,App\Http\Controllers\TextileTradeController@customerJobAction,Write or action
+GET|HEAD,trade/customer-jobs/{id},,App\Http\Controllers\TextileTradeController@customerJob,GET screen or data
+GET|HEAD,trade/routes,,App\Http\Controllers\TextileTradeController@routes,GET screen or data
+GET|HEAD,transactions/dues,dues.index,App\Http\Controllers\DueManagementController@index,GET screen or data
+POST,transactions/dues/batch-settle,dues.batchSettle,App\Http\Controllers\DueManagementController@batchSettle,Write or action
+POST,transactions/dues/settle,dues.settle,App\Http\Controllers\DueManagementController@settle,Write or action
+GET|HEAD,transfers,transfers.index,App\Http\Controllers\TransferController@index,GET screen or data
+POST,transfers,transfers.store,App\Http\Controllers\TransferController@store,Write or action
+PUT,transfers/change-status/{id},transfers.changeStatus,App\Http\Controllers\TransferController@changeStatus,Write or action
+GET|HEAD,transfers/create,transfers.create,App\Http\Controllers\TransferController@create,GET screen or data
+POST,transfers/deletebyselection,,App\Http\Controllers\TransferController@deleteBySelection,Write or action
+GET|HEAD,transfers/getproduct/{id},transfers.getproduct,App\Http\Controllers\TransferController@getProduct,GET screen or data
+GET|HEAD,transfers/lims_product_search,product_transfer.search,App\Http\Controllers\TransferController@limsProductSearch,GET screen or data
+GET|HEAD,transfers/product_transfer/{id},,App\Http\Controllers\TransferController@productTransferData,GET screen or data
+POST,transfers/transfer-data,transfers.data,App\Http\Controllers\TransferController@transferData,Write or action
+GET|HEAD,transfers/transfer_by_csv,,App\Http\Controllers\TransferController@transferByCsv,GET screen or data
+GET|HEAD,transfers/{transfer},transfers.show,App\Http\Controllers\TransferController@show,GET screen or data
+PUT|PATCH,transfers/{transfer},transfers.update,App\Http\Controllers\TransferController@update,Write or action
+DELETE,transfers/{transfer},transfers.destroy,App\Http\Controllers\TransferController@destroy,Write or action
+GET|HEAD,transfers/{transfer}/edit,transfers.edit,App\Http\Controllers\TransferController@edit,GET screen or data
+GET|HEAD,translations,translations,App\Http\Controllers\TranslationController@index,GET screen or data
+POST,translations,,App\Http\Controllers\TranslationController@store,Write or action
+PUT,translations/{id},,App\Http\Controllers\TranslationController@update,Write or action
+DELETE,translations/{id},,App\Http\Controllers\TranslationController@destroy,Write or action
+GET|HEAD,translations/{locale},,App\Http\Controllers\TranslationController@fetchByLanguage,GET screen or data
+GET|HEAD,unit,unit.index,App\Http\Controllers\UnitController@index,GET screen or data
+POST,unit,unit.store,App\Http\Controllers\UnitController@store,Write or action
+POST,unit/deletebyselection,,App\Http\Controllers\UnitController@deleteBySelection,Write or action
+GET|HEAD,unit/lims_unit_search,unit.search,App\Http\Controllers\UnitController@limsUnitSearch,GET screen or data
+PUT|PATCH,unit/{unit},unit.update,App\Http\Controllers\UnitController@update,Write or action
+DELETE,unit/{unit},unit.destroy,App\Http\Controllers\UnitController@destroy,Write or action
+GET|HEAD,unit/{unit}/edit,unit.edit,App\Http\Controllers\UnitController@edit,GET screen or data
+GET|HEAD,user,user.index,App\Http\Controllers\UserController@index,GET screen or data
+POST,user,user.store,App\Http\Controllers\UserController@store,Write or action
+GET|HEAD,user/all,user.all,App\Http\Controllers\UserController@allUsers,GET screen or data
+PUT,user/changepass/{id},user.password,App\Http\Controllers\UserController@changePassword,Write or action
+GET|HEAD,user/create,user.create,App\Http\Controllers\UserController@create,GET screen or data
+POST,user/deletebyselection,,App\Http\Controllers\UserController@deleteBySelection,Write or action
+GET|HEAD,user/genpass,,App\Http\Controllers\UserController@generatePassword,GET screen or data
+GET|HEAD,user/notification,user.notification,App\Http\Controllers\UserController@notificationUsers,GET screen or data
+GET|HEAD,user/profile/{id},user.profile,App\Http\Controllers\UserController@profile,GET screen or data
+POST,user/toggle-status,user.toggleStatus,App\Http\Controllers\UserController@toggleStatus,Write or action
+PUT,user/update_profile/{id},user.profileUpdate,App\Http\Controllers\UserController@profileUpdate,Write or action
+GET|HEAD,user/{user},user.show,App\Http\Controllers\UserController@show,GET screen or data
+PUT|PATCH,user/{user},user.update,App\Http\Controllers\UserController@update,Write or action
+DELETE,user/{user},user.destroy,App\Http\Controllers\UserController@destroy,Write or action
+GET|HEAD,user/{user}/edit,user.edit,App\Http\Controllers\UserController@edit,GET screen or data
+POST,version-upgrade,version-upgrade,App\Http\Controllers\HomeController@versionUpgrade,Write or action
+GET|HEAD,warehouse,warehouse.index,App\Http\Controllers\WarehouseController@index,GET screen or data
+POST,warehouse,warehouse.store,App\Http\Controllers\WarehouseController@store,Write or action
+GET|HEAD,warehouse/all,warehouse.all,App\Http\Controllers\WarehouseController@warehouseAll,GET screen or data
+GET|HEAD,warehouse/create,warehouse.create,App\Http\Controllers\WarehouseController@create,GET screen or data
+POST,warehouse/deletebyselection,,App\Http\Controllers\WarehouseController@deleteBySelection,Write or action
+GET|HEAD,warehouse/lims_warehouse_search,warehouse.search,App\Http\Controllers\WarehouseController@limsWarehouseSearch,GET screen or data
+GET|HEAD,warehouse/{warehouse},warehouse.show,App\Http\Controllers\WarehouseController@show,GET screen or data
+PUT|PATCH,warehouse/{warehouse},warehouse.update,App\Http\Controllers\WarehouseController@update,Write or action
+DELETE,warehouse/{warehouse},warehouse.destroy,App\Http\Controllers\WarehouseController@destroy,Write or action
+GET|HEAD,warehouse/{warehouse}/edit,warehouse.edit,App\Http\Controllers\WarehouseController@edit,GET screen or data
+GET|HEAD,warranties,warranties.index,App\Http\Controllers\Warranty\WarrantyController@index,GET screen or data
+POST,warranties,warranties.store,App\Http\Controllers\Warranty\WarrantyController@store,Write or action
+GET|HEAD,warranties/create,warranties.create,App\Http\Controllers\Warranty\WarrantyController@create,GET screen or data
+GET|HEAD,warranties/order-lookup,warranties.order_lookup,App\Http\Controllers\Warranty\WarrantyController@orderLookup,GET screen or data
+GET|HEAD,warranties/serial-lookup,warranties.serial_lookup,App\Http\Controllers\Warranty\WarrantyController@serialLookup,GET screen or data
+GET|HEAD,warranties/{id},warranties.show,App\Http\Controllers\Warranty\WarrantyController@show,GET screen or data
+PUT,warranties/{id},warranties.update,App\Http\Controllers\Warranty\WarrantyController@update,Write or action
+DELETE,warranties/{id},warranties.destroy,App\Http\Controllers\Warranty\WarrantyController@destroy,Write or action
+POST,warranties/{id}/claim,warranties.claim,App\Http\Controllers\Warranty\WarrantyController@updateClaim,Write or action
+GET|HEAD,warranties/{id}/edit,warranties.edit,App\Http\Controllers\Warranty\WarrantyController@edit,GET screen or data
+GET|HEAD,warranties/{id}/print-card,warranties.print_card,App\Http\Controllers\Warranty\WarrantyController@printCard,Output candidate
+GET|HEAD,warranty/verify,warranty.public.verify,App\Http\Controllers\Warranty\PublicWarrantyController@verify,GET screen or data
+GET|HEAD,water-logistics,water-logistics.index,App\Http\Controllers\WaterLogisticsController@index,GET screen or data
+POST,water-logistics/can,water-logistics.can.store,App\Http\Controllers\WaterLogisticsController@storeCanDelivery,Write or action
+POST,water-logistics/can-deliveries,water-logistics.can-deliveries.store,App\Http\Controllers\WaterLogisticsController@storeCanDelivery,Write or action
+GET|HEAD,water-logistics/credit-aging,water-logistics.credit-aging,App\Http\Controllers\WaterLogisticsController@creditAging,GET screen or data
+GET|HEAD,water-logistics/fleet/tracking,fleet.tracking,App\Http\Controllers\WaterLogisticsController@index,GET screen or data
+POST,water-logistics/trip,water-logistics.trip.store,App\Http\Controllers\WaterLogisticsController@storeTripSheet,Write or action
+POST,water-logistics/trip-sheets,water-logistics.trip-sheets.store,App\Http\Controllers\WaterLogisticsController@storeTripSheet,Write or action
+GET|HEAD,webview/auth,webview.auth,App\Http\Controllers\WebviewAuthController,GET screen or data
+GET|HEAD,whatsapp/send,whatsapp.send.page,App\Http\Controllers\WhatsappController@sendPage,GET screen or data
+POST,whatsapp/send,whatsapp.send,App\Http\Controllers\WhatsappController@sendMessage,Write or action
+GET|HEAD,whatsapp/settings,whatsapp.settings,App\Http\Controllers\WhatsappController@settings,GET screen or data
+POST,whatsapp/settings,whatsapp.settings.update,App\Http\Controllers\WhatsappController@updateSettings,Write or action
+DELETE,whatsapp/template/delete/{name},whatsapp.template.delete,App\Http\Controllers\WhatsappController@deleteTemplate,Write or action
+GET|HEAD,whatsapp/templates,whatsapp.templates,App\Http\Controllers\WhatsappController@templates,GET screen or data
+POST,woocommerce-install,woocommerce.install,App\Http\Controllers\AddonInstallController@woocommerceInstall,Write or action
+GET|HEAD,workspace,workspace,App\Http\Controllers\WorkspaceController@index,GET screen or data
+POST,workspace/context,,App\Http\Controllers\WorkspaceController@select,Write or action
+GET|HEAD,workspace/setup,,App\Http\Controllers\WorkspaceController@setup,GET screen or data
+POST,workspace/setup/{section},,App\Http\Controllers\WorkspaceController@save,Write or action
+GET|HEAD,yearly-best-selling-price,,App\Http\Controllers\HomeController@yearlyBestSellingPrice,GET screen or data
+GET|HEAD,yearly-best-selling-qty,,App\Http\Controllers\HomeController@yearlyBestSellingQty,GET screen or data

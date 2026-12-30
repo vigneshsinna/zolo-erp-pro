@@ -347,6 +347,43 @@
         height: 26px !important;
         padding-block: 2px !important;
     }
+    html body dialog.ld-bill-sheet .ld-sheet-common label .form-control,
+    html body.ld-sheet-bill #sale-entry-form
+        :is(input, select, textarea, .bootstrap-select > .dropdown-toggle):not([type="hidden"], [type="checkbox"], [type="radio"], .selectpicker, .is-invalid, [aria-invalid="true"]),
+    html body.ld-sheet-bill .bs-searchbox input {
+        background-color: var(--z-field-bg) !important;
+        border: 1px solid var(--z-text-muted) !important;
+        box-shadow: var(--z-shadow) !important;
+    }
+    html body.ld-sheet-bill #sale-entry-form :is(input[readonly], input:disabled, select:disabled, textarea:disabled) {
+        background-color: var(--z-field-disabled-bg) !important;
+        box-shadow: none !important;
+    }
+    html body.dark-mode .ld-sheet-common input[type="date"],
+    html body.dark-mode.ld-sheet-bill input[type="date"] {
+        color-scheme: dark;
+    }
+    html body dialog.ld-bill-sheet .ld-sheet-common label .form-control:focus,
+    html body.ld-sheet-bill #sale-entry-form :is(input, select, textarea, .dropdown-toggle):focus,
+    html body.ld-sheet-bill .bs-searchbox input:focus {
+        outline: 2px solid var(--z-primary) !important;
+        outline-offset: -1px;
+        box-shadow: var(--z-focus-ring) !important;
+    }
+    html body.ld-sheet-bill .bs-container > .dropdown-menu.show {
+        min-width: min(300px, 90vw) !important;
+        max-height: none !important;
+        box-shadow: var(--z-shadow);
+    }
+    html body.ld-sheet-bill .bs-container ul.dropdown-menu.inner {
+        max-height: none !important;
+    }
+    html body.ld-sheet-bill .bs-container > .dropdown-menu.show > .inner {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: 192px !important;
+        overflow-y: auto !important;
+    }
     html body.ld-sheet-bill #sale-entry-form .desk-summary-bottom-bar {
         display: flex !important;
         flex-wrap: wrap !important;

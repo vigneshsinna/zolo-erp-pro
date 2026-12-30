@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="{{ asset('css/zolo-erp-neo.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('css/company-portal.css') }}">
     <link rel="stylesheet" href="{{ versioned_asset('vendor/font-awesome/css/font-awesome.min.css') }}">
+    @include('backend.partials.display-system')
 </head>
 <body class="cp-portal-body {{ ($theme ?? 'light') === 'dark' ? 'dark-mode' : '' }}">
 
