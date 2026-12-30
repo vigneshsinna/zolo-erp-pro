@@ -20,6 +20,9 @@
             @endif
         </div>
         <div class="d-flex align-items-center flex-wrap ai-optical-actions-row">
+            @if (!empty($canEditStockRules))
+                <button type="button" class="btn btn-sm btn-outline-primary" data-stock-family-rules>Product family rules</button>
+            @endif
             <button type="button"
                     class="btn btn-sm btn-outline-secondary"
                     id="ai-optical-toggle-btn"

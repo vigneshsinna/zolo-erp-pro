@@ -16,6 +16,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -24,6 +25,8 @@ use Throwable;
  */
 final class GeminiPerceptionClient implements PerceptionClientInterface
 {
+    use ExtractsOrderText;
+
     public function __construct(
         protected ApprovedModelGateway $gateway,
         protected AiFeatureGate $featureGate,
@@ -315,21 +318,69 @@ final class GeminiPerceptionClient implements PerceptionClientInterface
                 }
 
                 $finishReason = isset($body['status']) ? (string) $body['status'] : null;
+                $stopReason = isset($body['stop_reason']) && is_string($body['stop_reason']) ? $body['stop_reason'] : null;
+                $usage = is_array($body['usage'] ?? null) ? $body['usage'] : [];
+                $inputTokens = (int) ($usage['total_input_tokens'] ?? $usage['input_tokens'] ?? 0);
+                $rawOutputTokens = (int) ($usage['total_output_tokens'] ?? $usage['output_tokens'] ?? 0);
+                $thoughtTokens = (int) ($usage['total_thought_tokens'] ?? 0);
+                $outputTokens = $rawOutputTokens + $thoughtTokens;
+                $safeProviderRequestId = is_string($providerRequestId) && $providerRequestId !== '' ? substr($providerRequestId, 0, 120) : null;
+                $maxOutputTokens = (int) ($payload['generation_config']['max_output_tokens'] ?? 0);
                 $rawText = $this->extractInteractionText($body);
 
-                if ($rawText === '') {
-                    throw MultimodalException::extractionFailed('EMPTY_PERCEPTION_RESPONSE', 'Perception provider returned an empty response.');
+                $isTruncated = $finishReason === 'incomplete'
+                    || $finishReason === 'max_tokens'
+                    || $stopReason === 'max_tokens';
+
+                if ($isTruncated) {
+                    $diag = [
+                        'finish_reason' => $finishReason,
+                        'stop_reason' => $stopReason,
+                        'input_tokens' => $inputTokens,
+                        'output_tokens' => $outputTokens,
+                        'thought_tokens' => $thoughtTokens,
+                        'max_output_tokens' => $maxOutputTokens,
+                        'provider_request_id' => $safeProviderRequestId,
+                        'http_attempts' => $attempts,
+                        'request_sent' => true,
+                    ];
+
+                    Log::warning('ai.perception.truncated', array_merge($diag, [
+                        'provider' => $provider,
+                        'model' => $model,
+                        'raw_output_tokens' => $rawOutputTokens,
+                        'duration_ms' => $durationMs,
+                        'has_text' => $rawText !== '',
+                    ]));
+
+                    throw MultimodalException::extractionFailed(
+                        'TRUNCATED_PERCEPTION_RESPONSE',
+                        'Perception model response exceeded maximum token limit and was truncated.',
+                        422,
+                        $diag,
+                    );
                 }
 
-                if ($finishReason === 'incomplete' || $finishReason === 'max_tokens' || ($body['stop_reason'] ?? null) === 'max_tokens') {
-                    throw MultimodalException::extractionFailed('TRUNCATED_PERCEPTION_RESPONSE', 'Perception model response exceeded maximum token limit and was truncated.');
+                if ($rawText === '') {
+                    throw MultimodalException::extractionFailed(
+                        'EMPTY_PERCEPTION_RESPONSE',
+                        'Perception provider returned an empty response.',
+                        422,
+                        [
+                            'finish_reason' => $finishReason,
+                            'stop_reason' => $stopReason,
+                            'input_tokens' => $inputTokens,
+                            'output_tokens' => $outputTokens,
+                            'thought_tokens' => $thoughtTokens,
+                            'max_output_tokens' => $maxOutputTokens,
+                            'provider_request_id' => $safeProviderRequestId,
+                            'http_attempts' => $attempts,
+                            'request_sent' => true,
+                        ],
+                    );
                 }
 
                 $parsed = $this->parseStrictJson($rawText);
-                $usage = is_array($body['usage'] ?? null) ? $body['usage'] : [];
-                $inputTokens = (int) ($usage['total_input_tokens'] ?? $usage['input_tokens'] ?? 0);
-                $outputTokens = (int) ($usage['total_output_tokens'] ?? $usage['output_tokens'] ?? 0)
-                    + (int) ($usage['total_thought_tokens'] ?? 0);
 
                 return new PerceptionResult(
                     rawText: $rawText,
@@ -343,7 +394,7 @@ final class GeminiPerceptionClient implements PerceptionClientInterface
                     finishReason: $finishReason,
                     warnings: [],
                     httpAttempts: $attempts,
-                    providerRequestId: is_string($providerRequestId) && $providerRequestId !== '' ? substr($providerRequestId, 0, 120) : null,
+                    providerRequestId: $safeProviderRequestId,
                 );
             },
             mediaId: $mediaId,

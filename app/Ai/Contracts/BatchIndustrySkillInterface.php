@@ -13,6 +13,9 @@ use App\Models\AiMediaProcessingTask;
  */
 interface BatchIndustrySkillInterface
 {
+    /** Return the next unresolved source reading, or null when matching may proceed. */
+    public function sourceQuestion(AiMediaProcessingTask $task, array $state, array $orders, array $links): ?array;
+
     /**
      * Inspect pending rows against authoritative ERP data and return the next actionable question plus per-row checks.
      *

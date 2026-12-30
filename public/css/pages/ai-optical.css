@@ -65,7 +65,7 @@
 #ai-optical-panel-body.d-none { display: none !important; }
 #ai-optical-lens-panel { margin: 0; padding: 10px 18px; max-height: 40dvh; overflow: auto; flex: 0 0 auto; border-bottom: 1px solid var(--ai-border, var(--neo-border)); border-left: 0; border-right: 0; border-top: 0; border-radius: 0; }
 #ai-optical-lens-panel .ai-optical-panel-title { flex-wrap: wrap; }
-.ai-workspace-container .ai-composer-footer { padding: 6px 12px; }
+.ai-workspace-container .ai-composer-footer { padding: 8px var(--ai-feed-px, 24px); }
 .ai-workspace-container .ai-composer { padding: 7px 12px; }
 .ai-workspace-container .ai-chat-input { min-height: 28px; }
 .ai-workspace-container .ai-composer-toolbar { padding-top: 3px; }

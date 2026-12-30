@@ -717,6 +717,7 @@
     ]);
 
     $(document).ready(function() {
+        var activeProductXhr = null;
         var table = $('#product-data-table').DataTable( {
             responsive: true,
             fixedHeader: {
@@ -725,6 +726,7 @@
             },
             "processing": true,
             "serverSide": true,
+            "searchDelay": 350,
             "ajax":{
                 url:"{{ url('products/product-data') }}",
                 data: function (d) {
@@ -739,7 +741,19 @@
                     d.stock_filter = $('#stock_filter').val();
 
                 },
-                type:"post"
+                type:"post",
+                beforeSend: function (jqXHR) {
+                    if (activeProductXhr && activeProductXhr.readyState !== 4) {
+                        activeProductXhr.abort();
+                    }
+                    activeProductXhr = jqXHR;
+                },
+                error: function (jqXHR, textStatus) {
+                    if (textStatus === 'abort') {
+                        return;
+                    }
+                    $('#filter-loading').hide();
+                }
             },
             "createdRow": function( row, data, dataIndex ) {
                 $(row).addClass('product-link');

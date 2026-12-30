@@ -37,7 +37,8 @@ final class OpticalLabAdapter implements ActionInputSchemaInterface, ActionPrevi
             'route' => ['required', 'in:'.implode(',', OpticalRxJobService::ROUTES)],
             'reference' => ['nullable', 'string', 'max:60'],
             'eyes' => ['required', 'array:RE,LE', 'min:1'],
-            'eyes.*' => ['required', 'array:lens_family,coating,sph,cyl,axis,addition,dia,base_curve,qty'],
+            'eyes.*' => ['required', 'array:product_id,lens_family,coating,sph,cyl,axis,addition,dia,base_curve,qty'],
+            'eyes.*.product_id' => ['sometimes', 'integer', 'min:1'],
             'eyes.*.lens_family' => ['required', 'string', 'max:100'],
             'eyes.*.coating' => ['required', 'string', 'max:80'],
             'eyes.*.qty' => ['required', 'integer', 'min:1', 'max:9999'],
@@ -66,7 +67,11 @@ final class OpticalLabAdapter implements ActionInputSchemaInterface, ActionPrevi
             if (!$spec['lens_family'] || !$spec['coating'] || ($spec['axis'] !== null && $spec['cyl'] === '0.00')) {
                 throw ValidationException::withMessages(['eyes' => 'Check lens family, finish and axis.']);
             }
-            $items[] = ['eye' => $eye, 'qty' => $line['qty'], 'spec' => $spec];
+            $item = ['eye' => $eye, 'qty' => $line['qty'], 'spec' => $spec];
+            if (isset($line['product_id'])) {
+                $item['product'] = app(\App\Ai\Skills\OpticalBaseProducts::class)->verified($context, $eye, $line);
+            }
+            $items[] = $item;
         }
         $preview = [
             'route' => $slots['route'], 'reference' => $slots['reference'] ?? null, 'date' => $slots['date'],
@@ -92,6 +97,7 @@ final class OpticalLabAdapter implements ActionInputSchemaInterface, ActionPrevi
                 $job = app(OpticalRxJobService::class)->createJob($context, $actorId, [
                     'customer_id' => $payload['customer_id'], 'source_warehouse_id' => $payload['warehouse_id'],
                     'customer_order_no' => $payload['reference'] ?? null, 'fulfillment_route' => $payload['route'],
+                    'product_id' => $item['product']['id'] ?? null,
                     'qty_requested' => $item['qty'], 'optical_spec' => $item['spec'],
                 ], hash('sha256', 'rx-batch:'.$idempotencyKey.':'.$item['eye']));
                 $jobs[$item['eye']] = $job->job_no;

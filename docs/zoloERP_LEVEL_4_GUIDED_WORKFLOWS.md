@@ -5,10 +5,11 @@ This is a default-off pilot on the [existing Level 4 plan](zoloERP_LEVEL_4_IMPLE
 ## Operator experience
 
 1. Attach a register with a processing instruction. The media worker separates orders and preserves the original extraction, including unnumbered rows.
-2. Copilot looks up customers and asks one question, for example “Rows 2, 7 say ‘Nila Optical’. Is this the same customer?” Answering no separates the identities. A positive answer keeps the orders separate and shares the identity.
-3. If records are missing, choose a company group to prepare up to ten customer proposals at a time. Review and approve each separately. A chat reply never authorizes a write.
-4. Each verified customer receipt fills every eligible row in its confirmed group. No second selection is needed. Unrelated customers can remain pending. When the worker finishes after the screen refreshes, use Refresh to see the latest state.
-5. Continue with the next unresolved detail. Check the source and review eligible rows before preparing proposals. Stock sales and lab jobs use different validators. Posting a sale and creating a lab job each require their own approval. Cancelling withdraws pending proposals and preserves completed effects.
+2. Resolve duplicate names and unclear entries first. If two orders belong to one customer, confirm the shared name. The orders stay separate. Check unclear readings against the original or defer the order.
+3. Select existing customers from the current matches. Only unmatched customers need a group and a new record. Review one customer at a time, then submit and approve or defer. A chat reply never authorizes a write.
+4. Each completed customer receipt fills the eligible rows in its confirmed group. Refresh to pick up a delayed receipt. If a draft now matches an existing record by name, company name or GSTIN, select that record only if it represents the same customer. Otherwise choose **Correct saved details** or **Defer**.
+5. After customer review, use **Product matching** to pick a compatible stock or lab SKU, or enter a code or family. An exact, compatible code selects the SKU in one submission. Partial codes and similar names produce suggestions for review. One selection covers the listed orders for the same customer, eye, prescription and finish. A stock choice sets the order route. A lab base still needs a lab route. Use **Choose fulfilment manually** to set a default for orders without a route. Existing route choices are retained. Confirm the date, quantities and any outstanding commercial details before review.
+6. Review eligible orders before preparing proposals. Posting a sale and creating a lab job each require their own approval. Cancelling withdraws pending proposals and preserves completed effects.
 
 ## Architecture
 
@@ -36,6 +37,10 @@ flowchart TD
 ## Integration
 
 `POST /ai/media/processing-tasks/{taskId}/conversation` and `POST /api/v1/ai/media/processing-tasks/{taskId}/conversation` accept an empty JSON object to return current progress (including `summary`, `can_approve`, `approval_mode`, and structured question metadata `affected_rows`, `entity`, `reason`, `source_ref`). Submit `answer`, `revision` and `question_id` for a reply (supporting safe deterministic multi-clause replies and `Leave row N for later`), `command=cancel|resume` with `revision`, or `command=correct` with `revision`, `row_key`, `field` and `value` (invalidating only that row's pending/approved proposal). Optional `voice_confirmation` requires owned audio `media_id`, `extraction_id` and `transcript_confirmed=true`. A stale question requires a refresh.
+
+The conversation response includes a `stage` for the current step. When `question.type` is `customer_details`, submit `customer_answers` with one entry for `question.key`, together with `revision` and `question_id`. Each entry contains `key`, `defer` and, unless deferred, `fields`. Older clients may still submit the complete set atomically. During `customer_approval` or `product_approval`, review the pending proposal. No answer is required while approval is pending.
+
+For SKU questions with `sku_entry`, submit a returned option key or prefix a typed code or family with `sku:`. The server checks the current company catalogue under the task revision. Matching a name alone cannot authorize a substitution. The stock matcher checks the prescription and current lens registration. Base products remain subject to their separate eye and dimension constraints. Alias learning still requires explicit consent and approval.
 
 `POST /ai/media/processing-tasks/{taskId}/orders/{index}` and `POST /api/v1/ai/media/processing-tasks/{taskId}/orders/{index}` share parity for order desk review and proposal preparation.
 

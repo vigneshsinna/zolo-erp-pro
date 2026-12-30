@@ -32,6 +32,9 @@
                             <span class="ai-policy"><i class="dripicons-lock" aria-hidden="true"></i>
                                 {{ $isReadOnly ? 'Read-only access' : 'Approval required for actions' }}</span>
                             <span>Scoped to your company and permissions.</span>
+                            @if($showOrderInbox ?? false)
+                                <a href="{{ route('ai.orders.index') }}">WhatsApp orders</a>
+                            @endif
                             @if(config('ai_documents.enabled'))
                                 <a href="{{ url('ai/documents-workspace') }}">Documents and reviewed imports</a>
                             @endif
@@ -127,6 +130,11 @@
                     @endif
 
                     @if ($canUseCopilot && config('ai_business_knowledge.opticals_enabled', false) && !empty($opticalContext['is_optical']))
+                        @php
+                            $canEditStockRules = !empty($isMultimodalEnabled)
+                                && !app(\App\Ai\Services\AiFeatureGate::class)->isReadOnly($context->companyId)
+                                && app(\App\Services\Commercial\CommercialPermission::class)->allows('products-edit', $context, auth()->id());
+                        @endphp
                         @include('backend.ai.partials.optical_lens_panel', ['opticalContext' => $opticalContext ?? []])
                     @endif
 
@@ -964,6 +972,47 @@
                             kpiRow.append($('<div class="col-4 border-right"><div class="text-muted ai-kpi-label">CGST + SGST</div><div class="font-weight-bold text-dark">' + currencySymbol + ((parseFloat(data.total_cgst || 0) + parseFloat(data.total_sgst || 0))).toFixed(2) + '</div></div>'));
                             kpiRow.append($('<div class="col-4"><div class="text-muted ai-kpi-label">Total Tax Liability</div><div class="font-weight-bold text-danger">' + currencySymbol + (data.total_tax_liability || '0.00') + '</div></div>'));
                             cardBody.append(kpiRow);
+                            card.append(cardBody);
+                            bubble.append(card);
+                        } else if (fact.tool === 'answer.memory.v1') {
+                            const card = $('<div class="card border shadow-none mt-2 mb-1 erp-fact-card"></div>');
+                            const cardHeader = $('<div class="card-header bg-light py-2 px-3 d-flex justify-content-between align-items-center"></div>');
+                            cardHeader.append($('<span class="font-weight-bold text-dark small"><i class="dripicons-bookmarks text-primary mr-1"></i> Saved Answers &amp; Memory</span>'));
+                            cardHeader.append($('<span class="badge badge-success px-2 py-1"></span>').text((data.total || 0) + ' Active'));
+                            card.append(cardHeader);
+
+                            const cardBody = $('<div class="card-body p-2 bg-white"></div>');
+                            const items = Array.isArray(data.items) ? data.items : [];
+                            if (items.length === 0) {
+                                cardBody.append($('<div class="text-muted small py-2"></div>').text('No saved answers in this company and branch yet.'));
+                            } else {
+                                items.forEach(function (mem) {
+                                    const row = $('<div class="ai-memory-fact-row"></div>');
+                                    const left = $('<div class="d-flex flex-column"></div>');
+                                    left.append($('<span class="font-weight-bold small text-dark"></span>').text(mem.prompt_label || 'Saved answer'));
+                                    left.append($('<span class="ai-answer-highlight is-memory mt-1"></span>').text(mem.answer_label || ''));
+                                    if (mem.use_count > 0) {
+                                        left.append($('<span class="ai-proposal-meta mt-1"></span>').text('Reused ' + mem.use_count + (mem.use_count === 1 ? ' time' : ' times')));
+                                    }
+                                    const forgetBtn = $('<button type="button" class="btn btn-sm btn-outline-secondary ai-guided-pill-btn"></button>').text('Forget');
+                                    forgetBtn.on('click', function () {
+                                        forgetBtn.prop('disabled', true).text('Removing…');
+                                        $.ajax({
+                                            url: aiBaseUrl + '/memory/' + encodeURIComponent(mem.id),
+                                            method: 'DELETE',
+                                            headers: headers,
+                                            success: function () {
+                                                row.remove();
+                                            },
+                                            error: function () {
+                                                forgetBtn.prop('disabled', false).text('Forget');
+                                            }
+                                        });
+                                    });
+                                    row.append(left).append(forgetBtn);
+                                    cardBody.append(row);
+                                });
+                            }
                             card.append(cardBody);
                             bubble.append(card);
                         } else if (fact.tool === 'copilot.help.v1') {
@@ -2338,6 +2387,7 @@
                 'mediaBaseUrl' => url('ai'),
                 'processingTasksUrl' => url('ai/media/processing-tasks'),
                 'pollAfterMs' => (int) config('ai_multimodal.async.poll_after_ms', 2000),
+                'canEditStockRules' => (bool) ($canEditStockRules ?? false),
                 'isOpticalProfile' => (bool) (!empty($opticalContext['is_optical'])),
                 'maxAudioSeconds' => (int) ($multimodalLimits['max_audio_seconds'] ?? 120),
                 'maxPdfPages' => (int) ($multimodalLimits['max_pdf_pages'] ?? 5),

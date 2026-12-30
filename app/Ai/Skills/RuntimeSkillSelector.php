@@ -59,6 +59,18 @@ final class RuntimeSkillSelector
         $hasWorkflowContext = !empty($context['has_active_task']) || !empty($context['has_choice']) || !empty($context['has_voice_source']);
         $deterministic = !$hasWorkflowContext ? $this->deterministicRouter->plan($text) : null;
         if ($deterministic !== null) {
+            if (($deterministic['type'] ?? null) === 'answer_memory') {
+                $memorySkill = $this->registry->get(AnswerMemorySkill::SKILL_ID);
+                return new RuntimeSkillSelection(
+                    skillId: $memorySkill->id,
+                    skillVersion: $memorySkill->version,
+                    owner: $memorySkill->owner,
+                    reasonCode: 'ANSWER_MEMORY_MATCH',
+                    allowedOperations: ['read'],
+                    authorizedToolKeys: [],
+                    instructions: $memorySkill->instructions,
+                );
+            }
             $skill = $this->registry->get('exact-read');
             $toolFilter = isset($deterministic['tool']) ? [(string) $deterministic['tool']] : [];
             $authorized = $toolFilter === []

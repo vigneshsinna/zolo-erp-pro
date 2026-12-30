@@ -1194,8 +1194,8 @@
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>{{__('db.Email')}}</label>
-                                            <input type="text" name="email" placeholder="example@example.com" class="form-control">
+                                            <label>{{__('db.Email')}} *</label>
+                                            <input type="email" name="email" required placeholder="example@example.com" class="form-control">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
@@ -1206,37 +1206,70 @@
                                     </div>
                                     <div class="col-md-4">
                                         <div class="country-phone-group form-group">
-                                            <label>{{__('db.WhatsApp Number')}}</label>
+                                            <label>{{__('db.WhatsApp Number')}} *</label>
                                             <div class="d-flex">
                                                 <select id="country_code" name="country_code" class="form-control w-auto me-2">
                                                 </select>
-                                                <input type="tel" id="wa_number" class="form-control">
+                                                <input type="tel" id="wa_number" required class="form-control">
                                                 <input type="hidden" id="full_phone" name="wa_number">
                                             </div>
                                         </div>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>{{__('db.Address')}}</label>
+                                            <label>{{__('db.Address')}} *</label>
                                             <input type="text" name="address" required class="form-control">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>{{__('db.City')}}</label>
+                                            <label>{{__('db.City')}} *</label>
                                             <input type="text" name="city" required class="form-control">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>{{__('db.Credit Limit')}} <x-info title="Leave it blank for unlimited credit" type="info" /></label>
-                                            <input type="number" name="credit_limit" class="form-control" value="0" step="any" min="0">
+                                            <label>{{__('db.State')}} *</label>
+                                            <input type="text" name="state" required class="form-control">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>{{__('db.Tax Number')}}</label>
-                                            <input type="text" name="tax_no" class="form-control">
+                                            <label>{{__('db.Postal Code')}} *</label>
+                                            <input type="text" name="postal_code" required class="form-control">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>{{__('db.Country')}} *</label>
+                                            <input type="text" name="country" value="India" required class="form-control">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>{{__('db.Credit Limit')}} * <x-info title="Enter 0 for unlimited credit" type="info" /></label>
+                                            <input type="number" name="credit_limit" class="form-control" value="0" required step="any" min="0">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>Credit Days * <x-info title="Enter 0 for immediate due" type="info" /></label>
+                                            <input type="number" name="credit_days" class="form-control" value="0" required min="0" max="3650">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>GST Registration *</label>
+                                            <select name="gst_registration_type" id="pos_gst_registration_type" required class="form-control">
+                                                <option value="registered" selected>GST Registered (GSTIN required)</option>
+                                                <option value="unregistered">Unregistered (No GSTIN)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label>{{__('db.Tax Number')}} <span id="pos_tax_no_req">*</span></label>
+                                            <input type="text" name="tax_no" id="pos_tax_no" required class="form-control text-uppercase">
                                         </div>
                                     </div>
                                 </div>
@@ -3042,10 +3075,19 @@
         updateChange();
     });
 
+    $('#pos_gst_registration_type').on('change', function() {
+        var unregistered = $(this).val() === 'unregistered';
+        $('#pos_tax_no').prop('required', !unregistered);
+        $('#pos_tax_no_req').toggleClass('d-none', unregistered);
+        if (unregistered) {
+            $('#pos_tax_no').val('');
+        }
+    });
+
     $('.customer-submit-btn').on("click", function() {
         var iti = window.intlTelInputGlobals.getInstance(input);
-        var full_number = iti.getNumber();
-        $('#full_phone').val(full_number);
+        var full_number = iti ? iti.getNumber() : '';
+        $('#full_phone').val(full_number || ($('#wa_number').val() || '').trim());
 
         $.ajax({
             type:'POST',

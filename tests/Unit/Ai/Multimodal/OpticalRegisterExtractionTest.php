@@ -24,6 +24,21 @@ final class OpticalRegisterExtractionTest extends TestCase
         $this->assertContains('uncertain_fields', $schema['properties']['orders']['items']['required']);
     }
 
+    public function test_register_reads_overhead_signs_without_propagation_or_defaulting_blanks(): void
+    {
+        $raw = ['RE' => ['＋ 050', '+225', '170', null], 'LE' => ['+050', '−200', '120', '250']];
+        $result = (new InvoiceExtractionV1())->validateAndNormalize(companyId: 80,
+            raw: ['document_type' => 'lab_slip', 'orders' => [$raw]], isOpticalProfile: true);
+        $order = $result['optical_orders'][0];
+        self::assertSame([], $order['rx_warnings']);
+        $read = [\App\Ai\Skills\OpticalPrescription::class, 'reading'];
+        self::assertSame(['+0.50', '+2.25'], array_map($read, array_slice($order['RE'], 0, 2)));
+        self::assertSame(['+0.50', '-2.00'], array_map($read, array_slice($order['LE'], 0, 2)));
+        self::assertSame([null, '0.00', '0.00', '0.75', '-10.25'], array_map($read, [null, 'PL', '000', '075', '-1025']));
+        self::assertFalse(\App\Ai\Skills\OpticalPrescription::signedPower($read('075')));
+        self::assertFalse(\App\Ai\Skills\OpticalPrescription::signedPower('+50.01'));
+    }
+
     public function test_register_normalization_preserves_literals_and_computes_rx_warnings(): void
     {
         $schema = new InvoiceExtractionV1();

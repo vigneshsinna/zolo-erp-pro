@@ -18,6 +18,7 @@ final class CreateCustomerInputSchema implements ActionInputSchemaInterface
             'phone_number' => ['nullable', 'string', 'max:50'],
             'wa_number' => ['nullable', 'string', 'max:50'],
             'tax_no' => ['nullable', 'string', 'max:50'],
+            'gst_registration_type' => ['nullable', 'string', 'in:registered,unregistered'],
             'customer_group_id' => ['nullable', 'integer', 'min:1'],
             'state' => ['nullable', 'string', 'max:100'],
             'city' => ['nullable', 'string', 'max:100'],

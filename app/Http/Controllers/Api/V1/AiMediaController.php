@@ -632,14 +632,58 @@ class AiMediaController extends Controller
         }
     }
 
+    /** Explicit catalogue UI only. This operation is never exposed as a model tool. */
+    public function stockFamilyRules(Request $request): JsonResponse
+    {
+        try {
+            $actor = $this->resolveAuthorizedPrincipal($request);
+            $ctx = $this->contextResolver->forActor(userId: $actor->actorId);
+            $this->permissions->assert('products-edit', $ctx, $actor->actorId);
+            abort_unless(config('ai_business_knowledge.opticals_enabled')
+                && app(\App\Ai\Knowledge\IndustryContextResolver::class)->isOptical($ctx)
+                && !$this->featureGate->isReadOnly($ctx->companyId), 403, 'Optical catalogue editing is disabled.');
+            $this->contextResolver->assertWriteAllowed($ctx, $actor->actorId);
+            $correction = in_array($request->input('action'), ['correction_preview', 'correction_confirm'], true);
+            $input = $request->validate($correction ? [
+                'action' => 'required|in:correction_preview,correction_confirm',
+                'pattern' => 'required|string|max:40',
+                'skip' => 'sometimes|prohibited_unless:action,correction_confirm|array|max:10000',
+                'family' => 'prohibited', 'scope' => 'prohibited', 'choices' => 'prohibited', 'rows' => 'prohibited',
+                'digest' => 'required_if:action,correction_confirm|prohibited_unless:action,correction_confirm|string|size:64',
+                'confirmed' => 'required_if:action,correction_confirm|prohibited_unless:action,correction_confirm|accepted_if:action,correction_confirm',
+            ] : [
+                'action' => 'required|in:list,preview,confirm',
+                'family' => 'required_unless:action,list|prohibited_if:action,list|string|size:64',
+                'scope' => 'required_unless:action,list|prohibited_if:action,list|string|size:64',
+                'choices' => 'required_unless:action,list|prohibited_if:action,list|array|max:4',
+                'choices.*' => 'required|string|max:2',
+                'digest' => 'required_if:action,confirm|prohibited_unless:action,confirm|string|size:64',
+                'confirmed' => 'required_if:action,confirm|prohibited_unless:action,confirm|accepted_if:action,confirm',
+            ]);
+            $skill = app(config('ai_runtime_skills.industry_modules.optical.product_skill'));
+            return response()->json($skill->review($ctx, $actor->actorId, $input));
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+    }
+
     public function batchTurn(Request $request, string $taskId): JsonResponse
     {
         try {
             $actor = $this->resolveAuthorizedPrincipal($request);
             $input = $request->validate([
                 'answer' => 'nullable|string|max:500',
-                'revision' => 'required_with:answer,command|integer|min:1',
-                'command' => 'sometimes|in:cancel,resume,correct,update_master|prohibits:answer',
+                'revision' => 'required_with:answer,command,customer_answers,instruction|integer|min:1',
+                'instruction' => 'sometimes|required|string|max:1000|prohibits:answer,command,customer_answers,voice_confirmation,value',
+                'customer_key' => 'sometimes|string|max:160',
+                'customer_answers' => 'sometimes|array|list|min:1|max:50|prohibits:answer,command,voice_confirmation',
+                'customer_answers.*' => 'array:key,fields,defer',
+                'customer_answers.*.key' => 'required|string|distinct:strict|max:160',
+                'customer_answers.*.defer' => 'required|boolean',
+                'customer_answers.*.fields' => 'sometimes|array',
+                'command' => 'sometimes|in:cancel,resume,correct,update_master,revise,forget_memory|prohibits:answer',
+                'memory_id' => 'required_if:command,forget_memory|uuid',
+                'history_index' => 'required_if:command,revise|integer|min:0',
                 'row_key' => 'required_if:command,correct|string|max:32',
                 'field' => 'required_if:command,correct|string|max:64',
                 'value' => 'nullable|string|max:250',
@@ -652,6 +696,7 @@ class AiMediaController extends Controller
                 'fields.wa_number' => 'sometimes|nullable|string|max:50',
                 'fields.email' => 'sometimes|nullable|email|max:100',
                 'fields.tax_no' => 'sometimes|nullable|string|max:50',
+                'fields.gst_registration_type' => 'sometimes|nullable|in:registered,unregistered',
                 'fields.customer_group_id' => 'sometimes|nullable|integer|min:1',
                 'fields.address' => 'sometimes|nullable|string|max:255',
                 'fields.city' => 'sometimes|nullable|string|max:100',
@@ -661,7 +706,7 @@ class AiMediaController extends Controller
                 'fields.credit_limit' => 'sometimes|nullable|numeric|min:0',
                 'fields.credit_days' => 'sometimes|nullable|integer|min:0|max:3650',
                 'fields.search_alias' => 'sometimes|nullable|string|max:100',
-                'question_id' => 'required_with:answer|string|size:64',
+                'question_id' => 'required_with:answer,customer_answers,instruction|string|size:64',
                 'voice_confirmation' => 'sometimes|array',
                 'voice_confirmation.media_id' => 'required_with:voice_confirmation|uuid',
                 'voice_confirmation.extraction_id' => 'required_with:voice_confirmation|uuid',

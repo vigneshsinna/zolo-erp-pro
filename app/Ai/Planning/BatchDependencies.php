@@ -120,6 +120,10 @@ final class BatchDependencies
                 continue;
             }
             $row[$field] = $id;
+            if ($dependency['entity'] === 'product' && isset($dependency['eye'], $dependency['code'])) {
+                // Reopen matching with the approved SKU. A receipt is not a stock identity or a lab selection.
+                $row['eyes'][$dependency['eye']]['query'] = $dependency['code'];
+            }
             $row['revision']++;
             $row['state'] = 'validating';
             $intake['rows'][$rowKey] = $row;

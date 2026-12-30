@@ -30,7 +30,8 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
         }
 
         $companyName = trim((string) ($slots['company_name'] ?? ''));
-        $taxNo = strtoupper(trim((string) ($slots['tax_no'] ?? '')));
+        $gstRegistrationType = \App\Support\CustomerProfileValidator::resolveRegistrationType($slots);
+        $taxNo = $gstRegistrationType === 'unregistered' ? '' : strtoupper(trim((string) ($slots['tax_no'] ?? '')));
 
         $existing = Customer::where('company_id', $context->companyId)
             ->where(function ($q) use ($name, $companyName, $taxNo) {
@@ -70,6 +71,7 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
             'type' => isset($slots['type']) && trim((string) $slots['type']) !== '' ? strtoupper(trim((string) $slots['type'])) : 'REGULAR',
             'phone_number' => trim((string) ($slots['phone_number'] ?? '')),
             'wa_number' => isset($slots['wa_number']) && trim((string) $slots['wa_number']) !== '' ? trim((string) $slots['wa_number']) : null,
+            'gst_registration_type' => $gstRegistrationType,
             'tax_no' => $taxNo !== '' ? $taxNo : null,
             'customer_group_id' => $customerGroupId,
             'state' => $state,
@@ -93,6 +95,7 @@ final class CustomerSetupPreviewAdapter implements ActionPreviewAdapterInterface
             'phone_number' => $payload['phone_number'],
             'wa_number' => $payload['wa_number'],
             'email' => $payload['email'],
+            'gst_registration_type' => $gstRegistrationType,
             'tax_no' => $taxNo,
             'customer_group_id' => $customerGroupId,
             'address' => $payload['address'],

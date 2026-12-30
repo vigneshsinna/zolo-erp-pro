@@ -994,7 +994,9 @@ class AiChatApiAndWorkspaceTest extends TestCase
     public function test_workspace_stylesheet_enforces_full_width_assistant_cards_and_no_shrink(): void
     {
         $css = file_get_contents(public_path('css/pages/ai-workspace.css'));
-        $this->assertStringContainsString('width: min(100%, 780px);', $css);
+        $this->assertStringContainsString('--ai-content-max:', $css);
+        $this->assertStringContainsString('--ai-feed-px:', $css);
+        $this->assertStringContainsString('width: min(100%, var(--ai-content-max, 1280px));', $css);
         $this->assertStringContainsString('.ai-workspace-container .chat-bubble.chat-assistant', $css);
         $this->assertStringContainsString('.ai-workspace-container .erp-fact-card', $css);
         $this->assertStringContainsString('width: 100%;', $css);

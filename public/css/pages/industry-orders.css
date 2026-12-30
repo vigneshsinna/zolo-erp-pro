@@ -1,0 +1,62 @@
+/* The shared list layout reserves 320px for dropdowns. Order lines have no menus. */
+.industry-orders .table-responsive { min-height: 0 !important; }
+.industry-orders .order-actions { gap: .5rem; }
+.industry-orders .order-summary { line-height: 1.65; }
+.industry-orders .order-summary strong { white-space: nowrap; }
+.industry-orders .wa-master-panel {
+    background: var(--neo-bg);
+    border: 1px solid var(--neo-border);
+    border-radius: .5rem;
+}
+.industry-orders .wa-thread-bubble {
+    border: 1px solid var(--neo-border);
+    border-radius: .5rem;
+    padding: .65rem .85rem;
+    margin-bottom: .6rem;
+    max-width: 82%;
+}
+.industry-orders .wa-thread-in {
+    background: var(--neo-surface);
+    margin-right: auto;
+}
+.industry-orders .wa-thread-out {
+    background: var(--z-primary-soft, var(--neo-bg));
+    border-color: var(--z-primary, var(--neo-border));
+    margin-left: auto;
+}
+.industry-orders .wa-thread-meta {
+    font-size: .78rem;
+    color: var(--z-ink-muted, #64748b);
+}
+.industry-orders .wa-replica-thumb {
+    max-width: 320px;
+    max-height: 240px;
+    border-radius: .35rem;
+    border: 1px solid var(--neo-border);
+}
+
+@media (max-width: 767px) {
+    .industry-orders .order-actions form,
+    .industry-orders .order-actions .btn { width: 100%; }
+    .industry-orders .wa-thread-bubble { max-width: 100%; }
+    .industry-orders .order-lines thead { position: absolute; clip-path: inset(50%); }
+    .industry-orders .order-lines,
+    .industry-orders .order-lines tbody,
+    .industry-orders .order-lines tr { display: block; }
+    .industry-orders .order-lines tbody td {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: .75rem;
+        padding: .4rem .6rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: right;
+    }
+    .industry-orders .order-lines tbody td::before {
+        content: attr(data-label);
+        flex-shrink: 0;
+        font-weight: 600;
+    }
+    .industry-orders .order-lines tr + tr { margin-top: .8rem; }
+}

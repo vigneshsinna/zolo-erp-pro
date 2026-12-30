@@ -455,11 +455,14 @@ class CustomerController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate(['credit_days' => 'nullable|integer|min:0|max:3650', 'search_alias' => 'nullable|string|max:100']);
-        $this->validate($request, [
-            'phone_number' => \App\Support\CompanyUnique::rules('customers'),
-            'tax_no' => \App\Services\Tax\Gstin::rule(),
-        ]);
+        $gstRegistrationType = (string) $request->input('gst_registration_type', '');
+        if ($gstRegistrationType === 'unregistered') {
+            $request->merge(['tax_no' => null]);
+        }
+        $request->validate(
+            \App\Support\CustomerProfileValidator::webRules($gstRegistrationType),
+            \App\Support\CustomerProfileValidator::messages()
+        );
         //validation for supplier if create both user and supplier
         if(isset($request->both)) {
             $this->validate($request, [
@@ -485,12 +488,16 @@ class CustomerController extends Controller
                 ],
             ]);
         }
-        $request->validate(['opening_balance' => 'nullable|numeric|min:0']);
         $openingBalance = (float) ($request->opening_balance ?? 0);
         $context = app(\App\Services\Platform\CompanyContextResolver::class)->forActor();
         $openings = app(\App\Services\Accounting\PartyOpeningBalanceService::class);
         $openings->assertPostable('customer', $openingBalance, $context);
         $customer_data = $request->all();
+        if ($gstRegistrationType === 'unregistered') {
+            $customer_data['tax_no'] = null;
+        } elseif (!empty($customer_data['tax_no'])) {
+            $customer_data['tax_no'] = strtoupper(trim((string) $customer_data['tax_no']));
+        }
 
         $customer_data['is_active'] = true;
         $prefixMessage = 'Customer';
@@ -642,7 +649,8 @@ class CustomerController extends Controller
             $lims_customer_data = Customer::findOrFail($id);
             $lims_customer_group_all = CustomerGroup::where('is_active',true)->get();
             $custom_fields = CustomField::where('belongs_to', 'customer')->get();
-            return view('backend.customer.edit', compact('lims_customer_data','lims_customer_group_all', 'custom_fields'));
+            $gstRegistrationType = \App\Support\CustomerProfileValidator::currentRegistrationType($lims_customer_data);
+            return view('backend.customer.edit', compact('lims_customer_data','lims_customer_group_all', 'custom_fields', 'gstRegistrationType'));
         }
         else
             return redirect()->back()->with('not_permitted', __('db.Sorry! You are not allowed to access this module'));
@@ -650,13 +658,21 @@ class CustomerController extends Controller
 
     public function update(Request $request, $id)
     {
-        $request->validate(['credit_days' => 'nullable|integer|min:0|max:3650', 'search_alias' => 'nullable|string|max:100']);
-        $this->validate($request, [
-            'phone_number' => \App\Support\CompanyUnique::rules('customers', (int) $id),
-            'tax_no' => \App\Services\Tax\Gstin::rule(),
-        ]);
+        $gstRegistrationType = (string) $request->input('gst_registration_type', '');
+        if ($gstRegistrationType === 'unregistered') {
+            $request->merge(['tax_no' => null]);
+        }
+        $request->validate(
+            \App\Support\CustomerProfileValidator::webRules($gstRegistrationType, (int) $id),
+            \App\Support\CustomerProfileValidator::messages()
+        );
 
         $input = $request->all();
+        if ($gstRegistrationType === 'unregistered') {
+            $input['tax_no'] = null;
+        } elseif (!empty($input['tax_no'])) {
+            $input['tax_no'] = strtoupper(trim((string) $input['tax_no']));
+        }
         $lims_customer_data = Customer::findOrFail($id);
 
         if(isset($input['user'])) {
@@ -691,6 +707,7 @@ class CustomerController extends Controller
 
         $input['name'] = $input['customer_name'];
         $lims_customer_data->update($input);
+        app(\App\Services\Tax\GstSetupService::class)->syncParty('customer', $lims_customer_data->fresh());
         //update custom field data
         $custom_field_data = [];
         $custom_fields = CustomField::where('belongs_to', 'customer')->select('name', 'type')->get();

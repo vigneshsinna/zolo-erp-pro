@@ -1415,6 +1415,10 @@ class AiChatController extends Controller
         $feedbackLoop = app(\App\Ai\Observability\AiFeedbackLoopService::class);
         $activeSkillId = $skillSelection?->skillId;
         $copilotGuidance = $feedbackLoop->activeGuidanceForCopilot($principal, $activeSkillId);
+        $memorySummary = app(\App\Ai\Services\AnswerMemoryService::class)->activeSummaryForCopilot($principal);
+        if ($memorySummary !== []) {
+            $copilotGuidance = array_values(array_merge($copilotGuidance, $memorySummary));
+        }
         $forceVerifiedTemplate = $feedbackLoop->shouldForceVerifiedTemplate($principal->companyId, $activeSkillId);
         if ($skillSelection !== null) {
             $tracer->recordSpan($principal, 'skill', $skillSelection->skillId, 0, 'ok', [
@@ -1740,6 +1744,12 @@ class AiChatController extends Controller
                         }
                     }
                 }
+            } elseif ($plan['type'] === 'answer_memory') {
+                $memoryResult = app(\App\Ai\Skills\AnswerMemorySkill::class)->handle($principal, (array) ($plan['memory_intent'] ?? ['action' => 'list']));
+                $answer = $memoryResult['message'];
+                $answerStatus = $memoryResult['answer_status'];
+                $facts = $memoryResult['facts'];
+                $sources = $memoryResult['sources'];
             } elseif ($plan['type'] === 'master_help') {
                 $help = \App\Ai\Deterministic\MasterReferenceHelp::answer($principal, (string) ($plan['topic'] ?? 'customer_fields'));
                 $answer = $help['message'];

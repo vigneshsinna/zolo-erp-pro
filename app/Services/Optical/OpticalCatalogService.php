@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 final class OpticalCatalogService
 {
     /** Stock lenses only. Never infer a missing power, eye, coating or alternate SKU. */
-    public function saleCandidates(CompanyContext $context, string $query, string $eye, array $spec, ?int $customerId = null, ?int $typeId = null): array
+    public function saleCandidates(CompanyContext $context, string $query, string $eye, array $spec, ?int $customerId = null, ?int $typeId = null, bool $suggest = false): array
     {
         if ($query === '' || !Schema::hasTable('optical_lens_identities')) {
             return [];
@@ -46,9 +46,10 @@ final class OpticalCatalogService
             }
             $lenses->where('p.product_type_id', $typeId);
         }
-        $lenses->where(function ($q) use ($company, $like, $query, $hasTypes, $context, $customerId) {
+        $lenses->where(function ($q) use ($company, $like, $query, $hasTypes, $context, $customerId, $suggest) {
             $q->where('p.name', 'like', $like)->orWhere('p.code', $query)
                 ->orWhere('lens.lens_family', 'like', $like)->orWhere('lens.coating', 'like', $like);
+            if ($suggest) $q->orWhere('p.code', 'like', $like);
             if ($hasTypes) {
                 $q->orWhereIn('p.product_type_id', DB::table('product_types')->where('company_id', $company)
                     ->where('is_active', true)->where('name', 'like', $like)->select('id'));
@@ -79,20 +80,42 @@ final class OpticalCatalogService
             }
         });
         foreach (['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve'] as $field) {
+            if ($field === 'axis' && $spec['cyl'] !== null && $spec['cyl'] !== '0.00') {
+                if ($spec['axis'] === null) return [];
+                // Only reviewed fitting stock can serve orders across different axes.
+                $lenses->where(fn ($q) => $q->where('lens.axis', $spec['axis'])
+                    ->orWhere(fn ($f) => $f->whereNull('lens.axis')
+                        ->where('lens.raw_spec_json->source', StockLensFamily::SOURCE)
+                        ->where('lens.raw_spec_json->answers->axis', 'F')));
+                continue;
+            }
             if ($spec[$field] !== null) {
                 $lenses->where('lens.'.$field, $spec[$field]);
             } elseif (in_array($field, ['cyl', 'axis', 'addition'], true)) {
                 $lenses->whereNull('lens.'.$field);
             }
         }
-        return $lenses->orderBy('lens.id')->limit(30)
-            ->get(['lens.*', 'p.name', 'p.code', 'p.price', 'p.is_diffPrice', 'u.id as sale_uom', 'u.unit_name'])
+        $candidates = $lenses->orderByRaw('CASE WHEN p.code = ? THEN 0 ELSE 1 END', [$query])
+            ->orderBy('lens.id')->limit(30)
+            ->get(['lens.*', 'p.name', 'p.code', 'p.price', 'p.is_diffPrice', 'u.id as sale_uom', 'u.unit_name']);
+        return app(StockLensRegistration::class)->currentCandidates($company, $candidates)
             ->map(static fn ($lens) => [
+                'verified_import' => $lens->verified_import ?? false,
                 'id' => $lens->id, 'product_id' => $lens->product_id,
                 'name' => $lens->name, 'code' => $lens->code, 'price' => $lens->price, 'unit' => $lens->unit_name, 'unit_id' => $lens->sale_uom,
                 'warehouse_pricing' => (bool) $lens->is_diffPrice,
                 'spec' => OpticalSpecNormalizer::normalizeSpec((array) $lens)['canonical'],
             ])->all();
+    }
+
+    /** Fitting data belongs on the order and cannot distinguish verified stock identities. */
+    public static function identityDifferences(array $request, array $spec, object $identity): array
+    {
+        $diffs = OpticalSpecNormalizer::diffFields($request, $spec);
+        if (!empty($identity->fitting_axis)) {
+            unset($diffs['axis'], $diffs['lr']);
+        }
+        return $diffs;
     }
 
     public function registerIdentity(CompanyContext $context, Product $product, array $spec, ?int $variantId = null): object
@@ -222,6 +245,7 @@ final class OpticalCatalogService
                 ->where('is_active', true)
                 ->whereIn('product_id', $products->pluck('id')->all())
                 ->get()
+                ->pipe(fn ($rows) => app(StockLensRegistration::class)->currentCandidates($context->companyId, $rows))
                 ->groupBy('product_id')
             : collect();
 
@@ -263,7 +287,7 @@ final class OpticalCatalogService
                 ];
 
                 if ($hasSpec) {
-                    $diffs = OpticalSpecNormalizer::diffFields($normalizedReq, $candidateSpec);
+                    $diffs = self::identityDifferences($normalizedReq, $candidateSpec, $row);
                     if ($diffs === []) {
                         $exactMatches[] = ['product' => $product, 'identity' => $row, 'spec' => $candidateSpec];
                     } else {

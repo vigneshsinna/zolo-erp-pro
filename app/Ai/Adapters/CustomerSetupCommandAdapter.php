@@ -39,7 +39,8 @@ final class CustomerSetupCommandAdapter implements ActionCommandAdapterInterface
 
         $name = (string) ($payload['name'] ?? '');
         $customerGroupId = !empty($payload['customer_group_id']) ? (int) $payload['customer_group_id'] : null;
-        $taxNo = !empty($payload['tax_no']) ? (string) $payload['tax_no'] : null;
+        $isUnregistered = ($payload['gst_registration_type'] ?? null) === 'unregistered';
+        $taxNo = !$isUnregistered && !empty($payload['tax_no']) ? (string) $payload['tax_no'] : null;
 
         // 3. Enforce source-state hash
         $currentSourceStateHash = CustomerSetupPreviewAdapter::computeSourceStateHash($context, $name, $customerGroupId, $taxNo);
@@ -49,7 +50,7 @@ final class CustomerSetupCommandAdapter implements ActionCommandAdapterInterface
             ]);
         }
 
-        $customer = DB::transaction(function () use ($context, $payload, $customerGroupId) {
+        $customer = DB::transaction(function () use ($context, $payload, $customerGroupId, $taxNo) {
             if ($customerGroupId !== null) {
                 $groupExists = DB::table('customer_groups')
                     ->where('company_id', $context->companyId)
@@ -73,7 +74,7 @@ final class CustomerSetupCommandAdapter implements ActionCommandAdapterInterface
                     'type' => $payload['type'] ?? 'REGULAR',
                     'phone_number' => $payload['phone_number'] ?? null,
                     'wa_number' => $payload['wa_number'] ?? null,
-                    'tax_no' => $payload['tax_no'] ?? null,
+                    'tax_no' => $taxNo,
                     'state' => $payload['state'] ?? null,
                     'city' => $payload['city'] ?? null,
                     'address' => $payload['address'] ?? null,
@@ -87,7 +88,7 @@ final class CustomerSetupCommandAdapter implements ActionCommandAdapterInterface
                 ]);
                 cache()->forget('customer_list');
 
-                if (!empty($payload['tax_no'])) {
+                if ($taxNo !== null) {
                     DB::table('party_tax_profiles')->updateOrInsert(
                         [
                             'company_id' => $context->companyId,
@@ -95,13 +96,15 @@ final class CustomerSetupCommandAdapter implements ActionCommandAdapterInterface
                             'party_id' => $row->id,
                         ],
                         [
-                            'gstin' => $payload['tax_no'],
-                            'state_code' => substr($payload['tax_no'], 0, 2),
+                            'gstin' => $taxNo,
+                            'state_code' => substr($taxNo, 0, 2),
                             'registration_type' => 'regular',
                             'created_at' => now(),
                             'updated_at' => now(),
                         ]
                     );
+                } else {
+                    app(\App\Services\Tax\GstSetupService::class)->syncParty('customer', $row);
                 }
             }
 

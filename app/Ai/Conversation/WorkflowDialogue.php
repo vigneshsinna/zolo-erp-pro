@@ -97,7 +97,8 @@ final class WorkflowDialogue
             }
         }
         if (isset($input['expected_task_revision'], $input['active_task_id'])
-            && (int) $input['expected_task_revision'] !== (int) ($snapshot['tasks'][$input['active_task_id']]['revision'] ?? -1)) {
+            && (int) $input['expected_task_revision'] !== (int) ($snapshot['tasks'][$input['active_task_id']]['revision']
+                ?? $snapshot['batches'][$input['active_task_id']]['revision'] ?? -1)) {
             throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('Draft changed. Reload the current draft.');
         }
         if (!$targets && !$snapshot['proposals']) return null;
@@ -108,11 +109,29 @@ final class WorkflowDialogue
             return ['reply' => $this->summary($snapshot)];
         }
         if (!$targets) return null;
+        $only = count($targets) === 1 ? reset($targets) : null;
+        if (($only['kind'] ?? null) === 'batches' && empty($only['paused']) && empty($input['choice_id'])) {
+            $focus = $only['focus'];
+            $options = $focus['options'] ?? [];
+            if (!empty($focus['sku_entry'])) {
+                if (in_array($text, array_map('mb_strtolower', $focus['codes'] ?? []), true)) {
+                    return ['target' => $only, 'answer' => 'sku:'.$message];
+                }
+                if (preg_match('/^(?:use\s+)?sku[:\s]+(.{1,80})$/iuD', $message, $sku)) {
+                    return ['target' => $only, 'answer' => 'sku:'.trim($sku[1])];
+                }
+            }
+            // Resolve an explicit ID only against this revision's actual choices, never by row position.
+            if (isset($focus['id']) && !array_is_list($options)
+                && preg_match('/^(?:(?:use|choose|select|link)\s+)?#?(\d+)$/iD', $text, $id)
+                && isset($options[$id[1]])) {
+                return ['target' => $only, 'answer' => $id[1]];
+            }
+        }
         if ((app(ConversationDirectoryIntent::class)->isReadOnlyQuestion($message) && !isset($targets['recent']))
             || app(ConversationChoices::class)->isSelection($message, $input)
             || app(CustomerSetupConversation::class)->start($message) !== null
             || app(SupplierSetupConversation::class)->start($message) !== null) return null;
-        $only = count($targets) === 1 ? reset($targets) : null;
         if (in_array($text, ['pause','continue','resume','resume deferred','undo','undo last correction','cancel'], true)) {
             return !$only ? ['reply' => 'Which draft or workflow should I use?'] : ['target' => $only, 'control' => $text];
         }
@@ -124,11 +143,11 @@ final class WorkflowDialogue
             }
             $focus = $only['focus'];
             if (!empty($focus['id']) && (in_array($text, ['yes','no','ஆம்','ஆமாம்','aama','aamam','ama','இல்லை','illai','illa','skip','defer','stage minimal drafts now, complete later'], true)
-                || ($focus['type'] === 'fulfilment' && in_array($text, array_keys($focus['options']), true))
+                || (!array_is_list($focus['options']) && array_key_exists($text, $focus['options']))
                 || ($focus['type'] === 'shortage' && preg_match('/^[\p{L}\d .&_-]{1,100}$/uD', $text))
                 || ($focus['type'] === 'customer_details' && preg_match('/^row\s+\d+\s+phone\b/i', $text))
                 || ($focus['type'] === 'shared' && preg_match('/^(?:yes|same customer|ஆம்|aama)(?:, same customer)?[.;]\s*(?:leave|defer|skip) (?:row|order) \d+(?: for later)?\.?$/iuD', $text))
-                || ($focus['type'] === 'detail' && preg_match('/^(?:[+-]?\d{1,9}(?:\.\d{1,4})?|\d{4}-\d\d-\d\d|stock|internal_lab)$/D', $text))
+                || ($focus['type'] === 'detail' && preg_match('/^(?:[+-]?\d{1,9}(?:\.\d{1,4})?|\d{4}-\d\d-\d\d)$/D', $text))
                 || in_array($text, array_map('mb_strtolower', $focus['options']), true)
                 || ($focus['type'] === 'customer_details' && preg_match('/^\+?\d{7,15}$/D', $text)))) {
                 return ['target' => $only, 'answer' => $message];
@@ -148,7 +167,8 @@ final class WorkflowDialogue
         foreach ($targets as $alias => $target) {
             $public = array_diff_key($target, array_flip(['id','revision','rows']));
             if ($target['kind'] === 'batches') {
-                $public['fields'] = app(CustomerMasterSkill::class)->allowedFields();
+                $public['fields'] = ($target['focus']['action_key'] ?? null) === CustomerSetupConversation::KEY
+                    ? app(CustomerMasterSkill::class)->allowedFields() : [];
                 $public['row_fields'] = array_values(array_diff(BatchConversation::CORRECTABLE_FIELDS, ['RE.identity','LE.identity','customer_name']));
                 $public['count'] = count($target['rows']);
                 $public['focus'] = array_diff_key($target['focus'], ['id'=>true]);
@@ -168,9 +188,31 @@ final class WorkflowDialogue
                 unset($public['readiness']['fields']);
             }
             $public['guidance'] = app(RequirementSkills::class)->forAction($target['action']
-                ?? ($target['kind'] === 'batches' ? CustomerSetupConversation::KEY : 'workflow'))->instructions;
+                ?? $target['focus']['action_key'] ?? ($target['kind'] === 'batches' ? BatchIntake::action($target) : 'workflow'))->instructions;
             $payload['targets'][$alias] = $public;
         }
+        return $this->interpretTargets($actor, $thread, $message, $payload, $targets, $snapshot);
+    }
+
+    /** Scope Other to one authenticated register question, including a reopened answer. */
+    public function questionPlan(AiPrincipal $actor, string $thread, string $message, array $question): array
+    {
+        abort_unless(BatchIntake::enabled($actor->companyId) && !app(AiFeatureGate::class)->isReadOnly($actor->companyId), 403);
+        $focus = array_intersect_key($question, array_flip(['type', 'field', 'message', 'options', 'affected_rows']));
+        $fields = match ($question['type']) {
+            'customer_details' => app(CustomerMasterSkill::class)->allowedFields(),
+            'shared', 'name', 'match' => ['name'],
+            default => [],
+        };
+        $target = ['kind' => 'batches', 'focus' => $focus, 'fields' => $fields];
+        $targets = ['batches1' => $target];
+        $payload = compact('message', 'targets') + ['question_only' => true];
+        $snapshot = ['tasks' => [], 'batches' => [$target], 'plans' => [], 'proposals' => []];
+        return $this->interpretTargets($actor, $thread, $message, $payload, $targets, $snapshot);
+    }
+
+    private function interpretTargets(AiPrincipal $actor, string $thread, string $message, array $payload, array $targets, array $snapshot): array
+    {
         $timeoutSeconds = max(10, (int) config('erp_ai.dialogue_timeout_seconds', 45));
         $budget = new AgentBudget(maxToolCalls: 32, maxProviderAttempts: 1, maxTokens: 8000, maxWallSeconds: $timeoutSeconds + 5);
         $prompt = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);

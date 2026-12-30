@@ -51,6 +51,7 @@ final class DialogueDraftDispatcher
             $buying => \App\Ai\Planning\ShortageProcurement::ACTION,
             in_array($control, ['resolve_shortage', 'procure_shortage'], true),
             ($target['focus']['type'] ?? '') === 'fulfilment', isset($plan['prepare_row']) => \App\Ai\Planning\BatchIntake::ORDER,
+            $target['kind'] === 'batches' => $target['focus']['action_key'] ?? \App\Ai\Planning\BatchIntake::action($target),
             default => $target['action'] ?? CustomerSetupConversation::KEY,
         };
         abort_unless($this->resolver->allowed($actor, $key), 403);
@@ -216,11 +217,28 @@ final class DialogueDraftDispatcher
                 default => $plan['control'],
             };
         }
+        // Never let a model supply a missing sign. The register accepts direct signed replies.
+        $powers = ['RE.sph', 'RE.cyl', 'LE.sph', 'LE.cyl'];
+        if (in_array($target['focus']['field'] ?? '', $powers, true)
+            && (isset($plan['answer']) || in_array('answer_question', array_column($plan['ops'] ?? [], 'type'), true))) {
+            $value = \App\Ai\Skills\OpticalPrescription::reading($input['message'] ?? '');
+            if (!\App\Ai\Skills\OpticalPrescription::signedPower($value)) {
+                return $this->reply('Choose the signed value in the register or enter it exactly as written.');
+            }
+            $plan['answer'] = $value;
+            $plan['ops'] = [];
+        }
         if (isset($plan['answer'])) {
             $data += ['answer' => $plan['answer'], 'question_id' => $target['focus']['id']];
         }
         foreach ($plan['ops'] ?? [] as $op) {
             if ($op['type'] === 'answer_question' && count($plan['ops']) === 1) {
+                if (($target['focus']['type'] ?? null) === 'match') {
+                    return $this->reply('Choose a displayed customer or enter its ID in the current question.');
+                }
+                if (!empty($target['focus']['sku_entry']) || in_array($target['focus']['field'] ?? null, ['product_type', 'RE.identity', 'LE.identity', 'RE.product_id', 'LE.product_id', 'family.confirm'], true)) {
+                    return $this->reply('Confirm the product using the current question in the register.');
+                }
                 if (($target['focus']['type'] ?? null) === 'customer_details') {
                     return $this->reply('Specify the row and the customer details to change.');
                 }
@@ -250,6 +268,9 @@ final class DialogueDraftDispatcher
                     $ops[$key]['fields'][$field] = $value;
                 } else {
                     abort_unless(in_array($op['type'], ['correct_row','stage_proposal','defer_item'], true), 422);
+                    if ($op['type'] === 'correct_row' && in_array($op['field'], $powers, true)) {
+                        return $this->reply('Use the register to correct the signed power for this eye.');
+                    }
                     abort_if($op['type'] === 'correct_row' && in_array($op['field'], ['RE.identity','LE.identity'], true), 422);
                     $ops[] = $binding + $op;
                 }
@@ -298,8 +319,10 @@ final class DialogueDraftDispatcher
                 'batch_task_id' => $target['id'], 'batch_revision' => $view['revision'],
                 'skill' => ['id' => 'requirements-buying', 'version' => 1], 'summary' => $view['summary']];
         }
-        return $this->reply($message) + ['action_key' => CustomerSetupConversation::KEY, 'batch_task_id' => $target['id'], 'batch_revision' => $view['revision'],
-            'skill' => ['id' => 'requirements-customers', 'version' => 1], 'summary' => $view['summary']];
+        $skill = app(\App\Ai\Skills\RequirementSkills::class)->forAction($view['action_key']);
+        return $this->reply($message) + ['action_key' => $view['action_key'], 'batch_task_id' => $target['id'],
+            'batch_revision' => $view['revision'], 'stage' => $view['stage'],
+            'skill' => ['id' => $skill->id, 'version' => $skill->version], 'summary' => $view['summary']];
     }
 
     private function reply(string $message): array

@@ -228,4 +228,147 @@ final class GeminiPerceptionAndRoutingTest extends TestCase
             $this->assertSame('0.00000000', $card['audio_second']);
         }
     }
+
+    public function test_gemini_truncated_response_preserves_usage_and_finish_reason_even_when_text_is_empty(): void
+    {
+        config()->set('ai_multimodal.enabled', true);
+        config()->set('ai_multimodal.provider', 'gemini');
+        config()->set('ai_multimodal.model', 'gemini-4-hydrogen');
+        config()->set('ai_multimodal.max_extraction_tokens', 16384);
+        config()->set('ai.providers.gemini.key', 'AIza-test-key');
+
+        $gate = $this->createStub(AiFeatureGate::class);
+        $gate->method('isMultimodalEnabledForCompany')->willReturn(true);
+
+        $gateway = $this->createStub(ApprovedModelGateway::class);
+        $gateway->method('admitPerceptionDispatch')->willReturnCallback(function ($principal, $date, $purpose, $bytes, $cb) {
+            return $cb('gemini', 'gemini-4-hydrogen');
+        });
+
+        $client = new GeminiPerceptionClient($gateway, $gate);
+
+        // Case 1: partial output hit max_tokens with thought tokens counted in usage
+        Http::fake([
+            'generativelanguage.googleapis.com/v1/interactions' => Http::response([
+                'id' => 'int_trunc_1',
+                'status' => 'incomplete',
+                'stop_reason' => 'max_tokens',
+                'steps' => [
+                    [
+                        'type' => 'model_output',
+                        'content' => [['type' => 'text', 'text' => '{"document_type":"lab_slip","orders":[{']],
+                    ],
+                ],
+                'usage' => [
+                    'total_input_tokens' => 2463,
+                    'total_output_tokens' => 512,
+                    'total_thought_tokens' => 3584,
+                ],
+            ], 200),
+        ]);
+
+        try {
+            $client->extractStructuredFromImages(
+                $this->principal(),
+                '33333333-3333-3333-3333-333333333333',
+                [['mime' => 'image/jpeg', 'base64' => base64_encode('fake-img')]],
+                'Extract JSON',
+                'Read register',
+            );
+            $this->fail('Expected TRUNCATED_PERCEPTION_RESPONSE for incomplete interaction.');
+        } catch (MultimodalException $e) {
+            $this->assertSame('TRUNCATED_PERCEPTION_RESPONSE', $e->errorCode);
+            $this->assertSame(422, $e->httpStatus);
+            $this->assertSame('incomplete', $e->details['finish_reason']);
+            $this->assertSame('max_tokens', $e->details['stop_reason']);
+            $this->assertSame(2463, $e->details['input_tokens']);
+            $this->assertSame(4096, $e->details['output_tokens']);
+            $this->assertSame(3584, $e->details['thought_tokens']);
+            $this->assertSame(16384, $e->details['max_output_tokens']);
+            $this->assertSame('int_trunc_1', $e->details['provider_request_id']);
+            $this->assertTrue($e->details['request_sent']);
+        }
+
+        // Case 2: thinking tokens exhausted entire budget with no visible text emitted
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake([
+            'generativelanguage.googleapis.com/v1/interactions' => Http::response([
+                'id' => 'int_trunc_empty',
+                'status' => 'incomplete',
+                'steps' => [],
+                'usage' => [
+                    'total_input_tokens' => 2463,
+                    'total_output_tokens' => 0,
+                    'total_thought_tokens' => 4096,
+                ],
+            ], 200),
+        ]);
+
+        try {
+            $client->extractStructuredFromImages(
+                $this->principal(),
+                '44444444-4444-4444-4444-444444444444',
+                [['mime' => 'image/jpeg', 'base64' => base64_encode('fake-img')]],
+                'Extract JSON',
+                'Read register',
+            );
+            $this->fail('Expected TRUNCATED_PERCEPTION_RESPONSE when thoughts exhaust output budget.');
+        } catch (MultimodalException $e) {
+            $this->assertSame('TRUNCATED_PERCEPTION_RESPONSE', $e->errorCode);
+            $this->assertSame('incomplete', $e->details['finish_reason']);
+            $this->assertSame(2463, $e->details['input_tokens']);
+            $this->assertSame(4096, $e->details['output_tokens']);
+            $this->assertSame(4096, $e->details['thought_tokens']);
+            $this->assertSame('int_trunc_empty', $e->details['provider_request_id']);
+        }
+    }
+
+    public function test_gemini_empty_non_truncated_response_stays_empty_error_with_finish_reason(): void
+    {
+        config()->set('ai_multimodal.enabled', true);
+        config()->set('ai_multimodal.provider', 'gemini');
+        config()->set('ai_multimodal.model', 'gemini-4-hydrogen');
+        config()->set('ai.providers.gemini.key', 'AIza-test-key');
+
+        $gate = $this->createStub(AiFeatureGate::class);
+        $gate->method('isMultimodalEnabledForCompany')->willReturn(true);
+
+        $gateway = $this->createStub(ApprovedModelGateway::class);
+        $gateway->method('admitPerceptionDispatch')->willReturnCallback(function ($principal, $date, $purpose, $bytes, $cb) {
+            return $cb('gemini', 'gemini-4-hydrogen');
+        });
+
+        Http::fake([
+            'generativelanguage.googleapis.com/v1/interactions' => Http::response([
+                'id' => 'int_empty_1',
+                'status' => 'completed',
+                'steps' => [],
+                'usage' => [
+                    'total_input_tokens' => 1000,
+                    'total_output_tokens' => 0,
+                    'total_thought_tokens' => 12,
+                ],
+            ], 200),
+        ]);
+
+        $client = new GeminiPerceptionClient($gateway, $gate);
+
+        try {
+            $client->extractStructuredFromImages(
+                $this->principal(),
+                '55555555-5555-5555-5555-555555555555',
+                [['mime' => 'image/jpeg', 'base64' => base64_encode('fake-img')]],
+                'Extract JSON',
+                'Read register',
+            );
+            $this->fail('Expected EMPTY_PERCEPTION_RESPONSE.');
+        } catch (MultimodalException $e) {
+            $this->assertSame('EMPTY_PERCEPTION_RESPONSE', $e->errorCode);
+            $this->assertSame('completed', $e->details['finish_reason']);
+            $this->assertSame(1000, $e->details['input_tokens']);
+            $this->assertSame(12, $e->details['output_tokens']);
+            $this->assertSame(12, $e->details['thought_tokens']);
+            $this->assertSame('int_empty_1', $e->details['provider_request_id']);
+        }
+    }
 }

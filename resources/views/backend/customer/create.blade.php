@@ -35,6 +35,15 @@
         </div>
 
         <div class="party-card-body">
+            @if($errors->any())
+                <div class="alert alert-danger mb-3" role="alert">
+                    <ul class="mb-0 pl-3">
+                        @foreach($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
             {!! Form::open(['route' => 'customer.store', 'method' => 'post', 'files' => true, 'id' => 'customer_form']) !!}
             <input type="hidden" name="pos" value="0">
 
@@ -87,25 +96,28 @@
                         <div class="party-fields-row">
                             <div class="party-form-group">
                                 <label for="phone_number">{{ __('db.Phone Number') }} <span class="req">*</span></label>
-                                <input type="text" id="phone_number" name="phone_number" required class="form-control" placeholder="Primary contact phone">
+                                <input type="text" id="phone_number" name="phone_number" value="{{ old('phone_number') }}" required class="form-control" placeholder="Primary contact phone">
                                 @if($errors->has('phone_number'))
                                     <small class="text-danger">{{ $errors->first('phone_number') }}</small>
                                 @endif
                             </div>
                             <div class="party-form-group">
-                                <label for="email">{{ __('db.Email') }} <span class="asterisk text-danger" style="display:none;">*</span></label>
-                                <input type="email" id="email" name="email" placeholder="example@domain.com" class="form-control">
+                                <label for="email">{{ __('db.Email') }} <span class="req">*</span></label>
+                                <input type="email" id="email" name="email" value="{{ old('email') }}" required placeholder="example@domain.com" class="form-control">
                                 @if($errors->has('email'))
                                     <small class="text-danger">{{ $errors->first('email') }}</small>
                                 @endif
                             </div>
                             <div class="party-form-group party-field-col-full country-phone-group">
-                                <label for="wa_number">{{ __('db.WhatsApp Number') }}</label>
+                                <label for="wa_number">{{ __('db.WhatsApp Number') }} <span class="req">*</span></label>
                                 <div class="d-flex">
                                     <select id="country_code" name="country_code" class="form-control w-auto me-2"></select>
-                                    <input type="tel" id="wa_number" class="form-control" placeholder="WhatsApp contact number">
-                                    <input type="hidden" id="full_phone" name="wa_number">
+                                    <input type="tel" id="wa_number" value="{{ old('wa_number') }}" required class="form-control" placeholder="WhatsApp contact number">
+                                    <input type="hidden" id="full_phone" name="wa_number" value="{{ old('wa_number') }}">
                                 </div>
+                                @if($errors->has('wa_number'))
+                                    <small class="text-danger">{{ $errors->first('wa_number') }}</small>
+                                @endif
                                 <span class="party-field-hint">Used for dispatch slips, payment reminders and invoices</span>
                             </div>
                         </div>
@@ -119,29 +131,58 @@
                     </div>
                     <div class="party-section-content">
                         <div class="party-fields-row">
+                            <div class="party-form-group">
+                                <label for="gst_registration_type">GST Registration <span class="req">*</span></label>
+                                <select id="gst_registration_type" name="gst_registration_type" required class="form-control">
+                                    <option value="registered" @selected(old('gst_registration_type', 'registered') === 'registered')>GST Registered (GSTIN required)</option>
+                                    <option value="unregistered" @selected(old('gst_registration_type') === 'unregistered')>Unregistered (No GSTIN)</option>
+                                </select>
+                                @if($errors->has('gst_registration_type'))
+                                    <small class="text-danger">{{ $errors->first('gst_registration_type') }}</small>
+                                @endif
+                            </div>
+                            <div class="party-form-group">
+                                <label for="tax_no">GSTIN / {{ __('db.Tax Number') }} <span class="req" id="tax_no_req">*</span></label>
+                                <input type="text" id="tax_no" name="tax_no" value="{{ old('tax_no') }}" required class="form-control text-uppercase" placeholder="15-character GSTIN (autofills party &amp; address)">
+                                <span class="party-field-hint d-none" id="tax_no_unregistered_hint">No GSTIN will be saved — choose Unregistered only when billing without GST registration.</span>
+                                @if($errors->has('tax_no'))
+                                    <small class="text-danger">{{ $errors->first('tax_no') }}</small>
+                                @endif
+                            </div>
                             <div class="party-form-group party-field-col-full">
-                                <label for="tax_no">GSTIN / {{ __('db.Tax Number') }}</label>
-                                <input type="text" id="tax_no" name="tax_no" class="form-control text-uppercase" placeholder="15-character GSTIN (autofills party &amp; address)">
-                            </div>
-                            <div class="party-form-group party-field-col-full">
-                                <label for="address">{{ __('db.Address') }} <span class="asterisk text-danger" style="display:none;">*</span></label>
-                                <input type="text" id="address" name="address" class="form-control" placeholder="Street address, building, premises">
-                            </div>
-                            <div class="party-form-group">
-                                <label for="city">{{ __('db.City') }} <span class="asterisk text-danger" style="display:none;">*</span></label>
-                                <input type="text" id="city" name="city" class="form-control" placeholder="City / Town">
+                                <label for="address">{{ __('db.Address') }} <span class="req">*</span></label>
+                                <input type="text" id="address" name="address" value="{{ old('address') }}" required class="form-control" placeholder="Street address, building, premises">
+                                @if($errors->has('address'))
+                                    <small class="text-danger">{{ $errors->first('address') }}</small>
+                                @endif
                             </div>
                             <div class="party-form-group">
-                                <label for="state">{{ __('db.State') }}</label>
-                                <input type="text" id="state" name="state" class="form-control" placeholder="State name or code">
+                                <label for="city">{{ __('db.City') }} <span class="req">*</span></label>
+                                <input type="text" id="city" name="city" value="{{ old('city') }}" required class="form-control" placeholder="City / Town">
+                                @if($errors->has('city'))
+                                    <small class="text-danger">{{ $errors->first('city') }}</small>
+                                @endif
                             </div>
                             <div class="party-form-group">
-                                <label for="postal_code">{{ __('db.Postal Code') }}</label>
-                                <input type="text" id="postal_code" name="postal_code" class="form-control" placeholder="PIN code">
+                                <label for="state">{{ __('db.State') }} <span class="req">*</span></label>
+                                <input type="text" id="state" name="state" value="{{ old('state') }}" required class="form-control" placeholder="State name or code">
+                                @if($errors->has('state'))
+                                    <small class="text-danger">{{ $errors->first('state') }}</small>
+                                @endif
                             </div>
                             <div class="party-form-group">
-                                <label for="country">{{ __('db.Country') }}</label>
-                                <input type="text" id="country" name="country" value="India" class="form-control" placeholder="Country">
+                                <label for="postal_code">{{ __('db.Postal Code') }} <span class="req">*</span></label>
+                                <input type="text" id="postal_code" name="postal_code" value="{{ old('postal_code') }}" required class="form-control" placeholder="PIN code">
+                                @if($errors->has('postal_code'))
+                                    <small class="text-danger">{{ $errors->first('postal_code') }}</small>
+                                @endif
+                            </div>
+                            <div class="party-form-group">
+                                <label for="country">{{ __('db.Country') }} <span class="req">*</span></label>
+                                <input type="text" id="country" name="country" value="{{ old('country', 'India') }}" required class="form-control" placeholder="Country">
+                                @if($errors->has('country'))
+                                    <small class="text-danger">{{ $errors->first('country') }}</small>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -170,19 +211,25 @@
                             </div>
                             <div class="party-form-group">
                                 <label for="credit_limit">
-                                    {{ __('db.Credit Limit') }} ₹
-                                    <x-info title="0 or blank for unlimited credit" type="info" />
+                                    {{ __('db.Credit Limit') }} ₹ <span class="req">*</span>
+                                    <x-info title="Enter 0 for unlimited credit" type="info" />
                                 </label>
-                                <input type="number" id="credit_limit" name="credit_limit" class="form-control" value="0" step="any" min="0">
+                                <input type="number" id="credit_limit" name="credit_limit" class="form-control" value="{{ old('credit_limit', 0) }}" required step="any" min="0">
+                                @if($errors->has('credit_limit'))
+                                    <small class="text-danger">{{ $errors->first('credit_limit') }}</small>
+                                @endif
+                            </div>
+                            <div class="party-form-group">
+                                <label for="credit-days">Credit Days <span class="req">*</span> <span class="party-field-hint d-inline">(0 for immediate due)</span></label>
+                                <input id="credit-days" type="number" name="credit_days" class="form-control" required min="0" max="3650" value="{{ old('credit_days', 0) }}">
+                                @if($errors->has('credit_days'))
+                                    <small class="text-danger">{{ $errors->first('credit_days') }}</small>
+                                @endif
                             </div>
                             @if(config('commercial.enabled'))
-                                <div class="party-form-group">
-                                    <label for="credit-days">Credit Days <span class="party-field-hint d-inline">(sets due date)</span></label>
-                                    <input id="credit-days" type="number" name="credit_days" class="form-control" min="0" max="3650" value="0">
-                                </div>
                                 <div class="party-form-group party-field-col-full">
                                     <label for="search-alias">Search Alias <span class="party-field-hint d-inline">(quick keyword for voucher desks)</span></label>
-                                    <input id="search-alias" name="search_alias" class="form-control" maxlength="100" placeholder="e.g. AG-BUYER, TIR-01">
+                                    <input id="search-alias" name="search_alias" value="{{ old('search_alias') }}" class="form-control" maxlength="100" placeholder="e.g. AG-BUYER, TIR-01">
                                 </div>
                             @endif
                         </div>
@@ -318,10 +365,8 @@
         $("#customer_form").submit(function(e) {
             e.preventDefault();
             var iti = window.intlTelInputGlobals.getInstance(input);
-            if (iti) {
-                var full_number = iti.getNumber();
-                $('#full_phone').val(full_number);
-            }
+            var full_number = iti ? iti.getNumber() : '';
+            $('#full_phone').val(full_number || ($('#wa_number').val() || '').trim());
             $(this).off('submit').submit();
         });
     }
@@ -332,19 +377,25 @@
     $("ul#parties").addClass("show");
     $("ul#parties #customer-list-menu").addClass("active");
 
+    function syncGstRegistrationField() {
+        var unregistered = $('#gst_registration_type').val() === 'unregistered';
+        $('#tax_no').prop('required', !unregistered);
+        $('#tax_no_req').toggleClass('d-none', unregistered);
+        $('#tax_no_unregistered_hint').toggleClass('d-none', !unregistered);
+        if (unregistered) {
+            $('#tax_no').val('');
+        }
+    }
+    $('#gst_registration_type').on('change', syncGstRegistrationField);
+    syncGstRegistrationField();
+
     $('#both-toggle').on('change', function() {
         if ($(this).is(':checked')) {
             $('.asterisk').show();
             $('input[name="company_name"]').prop('required', true);
-            $('input[name="email"]').prop('required', true);
-            $('input[name="address"]').prop('required', true);
-            $('input[name="city"]').prop('required', true);
         } else {
             $('.asterisk').hide();
             $('input[name="company_name"]').prop('required', false);
-            $('input[name="email"]').prop('required', false);
-            $('input[name="address"]').prop('required', false);
-            $('input[name="city"]').prop('required', false);
         }
     });
 

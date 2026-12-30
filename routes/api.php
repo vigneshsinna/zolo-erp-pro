@@ -52,6 +52,9 @@ Route::prefix('v1')->group(function () {
     // Public Billing Webhooks (Signature verified server-side)
     Route::post('billing/webhooks/{provider}', [\App\Http\Controllers\Api\V1\AiCreditController::class, 'webhook'])->name('api.v1.billing.webhooks');
 
+    Route::get('orders/whatsapp/webhook', [\App\Http\Controllers\Api\V1\IndustryOrderWebhookController::class, 'verify']);
+    Route::post('orders/whatsapp/webhook', [\App\Http\Controllers\Api\V1\IndustryOrderWebhookController::class, 'handle']);
+
     // Public Optical WhatsApp Intake Webhook (Meta HMAC-SHA256 or n8n shared secret verified server-side)
     Route::get('optical/whatsapp/webhook', [\App\Http\Controllers\Api\V1\OpticalWhatsappWebhookController::class, 'verify'])->name('api.v1.optical.whatsapp.verify');
     Route::post('optical/whatsapp/webhook', [\App\Http\Controllers\Api\V1\OpticalWhatsappWebhookController::class, 'handle'])->name('api.v1.optical.whatsapp.handle');
@@ -317,6 +320,12 @@ Route::prefix('v1')->group(function () {
                 Route::post('{id}/dependent-masters/approve-and-execute', 'approveAndExecuteDependentMaster')->whereUuid('id')->name('api.v1.ai.workflow-tasks.dependent-masters.approve-and-execute');
             });
 
+            // Cross-chat scoped AI answer memory
+            Route::prefix('memory')->controller(\App\Http\Controllers\Api\V1\AiMemoryController::class)->group(function () {
+                Route::get('/', 'index')->name('api.v1.ai.memory.index');
+                Route::delete('{id}', 'destroy')->whereUuid('id')->name('api.v1.ai.memory.destroy');
+            });
+
             // Phase 2.4: Scoped Entity Directory & Disambiguation Options
             Route::get('entity-options', [\App\Http\Controllers\Api\V1\AiEntityOptionsController::class, 'index'])->name('api.v1.ai.entity-options');
 
@@ -325,6 +334,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('processing-tasks', 'listProcessingTasks')->name('api.v1.ai.media.processing-tasks.index');
                 Route::post('processing-tasks', 'createProcessingTask')->name('api.v1.ai.media.processing-tasks.store');
                 Route::get('processing-tasks/{taskId}', 'showProcessingTask')->whereUuid('taskId')->name('api.v1.ai.media.processing-tasks.show');
+                Route::post('stock-family-rules', 'stockFamilyRules')->middleware('throttle:30,1')->name('api.v1.ai.media.stock-family-rules');
                 Route::post('processing-tasks/{taskId}/conversation', 'batchTurn')->whereUuid('taskId')->name('api.v1.ai.media.batch-turn');
                 Route::post('processing-tasks/{taskId}/orders/{index}', 'opticalOrder')->whereUuid('taskId')->whereNumber('index')->name('api.v1.ai.media.optical-order');
                 Route::post('register-aliases/{matchId}/revoke', 'revokeRegisterAlias')->whereNumber('matchId')->name('api.v1.ai.media.register-alias.revoke');

@@ -40,16 +40,36 @@ final class MasterReferenceHelpAndCustomerSkillTest extends TestCase
         $skill = new CustomerMasterSkill();
 
         $blank = $skill->missingDetails(['name' => 'Thoppil']);
-        $this->assertSame(['Customer Group', 'Phone Number'], $blank['missing_required']);
-        $this->assertContains('GST Status / GSTIN', $blank['missing_optional']);
-        $this->assertContains('Address / City / State / Postal Code / Country', $blank['missing_optional']);
-        $this->assertContains('Credit Limit / Credit Days / Search Alias', $blank['missing_optional']);
+        $this->assertSame([
+            'Customer Group',
+            'Phone Number',
+            'WhatsApp Number',
+            'Email',
+            'GSTIN',
+            'Address',
+            'City',
+            'State',
+            'Postal Code',
+            'Country',
+            'Credit Limit',
+            'Credit Days',
+        ], $blank['missing_required']);
+        $this->assertSame(['Search Alias'], $blank['missing_optional']);
 
         $registered = $skill->missingDetails([
             'name' => 'Thoppil',
             'customer_group_id' => 30,
             'phone_number' => '9876543210',
-            '_conversation_gst_status' => 'registered',
+            'wa_number' => '9876543210',
+            'email' => 'thoppil@example.test',
+            'gst_registration_type' => 'registered',
+            'address' => 'MG Road',
+            'city' => 'Kochi',
+            'state' => 'Kerala',
+            'postal_code' => '682001',
+            'country' => 'India',
+            'credit_limit' => 0,
+            'credit_days' => 0,
         ]);
         $this->assertSame(['GSTIN'], $registered['missing_required']);
 
@@ -57,13 +77,19 @@ final class MasterReferenceHelpAndCustomerSkillTest extends TestCase
             'name' => 'Thoppil',
             'customer_group_id' => 30,
             'phone_number' => '9876543210',
-            '_conversation_gst_status' => 'unregistered',
+            'wa_number' => '9876543210',
+            'email' => 'thoppil@example.test',
+            'gst_registration_type' => 'unregistered',
+            'address' => 'MG Road',
+            'city' => 'Kochi',
+            'state' => 'Kerala',
+            'postal_code' => '682001',
+            'country' => 'India',
+            'credit_limit' => 0,
             'credit_days' => 0,
         ]);
         $this->assertSame([], $unregistered['missing_required']);
-        $this->assertNotContains('GST Status / GSTIN', $unregistered['missing_optional']);
-        $this->assertNotContains('GSTIN', $unregistered['missing_optional']);
-        $this->assertStringNotContainsString('Credit Days', implode(', ', $unregistered['missing_optional']));
+        $this->assertSame(['Search Alias'], $unregistered['missing_optional']);
 
         $this->assertSame('unregistered', $skill->parseGstStatus('Unregistered customer'));
         $this->assertSame('registered', $skill->parseGstStatus('GST registered'));

@@ -18,6 +18,7 @@ use App\Ai\Services\PrepareOperationGuard;
 use App\Models\AiMediaExtraction;
 use App\Models\AiMediaProcessingTask;
 use App\Ai\Adapters\OpticalLabAdapter;
+use App\Ai\Skills\OpticalPrescription;
 use App\Services\Commercial\CommercialPermission;
 use App\Services\Optical\OpticalRegisterRules;
 use App\Services\Optical\OpticalRxJobService;
@@ -65,9 +66,10 @@ final class OpticalRegisterSales
             'warehouse_id' => 'nullable|integer|min:1',
             'date' => 'nullable|date_format:Y-m-d',
             'eyes' => 'nullable|array:RE,LE',
-            'eyes.*' => 'array:query,product_type_id,finish,identity,qty,rate,price_source,sph,cyl,axis,addition,dia,base_curve',
+            'eyes.*' => 'array:query,product_id,product_type_id,finish,identity,qty,rate,price_source,sph,cyl,axis,addition,dia,base_curve',
             'eyes.*.finish' => 'nullable|string|max:80',
             'eyes.*.price_source' => 'nullable|string|max:40',
+            'eyes.*.product_id' => 'sometimes|integer|min:1',
             'eyes.*.product_type_id' => 'nullable|integer|min:1',
             'eyes.*.query' => 'nullable|string|max:120',
             'eyes.*.identity' => 'nullable|integer|min:1',
@@ -271,6 +273,13 @@ final class OpticalRegisterSales
         }
 
         foreach ($input['eyes'] ?? [] as $eye => $line) {
+            foreach (['sph', 'cyl', 'addition'] as $power) {
+                if (isset($line[$power])) $line[$power] = OpticalPrescription::reading($line[$power]);
+                if ($power !== 'addition' && !OpticalPrescription::signedPower((string) ($line[$power] ?? ''))) {
+                    $questions[] = $eye.' · Verify the signed '.strtoupper($power).' against the order.';
+                    continue 2;
+                }
+            }
             try {
                 $spec = OpticalSpecNormalizer::normalizeSpec(array_intersect_key($line, array_flip([
                     'sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve',
@@ -301,9 +310,21 @@ final class OpticalRegisterSales
                 if (empty($line['qty']) || !ctype_digit((string) $line['qty'])) {
                     $questions[] = $eye.' · Enter the number of individual lenses for the lab.';
                 }
-                $jobs[$eye] = array_intersect_key($line, array_flip(['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve', 'qty']))
-                    + ['lens_family' => $line['query'] ?? '', 'coating' => $line['finish'] ?? ''];
+                $family = $line['query'] ?? '';
+                if (isset($line['product_id'])) {
+                    $candidates = app(\App\Ai\Skills\OpticalBaseProducts::class)->candidates($context, (int) $customer?->id, $eye, $line);
+                    $baseProduct = collect($candidates)->firstWhere('id', (int) $line['product_id']);
+                    if (!$baseProduct) {
+                        throw ValidationException::withMessages(['product_id' => 'Review the base SKU for this eye again.']);
+                    }
+                    $family = $baseProduct['product_type'] ?? $family;
+                }
+                $jobs[$eye] = array_intersect_key($line, array_flip(['product_id', 'sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve', 'qty']))
+                    + ['lens_family' => $family, 'coating' => $line['finish'] ?? ''];
                 continue;
+            }
+            if (isset($line['product_id'])) {
+                throw ValidationException::withMessages(['product_id' => 'A base product cannot replace a finished stock lens.']);
             }
             $matches = $this->catalog->saleCandidates($context, trim($line['query'] ?? $order['type'] ?? ''), $eye[0], $spec, $customer?->id, $typeId);
             foreach ($matches as &$choice) {

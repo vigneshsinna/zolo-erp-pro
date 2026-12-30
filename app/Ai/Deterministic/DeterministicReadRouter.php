@@ -26,6 +26,16 @@ final class DeterministicReadRouter
             return null;
         }
 
+        $memoryIntent = \App\Ai\Skills\AnswerMemorySkill::match($text);
+        if ($memoryIntent !== null) {
+            return [
+                'type' => 'answer_memory',
+                'memory_intent' => $memoryIntent,
+                'interaction_type' => 'answer_memory',
+                'skill' => ['id' => \App\Ai\Skills\AnswerMemorySkill::SKILL_ID, 'version' => 1, 'owner' => 'workflow'],
+            ];
+        }
+
         $helpTopic = MasterReferenceHelp::match($text);
         if ($helpTopic !== null) {
             return [

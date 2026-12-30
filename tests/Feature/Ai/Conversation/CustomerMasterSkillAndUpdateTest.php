@@ -280,11 +280,29 @@ final class CustomerMasterSkillAndUpdateTest extends TestCase
             'question_id' => $view['question']['id'],
         ])->assertOk()->json();
         $this->assertEmpty($staged['masters']);
-        $this->assertSame(['phone_number'], $staged['missing_customers'][0]['readiness']['missing_required']);
-        $phone = $this->postJson(route('ai.chat'), [
-            'thread_id' => $thread, 'message' => '9876543210', 'client_turn_id' => (string) Str::uuid(),
-        ])->assertOk()->assertJsonPath('workflow.batch_task_id', $task->id);
-        $staged = $this->postJson("/ai/media/processing-tasks/{$task->id}/conversation", [])->assertOk()->json();
+        $this->assertEqualsCanonicalizing([
+            'phone_number', 'wa_number', 'email', 'tax_no',
+            'address', 'city', 'state', 'postal_code', 'credit_limit', 'credit_days',
+        ], $staged['missing_customers'][0]['readiness']['missing_required']);
+        $depKey = $staged['missing_customers'][0]['key'];
+        $staged = $this->postJson("/ai/media/processing-tasks/{$task->id}/conversation", [
+            'command' => 'update_master',
+            'revision' => $staged['revision'],
+            'dependency_key' => $depKey,
+            'fields' => [
+                'phone_number' => '9876543210',
+                'wa_number' => '9876543210',
+                'email' => 'lensman@example.test',
+                'gst_registration_type' => 'unregistered',
+                'address' => '12 Main Road',
+                'city' => 'Trivandrum',
+                'state' => 'Kerala',
+                'postal_code' => '695005',
+                'country' => 'India',
+                'credit_limit' => '0',
+                'credit_days' => '0',
+            ],
+        ])->assertOk()->json();
         $oldProposalId = $staged['masters'][0]['id'];
         $depKey = $staged['masters'][0]['dependency_key'];
         $this->assertSame('9876543210', $staged['masters'][0]['preview']['phone_number']);

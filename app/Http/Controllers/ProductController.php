@@ -218,27 +218,64 @@ class ProductController extends Controller
         // Clone query for actual data retrieval
         $query = clone $baseQuery;
 
-        $search = $request->input('search.value');
+        $search = trim((string) $request->input('search.value', ''));
 
-        if (!empty($search)) {
-            $brandIds = Brand::where('title', 'LIKE', "%{$search}%")->pluck('id');
-            $categoryIds = Category::where('name', 'LIKE', "%{$search}%")->pluck('id');
+        if ($search !== '') {
+            $companyId = $context?->companyId;
+            $brandIds = Brand::query()
+                ->when($companyId, fn ($q) => $q->where('company_id', $companyId))
+                ->where('title', 'LIKE', "%{$search}%")
+                ->pluck('id');
+            $categoryIds = Category::query()
+                ->when($companyId, fn ($q) => $q->where('company_id', $companyId))
+                ->where('name', 'LIKE', "%{$search}%")
+                ->pluck('id');
+            // Fast pre-lookup avoids running correlated dependent subqueries across 60k+ products.
+            $variantProductIds = DB::table('product_variants')
+                ->when($companyId, fn ($s) => $s->where('company_id', $companyId))
+                ->where('item_code', 'LIKE', "%{$search}%")
+                ->limit(1001)
+                ->pluck('product_id')
+                ->unique()
+                ->values();
+            $imeiProductIds = DB::table('product_purchases')
+                ->when($companyId, fn ($s) => $s->where('company_id', $companyId))
+                ->where('imei_number', 'LIKE', "%{$search}%")
+                ->limit(1001)
+                ->pluck('product_id')
+                ->unique()
+                ->values();
 
-            $query->where(function ($q) use ($brandIds, $categoryIds, $field_names, $search) {
+            $useVariantExists = $variantProductIds->count() > 1000;
+            $useImeiExists = $imeiProductIds->count() > 1000;
+
+            $query->where(function ($q) use ($brandIds, $categoryIds, $variantProductIds, $imeiProductIds, $useVariantExists, $useImeiExists, $field_names, $search, $companyId) {
                 $q->where('products.name', 'LIKE', "%{$search}%")
-                    ->orWhere('products.code', 'LIKE', "%{$search}%")
-                    ->orWhereExists(function ($sub) use ($search) {
+                    ->orWhere('products.code', 'LIKE', "%{$search}%");
+
+                if ($useVariantExists) {
+                    $q->orWhereExists(function ($sub) use ($search, $companyId) {
                         $sub->selectRaw('1')
                             ->from('product_variants')
+                            ->when($companyId, fn ($s) => $s->where('product_variants.company_id', $companyId))
                             ->whereColumn('product_variants.product_id', 'products.id')
                             ->where('product_variants.item_code', 'LIKE', "%{$search}%");
-                    })
-                    ->orWhereExists(function ($sub) use ($search) {
+                    });
+                } elseif ($variantProductIds->isNotEmpty()) {
+                    $q->orWhereIn('products.id', $variantProductIds);
+                }
+
+                if ($useImeiExists) {
+                    $q->orWhereExists(function ($sub) use ($search, $companyId) {
                         $sub->selectRaw('1')
                             ->from('product_purchases')
+                            ->when($companyId, fn ($s) => $s->where('product_purchases.company_id', $companyId))
                             ->whereColumn('product_purchases.product_id', 'products.id')
                             ->where('product_purchases.imei_number', 'LIKE', "%{$search}%");
                     });
+                } elseif ($imeiProductIds->isNotEmpty()) {
+                    $q->orWhereIn('products.id', $imeiProductIds);
+                }
 
                 if ($brandIds->isNotEmpty()) {
                     $q->orWhereIn('products.brand_id', $brandIds);

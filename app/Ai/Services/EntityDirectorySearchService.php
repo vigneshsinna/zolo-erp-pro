@@ -377,6 +377,7 @@ class EntityDirectorySearchService
                         ->where('is_active', true)
                         ->whereIn('product_id', $paginator->getCollection()->pluck('id')->all())
                         ->get()
+                        ->pipe(fn ($rows) => app(\App\Services\Optical\StockLensRegistration::class)->currentCandidates($context->companyId, $rows))
                         ->groupBy('product_id');
                 }
                 $normalizedOptReq = ($isOptical && $effectiveOpticalSpec !== [])
@@ -420,7 +421,7 @@ class EntityDirectorySearchService
                                 'lr' => $row->lr,
                             ];
                             if ($normalizedOptReq !== []) {
-                                $diffFields = \App\Services\Optical\OpticalSpecNormalizer::diffFields($normalizedOptReq, $optSpec);
+                                $diffFields = \App\Services\Optical\OpticalCatalogService::identityDifferences($normalizedOptReq, $optSpec, $row);
                             }
                         }
                     }

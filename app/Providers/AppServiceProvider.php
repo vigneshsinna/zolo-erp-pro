@@ -131,6 +131,11 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->bootLegacyStockShadow();
         $this->bootGstMasterSync();
+        \App\Models\Product::created(static function ($product) {
+            if (config('ai_business_knowledge.opticals_enabled') && $product->product_type_id && $product->lr) {
+                rescue(static fn () => app(config('ai_runtime_skills.industry_modules.optical.product_skill'))->onCreated($product));
+            }
+        });
 
         Blade::if('can', function ($permission) {
             $user = Auth::user();

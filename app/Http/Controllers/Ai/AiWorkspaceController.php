@@ -61,6 +61,9 @@ class AiWorkspaceController extends Controller
             ],
             'canUseCopilot' => $isAiEnabled && $principal->permittedToolNames !== [],
             'isReadOnly' => $isReadOnly,
+            'showOrderInbox' => !$isReadOnly && $principal->hasTool('sales_invoice.create.v1')
+                && $principal->hasTool('inventory.stock_summary.v1') && $principal->hasTool('receivables.outstanding.v1')
+                && app(\App\Ai\Orders\OrderChannels::class)->available($context) !== [],
             'streamingEnabled' => (bool) config('erp_ai.streaming_enabled', false),
             'isAdmin' => in_array((int) ($user->role_id ?? 0), [1, 2], true),
             'model' => $approvedModel['model'] ?? null,

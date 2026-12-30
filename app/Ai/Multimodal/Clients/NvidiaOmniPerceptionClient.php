@@ -24,6 +24,8 @@ use Throwable;
  */
 final class NvidiaOmniPerceptionClient implements PerceptionClientInterface
 {
+    use ExtractsOrderText;
+
     public function __construct(
         protected ApprovedModelGateway $gateway,
         protected AiFeatureGate $featureGate,

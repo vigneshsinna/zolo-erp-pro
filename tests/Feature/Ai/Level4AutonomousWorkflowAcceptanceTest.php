@@ -382,7 +382,7 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $this->assertCount(0, $pending['masters']);
         $this->assertSame('customer_details', $pending['question']['type']);
         $this->assertCount(8, $pending['missing_customers']);
-        $this->assertSame(['phone_number'], $pending['missing_customers'][0]['readiness']['missing_required']);
+        $this->assertContains('phone_number', $pending['missing_customers'][0]['readiness']['missing_required']);
         $this->turn($task, ['answer' => 'stage minimal drafts now, complete later', 'revision' => $pending['revision'],
             'question_id' => $pending['question']['id']])->assertUnprocessable();
         config(['erp_ai.quick_customer_companies' => [(string) $this->company->id]]);
@@ -402,7 +402,15 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $resumed = $this->turn($task)->assertOk()->json();
         $this->assertSame($customerId, $resumed['rows']['row-1']['customer_id']);
         $this->assertSame($customerId, $resumed['rows']['row-6']['customer_id']);
-        $this->assertSame('route', $resumed['question']['field']);
+        $this->assertNull($resumed['question']);
+        $this->assertSame('customer_approval', $resumed['stage']);
+        foreach ($resumed['masters'] as $proposal) {
+            if ($proposal['status'] === 'pending') {
+                $this->postJson('/ai/proposals/'.$proposal['id'].'/reject', ['expected_version' => 1])->assertOk();
+            }
+        }
+        $resumed = $this->turn($task)->assertOk()->json();
+        $this->assertSame('RE.sku', $resumed['question']['field']);
         $nilaLinked = collect($resumed['shared_customers'])->firstWhere('name', 'Nila Optical');
         $this->assertSame('linked', $nilaLinked['status']);
         $this->assertSame($customerId, $nilaLinked['resource_id']);
@@ -508,9 +516,20 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
             'customer_group_id' => $this->customerGroupId, 'phone_number' => 'unknown'])['ready_to_stage']);
         $registered = $readiness->inspect($actor, 'setup.customer.create.v1', [
             'name' => 'Registered party', 'customer_group_id' => $this->customerGroupId,
-            'phone_number' => '9876543210', '_conversation_gst_status' => 'registered',
+            'phone_number' => '9876543210', 'wa_number' => '9876543210', 'email' => 'reg@example.test',
+            'address' => '1 Main St', 'city' => 'Kochi', 'state' => 'Kerala', 'postal_code' => '682001',
+            'country' => 'India', 'credit_limit' => 0, 'credit_days' => 0,
+            'gst_registration_type' => 'registered',
         ]);
         $this->assertSame(['tax_no'], $registered['missing_required']);
+        $unregistered = $readiness->inspect($actor, 'setup.customer.create.v1', [
+            'name' => 'Unregistered party', 'customer_group_id' => $this->customerGroupId,
+            'phone_number' => '9876543210', 'wa_number' => '9876543210', 'email' => 'unreg@example.test',
+            'address' => '1 Main St', 'city' => 'Kochi', 'state' => 'Kerala', 'postal_code' => '682001',
+            'country' => 'India', 'credit_limit' => 0, 'credit_days' => 0,
+            'gst_registration_type' => 'unregistered',
+        ]);
+        $this->assertTrue($unregistered['ready_to_stage']);
         $skills = app(\App\Ai\Skills\RequirementSkills::class);
         $step = $skills->step(['step_key' => 'bill', 'status' => 'blocked', 'action_key' => 'purchase_bill.create.v1',
             'proposal_id' => null, 'depends_on' => ['dispatch','receipt']], ['dispatch' => 'completed']);
@@ -546,7 +565,7 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $view = $this->turn($task)->assertOk()->json();
 
         $this->assertSame($customer->id, $view['rows']['row-0']['customer_id']);
-        $this->assertSame('route', $view['question']['field']);
+        $this->assertSame('RE.sku', $view['question']['field']);
     }
 
     public function test_E04_ambiguous_similar_customers_grouped_disambiguation(): void
@@ -573,8 +592,99 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
             'answer' => 'Yes', 'revision' => $view['revision'], 'question_id' => $view['question']['id'],
         ])->assertOk()->json();
         $this->assertSame('match', $next['question']['type']);
-        $this->assertCount(2, $next['question']['options']);
+        $this->assertCount(2, array_diff_key($next['question']['options'], ['none' => true]));
+        $this->assertArrayHasKey('none', $next['question']['options']);
         $this->assertSame([1, 2], $next['question']['affected_rows']);
+    }
+
+    public function test_sku_first_asks_once_for_identical_requests_and_checks_typed_codes(): void
+    {
+        Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Harbour Optical', 'phone_number' => '9800000123', 'customer_group_id' => $this->customerGroupId]);
+        $right = $this->createStockLens('Harbour');
+        $wrong = $this->createStockLens('Harbour', '+2.00');
+        $row = ['customer' => 'Harbour Optical', 'type' => 'Harbour', 'RE' => ['-2.00', '-0.50', '90', null]];
+        $task = $this->uploadAndProcessRegister([$row, $row], 'Process these orders');
+        $v = $this->turn($task)->assertOk()->json();
+        $reply = function ($answer) use ($task, &$v) {
+            return $this->turn($task, ['answer' => $answer, 'revision' => $v['revision'], 'question_id' => $v['question']['id']]);
+        };
+        $v = $reply('Yes')->assertOk()->json();
+        self::assertSame('RE.sku', $v['question']['field']);
+        self::assertSame([1, 2], $v['question']['affected_rows']);
+        self::assertSame([$right['product']->code], array_values($v['question']['codes']));
+        $reply('sku:'.$wrong['product']->code)->assertUnprocessable();
+        $v = $reply('sku:'.$right['product']->code)->assertOk()->json();
+        self::assertSame('date', $v['question']['field']);
+        foreach ($v['rows'] as $row) {
+            self::assertSame($right['lens']->id, $row['eyes']['RE']['identity']);
+            self::assertSame('stock', $row['route']);
+        }
+        $v = $reply(now()->toDateString())->assertOk()->json();
+        self::assertSame('RE.qty', $v['question']['field']);
+        $this->turn($task)->assertOk()->assertJsonPath('question.field', 'RE.qty')
+            ->assertJsonPath('checks.row-0.product_codes.RE', $right['product']->code);
+    }
+
+    public function test_guided_base_sku_matches_each_eye_and_rechecks_selection_before_lab_approval(): void
+    {
+        Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Beta Optical', 'phone_number' => '9800000021', 'customer_group_id' => $this->customerGroupId]);
+        $type = DB::table('product_types')->insertGetId([
+            'company_id' => $this->company->id, 'name' => 'Progressive-HMC', 'is_active' => true,
+        ]);
+        $products = [];
+        foreach (['R', 'L', 'R', 'R'] as $i => $side) {
+            $products[] = Product::forceCreate([
+                'company_id' => $this->company->id, 'is_active' => true, 'name' => 'PRO-HMC Lens '.$i,
+                'code' => 'LB-'.(12301 + $i), 'type' => 'standard', 'barcode_symbology' => 'C128',
+                'unit_id' => $this->unitId, 'category_id' => $this->categoryId, 'cost' => 0, 'price' => 0,
+                'purchase_unit_id' => $this->unitId, 'sale_unit_id' => $this->unitId,
+                'product_type_id' => $type, 'lr' => $side, 'base' => 'B', 'addition' => $i === 2 ? '1.00' : '0.750',
+            ]);
+        }
+        $task = $this->uploadAndProcessRegister([[
+            'customer' => 'Beta Optical', 'no' => '1', 'type' => 'Progressive-HMC', 'finish' => 'HMC',
+            'RE' => ['-2.00', '-0.50', '90', '+0.75'], 'LE' => ['-3.00', '-1.50', '180', '+0.75'],
+        ]], 'Process these orders');
+        $view = $this->turn($task)->assertOk()->json();
+        $reply = function ($answer) use ($task, &$view) {
+            $view = $this->turn($task, ['answer' => (string) $answer, 'revision' => $view['revision'],
+                'question_id' => $view['question']['id']])->assertOk()->json();
+        };
+        self::assertSame('RE.sku', $view['question']['field']);
+        self::assertSame(['LB-12301', 'LB-12304'], array_values($view['question']['codes']));
+        $current = ['revision' => $view['revision'], 'question_id' => $view['question']['id']];
+        $this->turn($task, $current + ['answer' => 'sku:'.$products[1]->code])->assertUnprocessable();
+        $this->turn($task, $current + ['instruction' => 'Choose the closest one'])->assertUnprocessable();
+        $view = $this->turn($task, $current + ['instruction' => 'Use SKU LB-12301'])->assertOk()->json();
+        $this->turn($task, $current + ['answer' => 'custom'])->assertConflict();
+        self::assertSame('lab_route', $view['question']['field']);
+        self::assertArrayNotHasKey('stock', $view['question']['options']);
+        $reply('internal_lab');
+        $reply(now()->toDateString());
+        self::assertSame('LE.product_id', $view['question']['field']);
+        self::assertSame(['LB-12302'], array_values($view['question']['codes']));
+        $reply('sku:LB-12302');
+        self::assertSame('RE.qty', $view['question']['field']);
+        $reply('1');
+        self::assertSame('LE.qty', $view['question']['field']);
+        $reply('1');
+        $check = $view['checks']['row-0'];
+        self::assertSame(['RE' => 'LB-12301', 'LE' => 'LB-12302'], $check['product_codes']);
+        self::assertSame(['LB-12301', 'LB-12302'], array_column(array_column($check['preview']['items'], 'product'), 'code'));
+        self::assertSame('-3.00', $check['preview']['items'][1]['spec']['sph']);
+        $url = '/ai/media/processing-tasks/'.$task->id.'/orders/0';
+        $prepare = ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'];
+        $wrong = $prepare;
+        $wrong['eyes']['RE']['product_id'] = $products[1]->id;
+        $this->postJson($url, $wrong)->assertUnprocessable();
+        $proposal = $this->postJson($url, $prepare)->assertOk()->json('proposal.id');
+        $this->assertDatabaseMissing('optical_rx_jobs', ['company_id' => $this->company->id]);
+        $this->postJson('/ai/proposals/'.$proposal.'/approve', ['expected_version' => 1])->assertOk()->assertJsonPath('status', 'completed');
+        self::assertEqualsCanonicalizing([$products[0]->id, $products[1]->id],
+            DB::table('optical_rx_jobs')->where('company_id', $this->company->id)->pluck('product_id')->all());
+        $this->assertDatabaseMissing('stock_movements', ['company_id' => $this->company->id]);
     }
 
     public function test_E05_missing_lens_family_proposal_without_sku_fabrication(): void
@@ -586,7 +696,7 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         ]);
         $task = $this->uploadAndProcessRegister([[
             'customer' => 'Beta Optical', 'no' => '1', 'type' => 'NewProgFamily', 'finish' => 'HMC',
-            'qty' => '1', 'RE' => ['-2.00', '-0.50', '90', null],
+            'qty' => '1', 'RE' => ['-2.00', '-0.50', '90', null], 'LE' => ['-1.00', '-0.50', '90', null],
         ]], 'Process these orders');
 
         $v = $this->turn($task)->assertOk()->json();
@@ -607,6 +717,25 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $v = $this->turn($task, ['answer' => 'yes', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
         $this->assertCount(1, collect($v['masters'])->where('entity', 'product'));
         $this->assertDatabaseMissing('products', ['company_id' => $this->company->id, 'code' => 'NPF-001']);
+        self::assertNull($v['question']);
+        $this->postJson('/ai/proposals/'.$v['masters'][0]['id'].'/approve', ['expected_version' => 1])
+            ->assertOk()->assertJsonPath('status', 'completed');
+        $v = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame('RE.route', $v['question']['field']);
+        self::assertArrayNotHasKey('create_family', $v['question']['options']);
+        $v = $this->turn($task, ['answer' => 'internal_lab', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+        self::assertSame('RE.product_id', $v['question']['field']);
+        self::assertSame(['NPF-001'], array_values($v['question']['codes']));
+        $productId = $v['masters'][0]['resource_id'];
+        $v = $this->turn($task, ['answer' => (string) $productId, 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+        self::assertSame('LE.product_id', $v['question']['field']);
+        self::assertSame('NPF-001', $v['question']['codes'][$productId]);
+        self::assertArrayNotHasKey('create_family', $v['question']['options']);
+        $v = $this->turn($task, ['answer' => (string) $productId, 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+        self::assertSame('RE.qty', $v['question']['field']);
+        self::assertSame(['RE' => 'NPF-001', 'LE' => 'NPF-001'], $v['checks']['row-0']['product_codes']);
+        self::assertCount(1, $v['masters']);
+        $this->assertDatabaseMissing('optical_rx_jobs', ['company_id' => $this->company->id]);
     }
 
     public function test_composed_sales_orders_survive_reload_and_only_one_order_persists_on_retry(): void
@@ -827,7 +956,9 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $this->postJson(route('ai.chat'), ['thread_id' => $thread, 'message' => 'Use internal Rx lab',
             'client_turn_id' => (string) Str::uuid()])->assertOk()->assertJsonPath('workflow.batch_task_id', $task->id);
         $v = $this->turn($task->refresh())->assertOk()->assertJsonPath('rows.row-0.route', 'internal_lab')
-            ->assertJsonPath('question.field', 'RE.qty')->json();
+            ->assertJsonPath('question.field', 'RE.product_id')->json();
+        $v = $this->turn($task, ['answer' => 'custom', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])
+            ->assertOk()->assertJsonPath('question.field', 'RE.qty')->json();
         $v = $this->turn($task, ['answer' => '1', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])
             ->assertOk()->assertJsonPath('outcomes.row-0', 'waiting_for_fulfilment')->json();
         $check = $v['checks']['row-0'];
@@ -1048,6 +1179,353 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
             ->assertJsonPath('question', null);
     }
 
+    public function test_fitting_plano_corrections_require_matching_add_runs_and_permission(): void
+    {
+        $company = $this->company->id;
+        $url = '/ai/media/stock-family-rules';
+        $preview = ['action' => 'correction_preview', 'pattern' => 'plano'];
+        $this->actingAs($this->preparer)->withSession($this->sess())->postJson($url, $preview)->assertForbidden();
+        $this->actingAs($this->admin)->withSession($this->sess());
+        DB::table('categories')->where('company_id', $company)->where('id', $this->categoryId)
+            ->update(['name' => 'Stock Lens', 'is_active' => true]);
+        foreach (['TRIAL-A', 'TRIAL-B'] as $type) {
+            $types[$type] = DB::table('product_types')->insertGetId(['company_id' => $company, 'name' => $type, 'is_active' => true]);
+        }
+        foreach (range(1, 6) as $i) {
+            $code = 'OPT-'.(800 + $i);
+            $printed = $i <= 4 ? 'TRIAL-A' : 'TRIAL-B';
+            $base = $i <= 4 ? 'PLANO' : '0.25';
+            $add = $i % 2 ? '1' : '1.25';
+            Product::forceCreate(['company_id' => $company, 'is_active' => true, 'code' => $code,
+                'name' => "{$code}-{$printed}-{$base}-{$add}-SP", 'type' => 'standard',
+                'barcode_symbology' => 'C128', 'unit_id' => $this->unitId, 'category_id' => $this->categoryId,
+                'purchase_unit_id' => $this->unitId, 'sale_unit_id' => $this->unitId, 'cost' => 0, 'price' => 0,
+                'product_type_id' => $types[$i <= 2 ? 'TRIAL-A' : 'TRIAL-B'], 'lr' => 'SP', 'base' => $base, 'addition' => $add]);
+        }
+        $data = $this->postJson($url, $preview)->assertOk()->assertJsonPath('count', 2)->json();
+        self::assertSame('OPT-803-TRIAL-B-PLANO-1-SP', $data['rows'][0]['name']);
+        $confirm = ['action' => 'correction_confirm', 'pattern' => 'plano', 'confirmed' => true, 'skip' => [1], 'digest' => $data['digest']];
+        $this->postJson($url, $confirm)->assertOk()->assertJsonPath('approved', 1);
+        $this->postJson($url, $preview)->assertOk()->assertJsonPath('count', 1)->assertJsonPath('rows.0.sku', 'OPT-804');
+        DB::table('products')->where('company_id', $company)->where('code', 'OPT-806')->update(['addition' => '2']);
+        $this->postJson($url, $preview)->assertConflict();
+        self::assertSame('OPT-803-TRIAL-A-PLANO-1-SP', DB::table('products')->where('company_id', $company)
+            ->where('code', 'OPT-803')->value('name'));
+    }
+
+    public function test_fitting_corrections_need_fresh_approval_and_keep_the_raw_catalogue(): void
+    {
+        $company = $this->company->id;
+        $ctx = new CompanyContext($company, $this->branchId, $this->fyId);
+        $url = '/ai/media/stock-family-rules';
+        $this->actingAs($this->admin)->withSession($this->sess());
+        DB::table('categories')->where('company_id', $company)->where('id', $this->categoryId)
+            ->update(['name' => 'Stock Lens', 'is_active' => true]);
+        $type = DB::table('product_types')->insertGetId(['company_id' => $company, 'name' => 'CHECK-COM', 'is_active' => true]);
+        $products = DB::table('products')->where('company_id', $company);
+        foreach (range(1, 27) as $i) {
+            $code = 'SAMPLE-'.(300 + $i);
+            $a = $i > 24 ? $i - 24 : $i;
+            $base = [3 => '0.75/0,5', 4 => '0.1/0.25', 20 => '0.5/0.25', 24 => '0.6/0.25'][$i] ?? ($a / 4).'/0.25';
+            Product::forceCreate(['company_id' => $company, 'is_active' => true, 'code' => $code,
+                'name' => $i === 10 ? 'S' : "{$code}-CHECK-COM-{$base}-0-CYL", 'type' => 'standard',
+                'barcode_symbology' => 'C128', 'unit_id' => $this->unitId, 'category_id' => $this->categoryId,
+                'purchase_unit_id' => $this->unitId, 'sale_unit_id' => $this->unitId, 'cost' => 0, 'price' => 0,
+                'product_type_id' => $type, 'lr' => 'CYL', 'base' => $base, 'addition' => '0']);
+        }
+        $snapshot = fn () => (clone $products)->orderBy('id')->get(['id', 'code', 'name', 'base'])->toJson();
+        $before = $snapshot();
+        $list = fn () => $this->postJson($url, ['action' => 'list'])->assertOk()->json();
+        $initial = $list();
+        self::assertSame(6, $initial['excluded']);
+        self::assertSame(4, count($initial['corrections']));
+        $preview = fn ($pattern) => $this->postJson($url, ['action' => 'correction_preview', 'pattern' => $pattern])->assertOk()->json();
+        $p = $preview('decimal');
+        self::assertSame(['1/0.25', '5/0.25'], array_column($p['rows'], 'base'));
+        self::assertSame('SAMPLE-302', $p['rows'][1]['peer']);
+        $data = ['action' => 'correction_confirm', 'pattern' => 'decimal', 'digest' => $p['digest']];
+        $this->postJson($url, $data)->assertStatus(422);
+        $data['confirmed'] = true;
+        $this->postJson($url, $data + ['rows' => [['base' => '9']]])->assertStatus(422);
+        $this->postJson($url, $data + ['skip' => [0, 1]])->assertStatus(422);
+        $neighbor = (clone $products)->where('code', 'SAMPLE-321');
+        (clone $neighbor)->update(['base' => '2']);
+        $this->postJson($url, $data)->assertConflict();
+        self::assertSame(0, DB::table('optical_stock_corrections')->where('company_id', $company)->count());
+        (clone $neighbor)->update(['base' => '5.25/0.25']);
+        $this->postJson($url, $data + ['skip' => [1]])->assertOk()->assertJsonPath('approved', 1);
+        $this->postJson($url, $data)->assertConflict();
+        self::assertSame(5, $list()['excluded']);
+        foreach (['decimal' => '5/0.25', 'separator' => '0.75/0.25', 'end' => '6/0.25', 'name' => '2.5/0.25'] as $pattern => $expected) {
+            $p = $preview($pattern);
+            self::assertSame($expected, $p['rows'][0]['base']);
+            $this->postJson($url, ['action' => 'correction_confirm', 'pattern' => $pattern,
+                'digest' => $p['digest'], 'confirmed' => true])->assertOk()->assertJsonPath('approved', 1);
+        }
+        self::assertSame(0, DB::table('optical_lens_identities')->where('company_id', $company)->count());
+        $final = $list();
+        self::assertSame(0, $final['excluded']);
+        self::assertSame([], $final['corrections']);
+        $family = $final['families'][0];
+        $data = ['family' => $family['key'], 'scope' => $family['scope'],
+            'choices' => ['order' => 'SC', 'first' => '--', 'second' => '++']];
+        $digest = $this->postJson($url, ['action' => 'preview'] + $data)->assertOk()->assertJsonPath('ready', 27)->json('digest');
+        $this->postJson($url, ['action' => 'confirm', 'digest' => $digest, 'confirmed' => true] + $data)->assertOk();
+        self::assertSame($before, $snapshot());
+        $spec = \App\Services\Optical\OpticalSpecNormalizer::normalizeSpec([
+            'sph' => '-5', 'cyl' => '-0.25', 'axis' => '95'], true)['canonical'];
+        $catalog = app(OpticalCatalogService::class);
+        self::assertCount(1, $catalog->saleCandidates($ctx, 'SAMPLE-320', 'L', $spec));
+        (clone $products)->where('code', 'SAMPLE-320')->update(['base' => '1']);
+        self::assertSame([], $catalog->saleCandidates($ctx, 'SAMPLE-320', 'L', $spec));
+    }
+
+    public function test_fitting_stock_requires_verified_blocks_and_keeps_the_order_axis(): void
+    {
+        $company = $this->company->id;
+        $ctx = new CompanyContext($company, $this->branchId, $this->fyId);
+        $url = '/ai/media/stock-family-rules';
+        $this->actingAs($this->admin)->withSession($this->sess());
+        DB::table('categories')->where('company_id', $company)->where('id', $this->categoryId)
+            ->update(['name' => 'Stock Lens', 'is_active' => true]);
+        foreach ([
+            'TEST-CYL' => ['0.25', '0.5', '0.25', '0.5', '0.75'],
+            'TEST-COM' => ['0.25/0.25', '0.5/0.25', '0.75/0,25', '0.1/0.25', '1.25/0.25', '0.5/0.25',
+                '0.25/0.25', '0.5/0.25', '0.75/0.25'],
+        ] as $name => $values) {
+            $type = DB::table('product_types')->insertGetId(['company_id' => $company, 'name' => $name, 'is_active' => true]);
+            foreach ($values as $i => $base) {
+                $code = $name.'-'.(100 + $i);
+                Product::forceCreate(['company_id' => $company, 'is_active' => true, 'code' => $code,
+                    'name' => "{$code}-{$name}-{$base}-0-CYL", 'type' => 'standard', 'barcode_symbology' => 'C128',
+                    'unit_id' => $this->unitId, 'category_id' => $this->categoryId, 'purchase_unit_id' => $this->unitId,
+                    'sale_unit_id' => $this->unitId, 'cost' => 0, 'price' => 0, 'product_type_id' => $type,
+                    'lr' => 'CYL', 'base' => $base, 'addition' => '0']);
+            }
+        }
+        $list = $this->postJson($url, ['action' => 'list'])->assertOk()->assertJsonPath('excluded', 4)->json();
+        self::assertSame(4, array_sum(array_column($list['checks'], 'count')));
+        self::assertCount(3, $list['checks']);
+        $groups = $list['families'];
+        self::assertCount(2, $groups);
+        foreach ($groups as $group) {
+            self::assertSame('fitting', $group['axis_mode']);
+            self::assertSame(5, $group['count']);
+            $choices = $group['layout'] === 'pair' ? ['order' => 'CS', 'first' => '+-', 'second' => '++']
+                : ['first' => '-', 'second' => '+'];
+            $data = ['family' => $group['key'], 'scope' => $group['scope'], 'choices' => $choices];
+            $this->postJson($url, ['action' => 'preview', 'choices' => ['second' => $choices['first']] + $choices] + $data)
+                ->assertStatus(422);
+            $preview = $this->postJson($url, ['action' => 'preview'] + $data)->assertOk()->assertJsonPath('ready', 5)->json();
+            $this->postJson($url, ['action' => 'confirm', 'confirmed' => true, 'digest' => $preview['digest']] + $data)->assertOk();
+        }
+        $catalog = app(OpticalCatalogService::class);
+        $spec = \App\Services\Optical\OpticalSpecNormalizer::normalizeSpec([
+            'sph' => '0', 'cyl' => '-0.25', 'axis' => '90'], true)['canonical'];
+        foreach (['45', '120'] as $axis) {
+            $spec['axis'] = $axis;
+            $matches = $catalog->saleCandidates($ctx, 'TEST-CYL-100', 'R', $spec);
+            self::assertCount(1, $matches);
+            self::assertSame('TEST-CYL-100', $matches[0]['code']);
+            self::assertNull($matches[0]['spec']['axis']);
+            $line = \App\Ai\Schemas\OpticalSchemaFragment::normalizeLineOpticalFields($spec + ['optical_spec' => $matches[0]['spec']]);
+            self::assertSame($axis, $line['axis']);
+            self::assertArrayNotHasKey('axis', $line['optical_spec']);
+            self::assertSame('exact', $catalog->resolveExactOrCandidates($ctx, 'TEST-CYL-100', $spec)['status']);
+        }
+        self::assertSame([], $catalog->saleCandidates($ctx, 'TEST-CYL-100', 'R', ['axis' => null] + $spec));
+        self::assertSame([], $catalog->saleCandidates($ctx, 'TEST-CYL-100', 'R', ['cyl' => '+0.25'] + $spec));
+        self::assertSame('TEST-COM-104', $catalog->saleCandidates($ctx, 'TEST-COM-104', 'L',
+            ['sph' => '+0.25', 'cyl' => '-1.25'] + $spec)[0]['code']);
+        DB::table('products')->where('company_id', $company)->where('code', 'TEST-CYL-100')->update(['base' => '0.5']);
+        self::assertSame([], $catalog->saleCandidates($ctx, 'TEST-CYL-100', 'R', $spec));
+    }
+
+    public function test_stock_family_skill_discovers_unsigned_blocks_without_sku_constants(): void
+    {
+        $company = $this->company->id;
+        $url = '/ai/media/stock-family-rules';
+        $this->actingAs($this->admin)->withSession($this->sess());
+        DB::table('categories')->where('company_id', $company)->where('id', $this->categoryId)
+            ->update(['name' => 'Stock Lens', 'is_active' => true]);
+        foreach ([90, 180] as $i => $axis) {
+            $name = "TRIAL-SINGLE-{$axis}°";
+            $type = DB::table('product_types')->insertGetId(['company_id' => $company, 'name' => $name, 'is_active' => true]);
+            foreach ([0, 2] as $offset) {
+                $code = 'NEW-'.(988 + $offset + $i);
+                Product::forceCreate(['company_id' => $company, 'is_active' => true, 'code' => $code,
+                    'name' => "{$code}-{$name}-0.5-1-{$axis}", 'type' => 'standard', 'barcode_symbology' => 'C128',
+                    'unit_id' => $this->unitId, 'category_id' => $this->categoryId, 'purchase_unit_id' => $this->unitId,
+                    'sale_unit_id' => $this->unitId, 'cost' => 0, 'price' => 0, 'product_type_id' => $type,
+                    'lr' => (string) $axis, 'base' => '0.5', 'addition' => '1']);
+            }
+        }
+        $group = $this->postJson($url, ['action' => 'list'])->assertOk()->json('families.0');
+        self::assertSame([988, 989], $group['ranges']['TRIAL-SINGLE-90°']['first']);
+        self::assertSame([990, 991], $group['ranges']['TRIAL-SINGLE-180°']['second']);
+        self::assertNull($group['saved']);
+        $data = ['family' => $group['key'], 'scope' => $group['scope'], 'choices' => ['first' => '-', 'second' => '+']];
+        $this->postJson($url, ['action' => 'preview', 'choices' => ['first' => '+', 'second' => '+']] + $data)
+            ->assertOk()->assertJsonPath('ready', 0)->assertJsonPath('conflicts', 4);
+        $preview = $this->postJson($url, ['action' => 'preview'] + $data)->assertOk()->assertJsonPath('ready', 4)->json();
+        DB::table('products')->where('company_id', $company)->where('code', 'NEW-988')->update(['base' => '0.75']);
+        $this->postJson($url, ['action' => 'confirm', 'confirmed' => true, 'digest' => $preview['digest']] + $data)->assertConflict();
+        self::assertSame(0, DB::table('optical_stock_family_rules')->where('company_id', $company)->count());
+        self::assertSame(0, DB::table('optical_lens_identities')->where('company_id', $company)->count());
+    }
+
+    public function test_stock_family_skill_preview_is_scoped_signed_and_requires_confirmation(): void
+    {
+        $company = $this->company->id;
+        $url = '/ai/media/stock-family-rules';
+        $this->actingAs($this->preparer)->withSession($this->sess())->postJson($url, ['action' => 'list'])->assertForbidden();
+        $this->actingAs($this->admin)->withSession($this->sess());
+        DB::table('categories')->where('company_id', $company)->where('id', $this->categoryId)
+            ->update(['name' => 'Stock Lens', 'is_active' => true]);
+        $type = DB::table('product_types')->insertGetId(['company_id' => $company, 'name' => 'DEMO-PAIR-90°', 'is_active' => true]);
+        $make = fn ($code, $sign, $base) => Product::forceCreate([
+            'company_id' => $company, 'is_active' => true, 'code' => $code,
+            'name' => "{$code}-DEMO-PAIR-90°-{$sign}{$base}-1-90-L", 'type' => 'standard',
+            'barcode_symbology' => 'C128', 'unit_id' => $this->unitId, 'category_id' => $this->categoryId,
+            'purchase_unit_id' => $this->unitId, 'sale_unit_id' => $this->unitId, 'cost' => 0, 'price' => 0,
+            'product_type_id' => $type, 'lr' => '90-L', 'base' => $base, 'addition' => '1',
+        ]);
+        $a = $make('DEMO-11', 'Plus', '0.25/0.5');
+        $b = $make('DEMO-12', 'Minus', '0.25/0.5');
+        $make('DEMO-13', 'Minus', '0.75/0.5');
+        $make('DEMO-14', 'Minus', '0.75/0.50');
+        $make('DEMO-15', 'Minus', '0.75/0,25');
+        $list = $this->postJson($url, ['action' => 'list'])->assertOk()->json();
+        self::assertSame(1, $list['excluded']);
+        $family = $list['families'][0];
+        self::assertSame(4, $family['count']);
+        $data = ['family' => $family['key'], 'scope' => $family['scope'], 'choices' => ['order' => 'SC', 'Plus' => '+-', 'Minus' => '-+']];
+        $preview = $this->postJson($url, ['action' => 'preview'] + $data)->assertOk()->json();
+        self::assertSame(2, $preview['ready']);
+        self::assertSame(2, $preview['conflicts']);
+        $confirm = ['action' => 'confirm', 'digest' => $preview['digest']];
+        $this->postJson($url, $confirm + $data)->assertUnprocessable();
+        $confirm['confirmed'] = true;
+        $this->postJson($url, $confirm + ['choices' => ['order' => 'CS', 'Plus' => '+-', 'Minus' => '-+']] + $data)->assertConflict();
+        $lenses = DB::table('optical_lens_identities')->where('company_id', $company);
+        self::assertSame(0, $lenses->count());
+        $this->postJson($url, $confirm + $data)->assertOk()->assertJsonPath('registered', 2);
+        self::assertSame('DEMO-11', $a->refresh()->code);
+        self::assertSame('DEMO-12', $b->refresh()->code);
+        self::assertSame(['+0.25' => '-0.50', '-0.25' => '+0.50'], $lenses->orderBy('product_id')->pluck('cyl', 'sph')->all());
+        $this->postJson($url, $confirm + $data)->assertConflict();
+        $this->actingAs($this->admin)->withSession($this->sess());
+        request()->attributes->set(CompanyContext::class, new CompanyContext($company, $this->branchId, $this->fyId));
+        $new = $make('DEMO-16', 'Plus', '1.25/0.75');
+        self::assertSame(3, $lenses->count());
+        self::assertSame('-0.75', $lenses->where('product_id', $new->id)->value('cyl'));
+        $spec = \App\Services\Optical\OpticalSpecNormalizer::normalizeSpec([
+            'sph' => '+0.25', 'cyl' => '-0.50', 'axis' => '90', 'addition' => '1'])['canonical'];
+        $ctx = new CompanyContext($company, $this->branchId, $this->fyId);
+        self::assertSame('DEMO-11', app(OpticalCatalogService::class)->saleCandidates($ctx, 'DEMO-11', 'L', $spec)[0]['code']);
+        self::assertSame([], app(OpticalCatalogService::class)->saleCandidates($ctx, 'DEMO-11', 'L', ['axis' => '45'] + $spec));
+        $this->postJson($url, ['action' => 'list'])->assertOk()->assertJsonPath('families.0.saved.Plus', '+-');
+    }
+
+    public function test_stock_identity_import_checks_signs_duplicates_staleness_and_preserves_skus(): void
+    {
+        $ctx = new CompanyContext($this->company->id, $this->branchId, $this->fyId);
+        $import = app(\App\Services\Optical\StockLensRegistration::class);
+        DB::table('categories')->where('id', $this->categoryId)->update(['name' => 'Stock Lens', 'is_active' => true]);
+        $type = DB::table('product_types')->insertGetId([
+            'company_id' => $this->company->id, 'name' => 'PRO-HMC', 'is_active' => true,
+        ]);
+        $codes = [];
+        foreach ([
+            ['Minus', '0.25', 'SP-R'], ['Plus', 'PLANO', 'SP-L'], ['', '1', 'SP-R'],
+            ['Minus', '0.25/1.25', '135-R'], ['Plus', '1', 'SP-R'], ['Plus', '1.00', 'SP-R'],
+        ] as $i => [$sign, $base, $lr]) {
+            $code = 'LBS-T'.$i;
+            $product = Product::forceCreate([
+                'company_id' => $this->company->id, 'is_active' => true,
+                'name' => "{$code}-PRO-HMC-{$sign}{$base}-1-{$lr}",
+                'code' => $code, 'type' => 'standard', 'barcode_symbology' => 'C128',
+                'unit_id' => $this->unitId, 'category_id' => $this->categoryId, 'cost' => 0, 'price' => 0,
+                'purchase_unit_id' => $this->unitId, 'sale_unit_id' => $this->unitId,
+                'product_type_id' => $type, 'lr' => $lr, 'base' => $base, 'addition' => '1',
+            ]);
+            $codes[$product->id] = $code;
+        }
+        $preview = $import->run($ctx, $this->admin->id);
+        self::assertSame(2, $preview['counts']['ready']);
+        self::assertSame(2, $preview['counts']['signature_conflict']);
+        self::assertSame(1, $preview['counts']['unverified_name_or_sign']);
+        self::assertSame(1, $preview['counts']['unverified_power_pair']);
+        $lenses = DB::table('optical_lens_identities')->where('company_id', $ctx->companyId);
+        try {
+            $import->run($ctx, $this->admin->id, 'stale');
+            self::fail('Stale preview must not register identities.');
+        } catch (ValidationException $e) {
+            self::assertArrayHasKey('apply', $e->errors());
+        }
+        self::assertSame(0, $lenses->count());
+        $result = $import->run($ctx, $this->admin->id, $preview['digest']);
+        self::assertSame(2, $result['counts']['registered']);
+        self::assertSame($codes, DB::table('products')->whereIn('id', array_keys($codes))->orderBy('id')->pluck('code', 'id')->all());
+        self::assertSame(2, $import->run($ctx, $this->admin->id)['counts']['already_registered']);
+        self::assertSame(['R' => '-0.25', 'L' => '0.00'], $lenses->orderBy('product_id')->pluck('sph', 'lr')->all());
+        $spec = \App\Services\Optical\OpticalSpecNormalizer::normalizeSpec(['sph' => '-0.25', 'cyl' => '0', 'addition' => '1'])['canonical'];
+        $catalog = app(OpticalCatalogService::class);
+        self::assertSame('LBS-T0', $catalog->saleCandidates($ctx, 'PRO-HMC', 'R', $spec)[0]['code']);
+        $spec['sph'] = '+0.25';
+        self::assertSame([], $catalog->saleCandidates($ctx, 'PRO-HMC', 'R', $spec));
+
+        Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true, 'name' => 'Import Optical',
+            'phone_number' => '9800000037', 'customer_group_id' => $this->customerGroupId]);
+        $task = $this->uploadAndProcessRegister([[
+            'customer' => 'Import Optical', 'type' => 'PRO-HMC', 'finish' => 'HMC',
+            'RE' => ['-025', 'PLANO', null, '100'],
+        ]], 'Process these orders');
+        $view = $this->turn($task)->assertOk()->json();
+        foreach (['stock', now()->toDateString()] as $answer) {
+            $view = $this->turn($task, ['answer' => $answer, 'revision' => $view['revision'],
+                'question_id' => $view['question']['id']])->assertOk()->json();
+        }
+        self::assertSame('RE.qty', $view['question']['field']);
+        self::assertSame('LBS-T0', $view['checks']['row-0']['product_codes']['RE']);
+        DB::table('products')->where('company_id', $ctx->companyId)->where('code', 'LBS-T0')->update(['base' => '0.50']);
+        $spec['sph'] = '-0.25';
+        self::assertSame([], $catalog->saleCandidates($ctx, 'PRO-HMC', 'R', $spec));
+    }
+
+    public function test_guided_signs_are_independent_and_only_unclear_cells_prompt(): void
+    {
+        Customer::forceCreate(['company_id' => $this->company->id, 'is_active' => true,
+            'name' => 'Sign Optical', 'phone_number' => '9800000091', 'customer_group_id' => $this->customerGroupId]);
+        $task = $this->uploadAndProcessRegister([[
+            'customer' => 'Sign Optical', 'type' => 'Progressive', 'finish' => 'HMC',
+            'RE' => ['+050', '−200', '120', '250'], 'LE' => ['025', '+075', '90', null],
+            'uncertain_fields' => ['LE.cyl'],
+        ]], 'Process these orders');
+        $view = $this->turn($task)->assertOk()->json();
+        $reply = function ($answer) use ($task, &$view) {
+            $view = $this->turn($task, ['answer' => $answer, 'revision' => $view['revision'],
+                'question_id' => $view['question']['id']])->assertOk()->json();
+        };
+        self::assertSame('LE.sph', $view['question']['field']);
+        self::assertSame(['+0.25', '-0.25'], array_values($view['question']['options']));
+        $reply('+0.25');
+        self::assertSame('LE.cyl', $view['question']['field']);
+        $key = ['revision' => $view['revision'], 'question_id' => $view['question']['id']];
+        $this->turn($task, $key + ['instruction' => 'copy the sign from SPH'])->assertUnprocessable();
+        $view = $this->turn($task, $key + ['instruction' => '−075'])->assertOk()->json();
+        $reply('internal_lab');
+        $reply(now()->toDateString());
+        self::assertSame('RE.product_id', $view['question']['field']);
+        self::assertSame('+0.50', $view['question']['product_context']['SPH']);
+        self::assertSame('-2.00', $view['question']['product_context']['CYL']);
+        self::assertSame('2.50', $view['question']['product_context']['ADD']);
+        $reload = $this->turn($task->refresh())->assertOk()->json();
+        self::assertSame('-0.75', $reload['rows']['row-0']['eyes']['LE']['cyl']);
+        self::assertSame('+050', $reload['extracted_orders'][0]['RE'][0]);
+        self::assertSame($view['revision'], $reload['revision']);
+    }
+
     public function test_E06_E07_unclear_power_sign_and_combined_stock_shortage_and_missing_price(): void
     {
         $customer = Customer::forceCreate([
@@ -1064,14 +1542,14 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $task = $this->uploadAndProcessRegister($orders, 'Process these orders');
         $v = $this->turn($task)->assertOk()->json();
         $v = $this->turn($task, ['answer' => 'Yes', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
-        $v = $this->turn($task, ['answer' => 'stock', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
-        $v = $this->turn($task, ['answer' => now()->toDateString(), 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
-
         // Row 1 missing SPH is asked before fabricating zero; unsigned power is rejected with 422.
         $this->assertSame('RE.sph', $v['question']['field']);
         $this->assertSame([1], $v['question']['affected_rows']);
         $this->turn($task, ['answer' => '2.00', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertUnprocessable();
         $v = $this->turn($task, ['answer' => '-2.00', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+
+        $v = $this->turn($task, ['answer' => 'stock', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+        $v = $this->turn($task, ['answer' => now()->toDateString(), 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
 
         // Select stock lens & qty 1 for both rows -> combined demand 2 > available stock 1!
         $v = $this->turn($task, ['answer' => (string) $lens['lens']->id, 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
@@ -1143,8 +1621,9 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $v = $this->turn($task, ['answer' => 'Yes', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
         $v = $this->turn($task, ['answer' => 'internal_lab', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
         $v = $this->turn($task, ['answer' => now()->toDateString(), 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
-        $v = $this->turn($task, ['answer' => '1', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
-        $v = $this->turn($task, ['answer' => '1', 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+        foreach (['custom', '1', 'custom', '1'] as $answer) {
+            $v = $this->turn($task, ['answer' => $answer, 'revision' => $v['revision'], 'question_id' => $v['question']['id']])->assertOk()->json();
+        }
 
         // Prepare proposals for both row-0 and row-1.
         $orderUrl = '/ai/media/processing-tasks/' . $task->id . '/orders/';
@@ -1213,6 +1692,275 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         $this->assertDatabaseMissing('customers', ['company_id' => $this->company->id]);
     }
 
+    public function test_question_other_scopes_agent_instructions_to_the_selected_question_and_draft(): void
+    {
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $thread = $this->postJson(route('ai.threads.store'))->assertCreated()->json('id');
+        $row = ['customer' => 'Nila', 'type' => 'KBF', 'RE' => ['-1.00', '0.00', null, null]];
+        $task = $this->uploadAndProcessRegister([$row + ['no' => '1'], $row + ['no' => '2']], thread: $thread);
+        $view = $this->turn($task)->assertOk()->json();
+        $input = ['question_id' => $view['question']['id'], 'revision' => $view['revision']];
+        $this->turn($task, $input + ['instruction' => 'Approve all'])->assertUnprocessable();
+        $this->turn($task, $input + ['instruction' => 'Change order 3 to Red'])->assertUnprocessable();
+        $op = fn ($row, $value) => ['type' => 'update_draft_fields', 'row' => $row, 'field' => 'name', 'value' => $value];
+        $plan = fn ($ops) => ['intent' => 'draft', 'target' => 'batches1', 'operations' => $ops, 'language' => 'en', 'question' => ''];
+        \App\Ai\Conversation\WorkflowDialogueAgent::fake([
+            $plan([$op(1, 'Invented')]),
+            $plan([$op(1, 'Green'), $op(2, 'Blue')]),
+        ])->preventStrayPrompts();
+        $this->turn($task, $input + ['instruction' => 'Please correct the shops'])->assertUnprocessable();
+        $this->assertSame($input['revision'], $task->refresh()->state_version);
+        $view = $this->turn($task, $input + ['instruction' => 'Order 1 is Green and order 2 is Blue'])->assertOk()->json();
+        $this->assertSame('masters', $view['question']['type']);
+        $this->assertEqualsCanonicalizing(['Green', 'Blue'], $view['missing']);
+        $this->assertSame('Order 1 is Green and order 2 is Blue', $view['question_history'][0]['instruction']);
+        $this->assertSame(['Yes', 'No'], $view['question_history'][0]['options']);
+        $this->assertSame([], $view['shared_customers']);
+        $this->turn($task, $input + ['instruction' => 'same customer'])->assertConflict();
+
+        $edit = ['history_index' => 0, 'revision' => $view['revision']];
+        $question = $this->turn($task, $edit + ['command' => 'revise'])->assertOk()->json('edit_question');
+        $view = $this->turn($task, $edit + ['question_id' => $question['id'],
+            'instruction' => 'They are the same customer'])->assertOk()->json();
+        $this->assertSame(['Nila'], $view['missing']);
+        $this->assertSame('They are the same customer', $view['question_history'][0]['instruction']);
+        $view = $this->turn($task, ['answer' => 'Yes', 'revision' => $view['revision'],
+            'question_id' => $view['question']['id']])->assertOk()->json();
+        $this->assertSame('customer_details', $view['question']['type']);
+        $draft = ['revision' => $view['revision'], 'question_id' => $view['question']['id'],
+            'instruction' => 'Set phone to 9876543210 and city to Kochi'];
+        $this->turn($task, $draft + ['customer_key' => 'wrong'])->assertConflict();
+        $this->turn($task, $draft + ['customer_key' => $view['missing_customers'][0]['key']])->assertOk()
+            ->assertJsonPath('customer_draft.fields.phone_number', '9876543210')
+            ->assertJsonPath('customer_draft.fields.city', 'Kochi');
+        $this->assertSame($view['revision'], $task->refresh()->state_version);
+        $candidate = Customer::forceCreate([
+            'company_id' => $this->company->id, 'is_active' => true, 'name' => 'Lensmax',
+            'city' => 'Peroorkada', 'phone_number' => '9800000078', 'customer_group_id' => $this->customerGroupId,
+        ]);
+        $draft['instruction'] = 'Set name to hen-max peroorkada';
+        $view = $this->turn($task, $draft + ['customer_key' => $view['missing_customers'][0]['key']])->assertOk()->json();
+        $this->assertSame('match', $view['question']['type']);
+        $this->assertSame([1, 2], $view['question']['affected_rows']);
+        $this->assertArrayHasKey($candidate->id, $view['question']['options']);
+        $this->assertSame(0, $view['resolved']);
+        $view = $this->turn($task, ['instruction' => 'Use customer #'.$candidate->id, 'revision' => $view['revision'],
+            'question_id' => $view['question']['id']])->assertOk()->json();
+        $this->assertSame(2, $view['resolved']);
+        $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $this->company->id]);
+    }
+
+    public function test_pending_customer_conflict_offers_link_or_correction_without_repeating_the_form(): void
+    {
+        $task = $this->uploadAndProcessRegister([[
+            'customer' => 'Hilltop', 'type' => 'KBF', 'RE' => ['-2.00', '-0.50', '90', null],
+        ]], 'Process these orders');
+        $v = $this->turn($task)->assertOk()->json();
+        $v = $this->turn($task, ['revision' => $v['revision'], 'question_id' => $v['question']['id'],
+            'answer' => 'Yes'])->assertOk()->json();
+        $v = $this->turn($task, ['revision' => $v['revision'], 'question_id' => $v['question']['id'],
+            'customer_answers' => [['key' => $v['question']['key'], 'defer' => false, 'fields' => [
+                'company_name' => 'Hilltop Company', 'phone_number' => '9876650001', 'wa_number' => '9876650001',
+                'email' => 'shop@example.test', 'gst_registration_type' => 'unregistered',
+                'address' => '10 Optical Lane', 'city' => 'Kochi', 'state' => 'Kerala',
+                'postal_code' => '682001', 'country' => 'India', 'credit_limit' => '0', 'credit_days' => '0',
+            ]]]])->assertOk()->json();
+        $proposal = $v['masters'][0]['id'];
+        $customer = Customer::forceCreate([
+            'company_id' => $this->company->id, 'is_active' => true, 'name' => 'Existing Shop',
+            'company_name' => 'Hilltop Company', 'phone_number' => '9876543210', 'customer_group_id' => $this->customerGroupId,
+        ]);
+        $v = $this->turn($task)->assertOk()->assertJsonPath('question.conflict', true)->json();
+        self::assertSame('match', $v['question']['type']);
+        self::assertSame('Correct saved details', $v['question']['options']['none']);
+        self::assertStringContainsString('Same company name', $v['question']['options'][$customer->id]);
+        self::assertEmpty($v['missing_customers']);
+        $answer = ['revision' => $v['revision'], 'question_id' => $v['question']['id']];
+        $this->turn($task, $answer + ['answer' => '99999999'])->assertUnprocessable();
+        $this->assertDatabaseHas('ai_action_proposals', ['id' => $proposal, 'status' => 'pending']);
+        $this->turn($task, $answer + ['answer' => (string) $customer->id])->assertOk()
+            ->assertJsonPath('stage', 'products')->assertJsonPath('rows.row-0.customer_id', $customer->id);
+        $this->assertDatabaseHas('ai_action_proposals', ['id' => $proposal, 'status' => 'cancelled']);
+        $this->turn($task)->assertOk()->assertJsonPath('question.field', 'RE.sku')->assertJsonCount(0, 'missing_customers');
+        self::assertSame(1, Customer::where('company_id', $this->company->id)->count());
+    }
+
+    public function test_register_resolves_source_then_lensman_then_each_approval_then_products(): void
+    {
+        $customer = Customer::forceCreate([
+            'company_id' => $this->company->id, 'is_active' => true, 'name' => 'Lensmax Peroorkada',
+            'phone_number' => '9876543210', 'customer_group_id' => $this->customerGroupId,
+        ]);
+        $lens = $this->createStockLens();
+        $row = ['type' => 'KBF', 'RE' => ['-2.00', '-0.50', '90', null]];
+        $this->actingAs($this->admin)->withSession($this->sess());
+        $thread = $this->postJson(route('ai.threads.store'))->assertCreated()->json('id');
+        $chat = fn ($answer) => $this->postJson(route('ai.chat'), ['thread_id' => $thread,
+            'client_turn_id' => (string) Str::uuid(), 'message' => $answer])->assertOk();
+        $task = $this->uploadAndProcessRegister([
+            ['customer' => 'Lensman Peroorkada'] + $row,
+            ['customer' => 'Aditya Statue'] + $row,
+            ['customer' => 'Hilltop', 'uncertain_fields' => ['RE.sph', 'RE.axis']] + $row,
+            ['customer' => 'Aditya Statue'] + $row,
+        ], 'Process these orders', thread: $thread);
+        $v = $this->turn($task)->assertOk()->json();
+        $reply = function ($answer) use ($task, &$v) {
+            $v = $this->turn($task, ['revision' => $v['revision'], 'question_id' => $v['question']['id'],
+                'answer' => (string) $answer])->assertOk()->json();
+        };
+        self::assertSame('shared', $v['question']['type']);
+        $reply('Yes');
+        self::assertSame('extraction', $v['stage']);
+        self::assertSame('RE.sph', $v['question']['field']);
+        $reply('-2.00');
+        self::assertSame('RE.axis', $v['question']['field']);
+        $reply('90');
+        self::assertSame('match', $v['question']['type']);
+        self::assertSame([1], $v['question']['affected_rows']);
+        $chat('Select #'.$customer->id)->assertJsonPath('workflow.batch_task_id', $task->id)
+            ->assertJsonPath('workflow.stage', 'customer_details');
+        $v = $this->turn($task)->assertOk()->json();
+        self::assertSame('masters', $v['question']['type']);
+        self::assertSame([2, 3, 4], $v['question']['affected_rows']);
+        $reply($this->customerGroupId);
+        $actor = app(AiPrincipalFactory::class)->createForUser($this->admin->id, $this->company->id, $this->branchId, $this->fyId);
+        app(\App\Ai\Services\AnswerMemoryService::class)->remember($actor,
+            \App\Ai\Services\AnswerMemoryService::SCOPE_REGISTER_CUSTOMER_DETAILS, 'Hilltop',
+            'customer_details', 'Saved details', 'prefilled', 'Saved city', ['city' => 'Kochi']);
+        foreach (['Aditya Statue', 'Hilltop'] as $i => $name) {
+            self::assertSame('customer_details', $v['question']['type']);
+            self::assertSame($name, $v['missing_customers'][0]['name']);
+            if ($i === 1) {
+                self::assertSame('Kochi', $v['missing_customers'][0]['remembered_details']['fields']['city']);
+            }
+            self::assertSame($customer->id, $v['rows']['row-0']['customer_id']);
+            $fields = [
+                'phone_number' => '987665000'.$i, 'wa_number' => '987665000'.$i,
+                'email' => 'shop'.$i.'@example.test', 'gst_registration_type' => 'unregistered',
+                'address' => '10 Optical Lane', 'city' => 'Kochi', 'state' => 'Kerala',
+                'postal_code' => '682001', 'country' => 'India', 'credit_limit' => '0', 'credit_days' => '0',
+            ];
+            $payload = ['revision' => $v['revision'], 'question_id' => $v['question']['id'],
+                'customer_answers' => [['key' => $v['question']['key'], 'defer' => false, 'fields' => $fields]]];
+            if ($i === 0) {
+                $bad = $payload;
+                $bad['customer_answers'][0]['fields']['company_name'] = 'Shared company';
+                $bad['customer_answers'][] = ['key' => $v['missing_customers'][1]['key'], 'defer' => false,
+                    'fields' => ['company_name' => 'Shared company'] + $fields];
+                $this->turn($task, $bad)->assertUnprocessable()->assertJsonValidationErrors('customer_answers.1');
+            }
+            $pending = $this->turn($task, $payload)->assertOk()->assertJsonPath('stage', 'customer_approval')
+                ->assertJsonPath('question', null)->json();
+            $this->turn($task, $payload)->assertConflict();
+            $proposal = collect($pending['masters'])->sole('status', 'pending');
+            self::assertSame($proposal['id'], $pending['review_proposal_id']);
+            self::assertSame($name, $proposal['preview']['name']);
+            $this->postJson('/ai/proposals/'.$proposal['id'].'/approve', ['expected_version' => 1])->assertOk()
+                ->assertJsonPath('status', 'completed');
+            $v = $this->turn($task->refresh())->assertOk()->json();
+            self::assertSame($v['rows']['row-1']['customer_id'], $v['rows']['row-3']['customer_id']);
+            self::assertNotContains($name, $v['missing']);
+        }
+        self::assertSame('products', $v['stage']);
+        self::assertSame('RE.sku', $v['question']['field']);
+        $reply('stock:'.$lens['lens']->id);
+        $chat(now()->toDateString())->assertJsonPath('workflow.stage', 'products')
+            ->assertJsonPath('workflow.action_key', \App\Ai\Planning\BatchIntake::ORDER);
+        $v = $this->turn($task)->assertOk()->json();
+        self::assertSame($lens['product']->code, $v['checks']['row-0']['product_codes']['RE']);
+        $this->turn($task)->assertOk()->assertJsonPath('question.field', 'RE.qty')
+            ->assertJsonPath('rows.row-0.customer_id', $customer->id)->assertJsonPath('revision', $v['revision']);
+        self::assertCount(2, $v['masters']);
+        self::assertSame(3, Customer::where('company_id', $this->company->id)->count());
+    }
+
+    public function test_customer_question_box_submits_one_revision_with_shared_rows_and_defer(): void
+    {
+        $orders = array_map(fn ($i) => [
+            'customer' => 'Shop '.min(6, $i), 'no' => (string) $i, 'type' => 'KBF', 'RE' => ['-1.00', '0.00', null, null],
+        ], range(1, 7));
+        $task = $this->uploadAndProcessRegister($orders, 'Process these orders');
+        $view = $this->turn($task)->assertOk()->json();
+        foreach (['shared', 'masters'] as $type) {
+            $this->assertSame($type, $view['question']['type']);
+            $view = $this->turn($task, [
+                'answer' => 'Yes', 'revision' => $view['revision'], 'question_id' => $view['question']['id'],
+            ])->assertOk()->json();
+        }
+        $this->assertSame('customer_details', $view['question']['type']);
+        $this->assertCount(6, $view['missing_customers']);
+        $this->assertSame(['shared', 'masters'], array_column($view['question_history'], 'type'));
+        $this->assertSame('Yes', $view['question_history'][0]['answer']);
+        $this->assertSame('0', $view['question_history'][0]['selected_option']);
+        $this->assertArrayNotHasKey('instruction', $view['question_history'][0]);
+        $this->assertSame([6, 7], $view['question_history'][0]['affected_rows']);
+        $reload = $this->turn($task)->assertOk()->json();
+        $this->assertEquals($view['question_history'], $reload['question_history']);
+        $this->assertSame($view['revision'], $reload['revision']);
+        // Registers saved before question history still support revisions.
+        $ref = $task->refresh()->result_ref_json;
+        unset($ref['intake']['question_history']);
+        $task->update(['result_ref_json' => $ref]);
+        $view = $this->turn($task)->assertOk()->json();
+        $this->assertTrue($view['question_history'][0]['reconstructed']);
+        $this->assertSame('0', $view['question_history'][0]['selected_option']);
+        $edit = ['command' => 'revise', 'history_index' => 0, 'revision' => $view['revision']];
+        $preview = $this->turn($task, $edit)->assertOk()->json('edit_question');
+        $this->assertSame(['Yes', 'No'], $preview['options']);
+        $this->assertSame($view['revision'], $task->refresh()->state_version);
+        $edit += ['question_id' => $preview['id'], 'value' => 'No'];
+        $view = $this->turn($task, $edit)->assertOk()->json();
+        $this->assertSame('name', $view['question']['type']);
+        $this->assertCount(5, $view['missing_customers']);
+        $this->assertSame('1', $view['question_history'][0]['selected_option']);
+        $this->assertSame([1, 2, 3, 4, 5], $view['question_history'][1]['affected_rows']);
+        $this->turn($task, $edit)->assertConflict();
+        $edit = ['command' => 'revise', 'history_index' => 0, 'revision' => $view['revision']];
+        $preview = $this->turn($task, $edit)->assertOk()->json('edit_question');
+        $view = $this->turn($task, $edit + ['question_id' => $preview['id'], 'value' => 'Yes'])->assertOk()->json();
+        $this->assertSame('masters', $view['question']['type']);
+        $this->assertSame([6, 7], $view['question']['affected_rows']);
+        $view = $this->turn($task, [
+            'answer' => 'Yes', 'revision' => $view['revision'], 'question_id' => $view['question']['id'],
+        ])->assertOk()->json();
+        $this->assertCount(6, $view['missing_customers']);
+        $payload = ['revision' => $view['revision'], 'question_id' => $view['question']['id']];
+        foreach ($view['missing_customers'] as $i => $item) {
+            $payload['customer_answers'][] = ['key' => $item['key']] + ($item['name'] === 'Shop 3'
+                ? ['defer' => true] : ['defer' => false, 'fields' => [
+                    'phone_number' => '987665000'.$i,
+                    'wa_number' => '987665000'.$i,
+                    'email' => 'shop'.$i.'@example.test',
+                    'gst_registration_type' => 'unregistered',
+                    'address' => '10 Optical Lane',
+                    'city' => 'Kochi',
+                    'state' => 'Kerala',
+                    'postal_code' => '682001',
+                    'country' => 'India',
+                    'credit_limit' => '0',
+                    'credit_days' => '0',
+                ]]);
+        }
+        $bad = $payload;
+        $bad['customer_answers'][0]['key'] = 'another-task';
+        $this->turn($task, $bad)->assertConflict();
+        $bad = $payload;
+        $bad['customer_answers'][5] = ['key' => $payload['customer_answers'][5]['key'], 'defer' => false, 'fields' => ['phone_number' => '123']];
+        $this->turn($task, $bad)->assertUnprocessable()->assertJsonValidationErrors('customer_answers.5');
+        $this->assertDatabaseMissing('ai_action_proposals', ['company_id' => $this->company->id]);
+        $next = $this->turn($task, $payload)->assertOk()->json();
+        $this->assertCount(5, $next['masters']);
+        $this->assertCount(9, $next['question_history']);
+        $this->assertFalse($next['question_history'][0]['editable']);
+        $this->turn($task, ['command' => 'revise', 'history_index' => 0, 'revision' => $next['revision']])->assertConflict();
+        $this->assertContains('Deferred', array_column($next['question_history'], 'answer'));
+        $this->assertTrue($next['deferred']);
+        $this->assertSame([6, 7], collect($next['masters'])->firstWhere('preview.name', 'Shop 6')['orders']);
+        $this->turn($task, $payload)->assertConflict();
+        $this->assertSame(5, DB::table('ai_action_proposals')->where('company_id', $this->company->id)->count());
+        $this->assertDatabaseMissing('customers', ['company_id' => $this->company->id]);
+    }
+
     public function test_hybrid_matching_requires_current_choices_and_learns_only_after_approval(): void
     {
         $customer = Customer::forceCreate([
@@ -1243,14 +1991,32 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         ])->assertUnprocessable();
         $reply($customer->id.'. stock. '.now()->toDateString().'. '.$type);
         $this->assertSame($customer->id, $view['rows']['row-0']['customer_id']);
-        if ($view['question']['field'] === 'route') $reply('stock');
-        if ($view['question']['field'] === 'date') $reply(now()->toDateString());
-        $this->assertSame('product_type', $view['question']['field']);
+        $this->assertSame('RE.sku', $view['question']['field']);
+        $this->assertSame([$lens['product']->code], array_values($view['question']['codes']));
         $this->assertArrayNotHasKey('type_choice', $view['rows']['row-0']);
-        $reply($type);
-        $this->assertSame($type, $view['rows']['row-0']['type_choice']['id']);
-        $this->assertSame('RE.identity', $view['question']['field']);
-        $reply($lens['lens']->id);
+        $reply('stock:'.$lens['lens']->id);
+        $this->assertStringContainsString('Lensmax', $view['question_history'][0]['answer']);
+        $this->assertStringContainsString('Progressive', collect($view['question_history'])->last()['answer']);
+        $edit = ['command' => 'revise', 'history_index' => count($view['question_history']) - 1, 'revision' => $view['revision']];
+        $preview = $this->turn($task, $edit)->assertOk()->json('edit_question');
+        $this->assertSame('RE.sku', $preview['field']);
+        $this->assertArrayNotHasKey('before', collect($view['question_history'])->last());
+        $edit['history_index'] = 0;
+        $preview = $this->turn($task, $edit)->assertOk()->json('edit_question');
+        $this->assertSame('match', $preview['type']);
+        $edit['question_id'] = $preview['id'];
+        $this->turn($task, $edit + ['value' => '999999999'])->assertUnprocessable();
+        $view = $this->turn($task, $edit + ['value' => 'none'])->assertOk()->json();
+        $this->assertArrayNotHasKey('customer_id', $view['rows']['row-0']);
+        $this->assertArrayNotHasKey('type_choice', $view['rows']['row-0']);
+        $this->assertSame('masters', $view['question']['type']);
+        $edit['revision'] = $view['revision'];
+        $view = $this->turn($task, $edit + ['value' => (string) $customer->id])->assertOk()->json();
+        $this->assertSame('RE.sku', $view['question']['field']);
+        $reply('stock:'.$lens['lens']->id);
+        $this->assertSame('date', $view['question']['field']);
+        $reply(now()->toDateString());
+        $this->assertSame('RE.qty', $view['question']['field']);
         $reply('1');
         $view = $this->turn($task, [
             'command' => 'correct', 'row_key' => 'row-0', 'field' => 'remember', 'value' => '1',
@@ -1258,7 +2024,7 @@ final class Level4AutonomousWorkflowAcceptanceTest extends TestCase
         ])->assertOk()->json();
         $check = $view['checks']['row-0'];
         $this->assertTrue($check['input']['remember']);
-        $this->assertSame('Progressive', $check['input']['eyes']['RE']['query']);
+        $this->assertSame($lens['product']->code, $check['input']['eyes']['RE']['query']);
         $proposalId = $this->postJson('/ai/media/processing-tasks/'.$task->id.'/orders/0',
             ['mode' => 'prepare', 'confirmed' => true, 'check' => $check['check']] + $check['input'])
             ->assertOk()->json('proposal.id');

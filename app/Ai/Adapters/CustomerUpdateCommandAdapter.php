@@ -82,6 +82,11 @@ final class CustomerUpdateCommandAdapter implements ActionCommandAdapterInterfac
                 }
             }
 
+            if (($updates['gst_registration_type'] ?? null) === 'unregistered') {
+                $updates['tax_no'] = null;
+            }
+            unset($updates['gst_registration_type']);
+
             $row->update($updates);
 
             if (!empty($updates['tax_no'])) {
@@ -98,6 +103,8 @@ final class CustomerUpdateCommandAdapter implements ActionCommandAdapterInterfac
                         'updated_at' => now(),
                     ]
                 );
+            } elseif (array_key_exists('tax_no', $updates) && $updates['tax_no'] === null) {
+                app(\App\Services\Tax\GstSetupService::class)->syncParty('customer', $row->fresh());
             }
 
             cache()->forget('customer_list');

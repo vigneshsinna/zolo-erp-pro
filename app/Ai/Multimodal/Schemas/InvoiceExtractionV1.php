@@ -122,6 +122,7 @@ Return ONLY this compact JSON object (do NOT fill `lines` or monetary fields):
 
 Optical Register Handwriting Rules (CRITICAL):
 - One object per physical order block, even if `no` is blank or the customer name repeats on consecutive blocks. Combine paired RE/LE rows only within the same block.
+- Read the sign separately for every SPH and CYL cell in each eye. Copy an overhead plus as + even when the adjacent cell is negative. Never carry a sign between columns, eyes or orders. For visible digits with an unclear sign, keep the unsigned digits and mark the specific cell (e.g. LE.cyl) in uncertain_fields. Leave blank cells null.
 - Inspect every SPH and CYL cell closely for a horizontal bar written ABOVE digits (e.g. `200` with a bar above means negative `-200` / `-2.00`, `050` with a bar above means `-050` / `-0.50`, `025` with a bar above means `-025` / `-0.25`). Copy signed digits literally; never drop a negative bar or invent a missing sign/decimal.
 - Common optical abbreviations: KBF, Prog, Progressive, D-Bifocal, UC, HMC, PG HMC, Blu-HMC, QSP/GSP, Supra, Semi Thin, Max Thin, Nml Thick, 60/65/68/70 dia, OB/DB refs.
 - Blank cells MUST be null. NEVER guess AXIS when missing or fabricate prices/IDs.
@@ -1218,7 +1219,11 @@ PROMPT;
             }
             foreach (['SPH' => $sph, 'CYL' => $cyl, 'ADD' => $add] as $label => $rawVal) {
                 if (is_string($rawVal) && preg_match('/^[+-]?\d{3,4}$/', trim($rawVal))) {
-                    $flags[] = "{$eye} {$label} ({$rawVal}) uses shorthand digits — verify decimal/sign";
+                    $reading = \App\Ai\Skills\OpticalPrescription::reading($rawVal);
+                    if ($label !== 'ADD' && (!\App\Ai\Skills\OpticalPrescription::signedPower($reading)
+                        || in_array($eye.'.'.strtolower($label), $order['uncertain_fields'], true))) {
+                        $flags[] = "{$eye} {$label} ({$rawVal}) uses shorthand digits — verify decimal/sign";
+                    }
                 }
             }
         }

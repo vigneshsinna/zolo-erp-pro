@@ -166,6 +166,7 @@
 
     function clearScopedMediaState() {
         activeScopeEpoch += 1;
+        document.getElementById('ai-stock-rules')?.close();
         if (progressController) {
             progressController.disposeAll();
         }
@@ -779,6 +780,7 @@
     function interceptGuidedReply(message) {
         const pending = guidedReply;
         if (!pending || pending.epoch !== activeScopeEpoch || !pending.root[0].isConnected ||
+            pending.root.closest('.ai-register-current[hidden]').length ||
             stagedAttachment || !message || !pending.accepts(message)) return false;
         pending.send(message, () => {
             if ($('#chat-input').val().trim() === message) $('#chat-input').val('').trigger('input');
@@ -790,10 +792,10 @@
         $('<strong></strong>').text([preview.customer_name, preview.warehouse?.name, preview.date].join(' · ')).appendTo(review);
         if (preview.route) {
             $('<p></p>').text('Lab · ' + preview.route.replaceAll('_', ' ') + ' · ' + (preview.reference || 'No reference')).appendTo(review);
-            preview.items.forEach(({eye, spec, qty}) => {
-                $('<p></p>').text([eye, spec.lens_family, spec.coating, qty + ' pcs', 'SPH ' + spec.sph, 'CYL ' + spec.cyl,
+            preview.items.forEach(({eye, spec, qty, product}) => {
+                $('<p></p>').text([eye, product?.code, product?.name, spec.lens_family, spec.coating, qty + ' pcs', 'SPH ' + spec.sph, 'CYL ' + spec.cyl,
                     'Axis ' + (spec.axis ?? '—'), 'Add ' + (spec.addition ?? '—'), 'Diameter ' + (spec.dia ?? '—'),
-                    'Base ' + (spec.base_curve ?? '—')].join(' · ')).appendTo(review);
+                    'Base ' + (spec.base_curve ?? '—')].filter(Boolean).join(' · ')).appendTo(review);
             });
             return;
         }
@@ -807,31 +809,831 @@
         $('<p class="font-weight-bold"></p>').text('Tax ' + preview.totals.tax_total + ' · Total ' + preview.totals.grand_total).appendTo(review);
     }
 
+    // One draft per customer dependency, including orders confirmed as belonging together.
+    // Navigation updates only this tab's draft. Only Submit sends the answers.
+    function customerQuestions(root, items, draft, addOther, submit) {
+        const box = $('<section class="ai-customer-questions" aria-label="Customer details"></section>').appendTo(root);
+        const heading = $('<div class="ai-cq-header"></div>').appendTo(box);
+        $('<strong>Customer</strong>').appendTo(heading);
+        const nav = $('<div class="ai-cq-nav"></div>').appendTo(heading);
+        const back = $('<button type="button" aria-label="Previous customer">←</button>').appendTo(nav);
+        const position = $('<span role="status"></span>').appendTo(nav);
+        const forward = $('<button type="button" aria-label="Next customer">→</button>').appendTo(nav);
+        const steps = $('<div class="ai-cq-steps"></div>').appendTo(box);
+        const panel = $('<div class="ai-cq-panel"></div>').appendTo(box);
+        const memoryBadge = $('<div class="mb-2" hidden></div>').appendTo(box);
+        const alert = $('<div role="alert" class="small text-danger"></div>').appendTo(box);
+        const footer = $('<div class="ai-cq-footer"></div>').appendTo(box);
+        const labels = {
+            name: 'Customer name',
+            phone_number: 'Phone number',
+            wa_number: 'WhatsApp number',
+            email: 'Email',
+            gst_registration_type: 'GST registration',
+            tax_no: 'GSTIN',
+            address: 'Address',
+            city: 'City',
+            state: 'State',
+            postal_code: 'Postal code',
+            country: 'Country',
+            credit_limit: 'Credit limit',
+            credit_days: 'Credit days',
+            company_name: 'Company name',
+            type: 'Type',
+            search_alias: 'Search alias',
+        };
+        const optionalKeys = new Set(['company_name', 'type', 'search_alias']);
+        const types = {phone_number: 'tel', wa_number: 'tel', email: 'email', credit_limit: 'number', credit_days: 'number'};
+        const placeholders = {
+            phone_number: 'Primary phone number',
+            wa_number: 'WhatsApp number',
+            email: 'example@domain.com',
+            tax_no: '15-character GSTIN',
+            address: 'Street address, building',
+            city: 'City / Town',
+            state: 'State name',
+            postal_code: 'PIN code',
+            country: 'India',
+            credit_limit: '0 for unlimited',
+            credit_days: '0 for immediate due',
+        };
+        const phonePattern = /^\+?(?=(?:\D*\d){7,15}\D*$)[0-9 ().-]+$/;
+        const gstinPattern = /^(0[1-9]|[12][0-9]|3[0-8])[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i;
+        const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const count = items.length;
+        const withDefaults = item => ({
+            name: item.name,
+            country: 'India',
+            credit_limit: '0',
+            credit_days: '0',
+            gst_registration_type: 'registered',
+            ...(item.remembered_details?.fields || {}),
+            ...item.details,
+        });
+        const answers = items.map(item => {
+            if (!draft.answers.has(item.key)) {
+                const base = withDefaults(item);
+                if (base.credit_limit == null || base.credit_limit === '') base.credit_limit = '0';
+                if (base.credit_days == null || base.credit_days === '') base.credit_days = '0';
+                if (!base.country) base.country = 'India';
+                if (!['registered', 'unregistered'].includes(base.gst_registration_type)) base.gst_registration_type = 'registered';
+                draft.answers.set(item.key, {defer: false, fields: base});
+            }
+            return draft.answers.get(item.key);
+        });
+        const required = (item, fields) => {
+            const set = new Set(Object.keys(labels).filter(k => !optionalKeys.has(k)));
+            for (const f of (item.readiness?.missing_required || [])) {
+                if (f !== 'customer_group_id') set.add(f);
+            }
+            if ((fields?.gst_registration_type || 'registered') === 'unregistered') {
+                set.delete('tax_no');
+            }
+            return set;
+        };
+        const orders = item => (item.orders.length > 1 ? 'Orders ' : 'Order ') + item.orders.join(', ');
+        const action = (to, text, fn, primary = false) => $('<button type="button" class="btn btn-sm"></button>')
+            .addClass(primary ? 'btn-primary' : 'btn-outline-primary').text(text).on('click', fn).appendTo(to);
+        function issue(index) {
+            const {fields, defer} = answers[index];
+            if (defer) return '';
+            const needed = required(items[index], fields);
+            for (const field of needed) {
+                if (!String(fields[field] ?? '').trim()) {
+                    if (field === 'tax_no') return 'GSTIN is required when GST registration is Registered. Select Unregistered if the customer has no GSTIN.';
+                    return (labels[field] || field) + ' is required.';
+                }
+            }
+            if (!phonePattern.test(String(fields.phone_number ?? '').trim())) return 'Enter a phone number with 7 to 15 digits.';
+            if (!phonePattern.test(String(fields.wa_number ?? '').trim())) return 'Enter a WhatsApp number with 7 to 15 digits.';
+            if (!emailPattern.test(String(fields.email ?? '').trim())) return 'Enter a valid email address.';
+            if ((fields.gst_registration_type || 'registered') !== 'unregistered' && !gstinPattern.test(String(fields.tax_no ?? '').trim())) {
+                return 'Enter a valid 15-character GSTIN or switch GST registration to Unregistered.';
+            }
+            if (Number(fields.credit_limit) < 0 || Number.isNaN(Number(fields.credit_limit))) return 'Credit limit must be 0 or greater.';
+            const days = Number(fields.credit_days);
+            if (!Number.isInteger(days) || days < 0 || days > 3650) return 'Credit days must be a whole number from 0 to 3650.';
+            return '';
+        }
+        function updateSteps() {
+            steps.children().each(function (i) {
+                $(this).toggleClass('is-ready', !answers[i].defer && !issue(i))
+                    .toggleClass('is-deferred', answers[i].defer)
+                    .attr('aria-current', i === draft.index ? 'step' : null);
+            });
+        }
+        items.forEach((item, i) => {
+            const title = (i + 1) + '. ' + item.name;
+            $('<button type="button"></button>').attr({'aria-label': title, title}).on('click', () => show(i)).appendTo(steps);
+        });
+        function show(index, message = '', focus = true) {
+            draft.index = Math.max(0, Math.min(count, index));
+            draft.save();
+            const review = draft.index === count;
+            position.text(review ? 'Review' : (draft.index + 1) + ' of ' + count);
+            back.prop('disabled', draft.index === 0);
+            forward.prop('disabled', review).attr('aria-label', draft.index === count - 1 ? 'Review answers' : 'Next customer');
+            panel.empty();
+            footer.empty();
+            alert.text(message);
+            updateSteps();
+            if (review) {
+                memoryBadge.prop('hidden', true).empty();
+                const ready = answers.filter((a, i) => !a.defer && !issue(i)).length;
+                const deferred = answers.filter(a => a.defer).length;
+                const remaining = count - ready - deferred;
+                $('<h4 tabindex="-1">Review answers</h4>').appendTo(panel);
+                $('<div class="ai-proposal-meta"></div>').text(ready + ' ready · ' + deferred + ' deferred · ' + remaining + ' incomplete').appendTo(panel);
+                items.forEach((item, i) => {
+                    const {fields, defer} = answers[i];
+                    const row = $('<div class="ai-cq-review"></div>').appendTo(panel);
+                    const info = $('<div></div>').appendTo(row);
+                    $('<strong></strong>').text(fields.name || item.name).appendTo(info);
+                    const summary = defer ? 'Deferred' : issue(i) || [fields.phone_number, fields.email, fields.city, fields.gst_registration_type === 'unregistered' ? 'Unregistered' : 'GST Registered'].filter(Boolean).join(' · ');
+                    $('<div class="ai-proposal-meta"></div>').text(orders(item) + ' · ' + summary).appendTo(info);
+                    if (!defer) {
+                        const extra = Object.keys(labels).filter(k => !['name', 'phone_number', 'email', 'city', 'gst_registration_type'].includes(k) && String(fields[k] ?? '').trim());
+                        if (extra.length) $('<div class="ai-proposal-meta"></div>').text(extra.map(k => labels[k] + ' · ' + fields[k]).join(' / ')).appendTo(info);
+                    }
+                    action(row, 'Edit', () => show(i)).attr('aria-label', 'Edit ' + item.name);
+                });
+                $('<span class="ai-proposal-meta"></span>').text('Submitted answers prepare drafts for approval.').appendTo(footer);
+                action(footer, remaining ? 'Finish answers' : 'Submit', () => {
+                    const invalid = items.findIndex((_, i) => issue(i));
+                    if (invalid >= 0) return show(invalid, issue(invalid));
+                    const payload = items.map(({key}, i) => {
+                        const {fields, defer} = answers[i];
+                        if (defer) return {key, defer};
+                        const out = {};
+                        for (const k of Object.keys(labels)) {
+                            if (k === 'tax_no' && fields.gst_registration_type === 'unregistered') continue;
+                            const val = String(fields[k] ?? '').trim();
+                            if (val !== '' || (k === 'company_name' && items[i].details?.company_name)) out[k] = val;
+                        }
+                        return {key, defer, fields: out};
+                    });
+                    submit(payload, (i, error) => show(i, error));
+                }, true);
+            } else {
+                const i = draft.index, item = items[i], answer = answers[i];
+                const memFields = item.remembered_details?.fields;
+                memoryBadge.prop('hidden', !memFields).empty();
+                if (memFields) {
+                    $('<span class="ai-memory-pill"></span>')
+                        .text('Prefilled from saved memory — review before submitting')
+                        .appendTo(memoryBadge);
+                }
+                $('<div class="ai-proposal-meta"></div>').text(orders(item) + (item.orders.length > 1 ? ' · Shared customer' : '')).appendTo(panel);
+                $('<h4 tabindex="-1"></h4>').text(item.name).appendTo(panel);
+                const inputs = $('<div class="ai-cq-fields"></div>').appendTo(panel);
+                const more = $('<details><summary>Optional details</summary></details>').appendTo(panel);
+                if (item.readiness?.invalid_fields?.name && answer.fields.company_name) more.prop('open', true);
+                const optional = $('<div class="ai-cq-fields"></div>').appendTo(more);
+                const needed = required(item, answer.fields);
+                let gstinLabelReq = null;
+                let gstinControl = null;
+                for (const [field, label] of Object.entries(labels)) {
+                    const mandatory = needed.has(field);
+                    const isOptional = optionalKeys.has(field);
+                    const wrap = $('<label></label>').appendTo(isOptional ? optional : inputs);
+                    $('<span></span>').text(label).appendTo(wrap);
+                    const reqMark = $('<span class="ai-cq-req" aria-hidden="true">*</span>').toggle(!isOptional && mandatory).appendTo(wrap);
+                    let control;
+                    if (field === 'gst_registration_type') {
+                        control = $('<select class="form-control form-control-sm"></select>')
+                            .attr({'data-field': field, 'aria-label': label, 'aria-required': 'true'})
+                            .append(new Option('GST Registered (GSTIN required)', 'registered'))
+                            .append(new Option('Unregistered (No GSTIN)', 'unregistered'))
+                            .val(answer.fields[field] === 'unregistered' ? 'unregistered' : 'registered')
+                            .appendTo(wrap);
+                        control.on('change', () => {
+                            const val = control.val();
+                            answer.fields[field] = val;
+                            answer.defer = false;
+                            const isUnreg = val === 'unregistered';
+                            if (gstinControl) {
+                                gstinControl.prop('disabled', isUnreg).attr('aria-required', String(!isUnreg));
+                                if (isUnreg) {
+                                    gstinControl.val('');
+                                    answer.fields.tax_no = '';
+                                }
+                            }
+                            if (gstinLabelReq) gstinLabelReq.toggle(!isUnreg);
+                            draft.save();
+                            defer.text('Defer');
+                            alert.empty();
+                            updateSteps();
+                        });
+                    } else {
+                        control = $('<input class="form-control form-control-sm" autocomplete="off">')
+                            .attr({type: types[field] || 'text', 'data-field': field, 'aria-label': label, 'aria-required': String(mandatory)})
+                            .val(answer.fields[field] ?? '').appendTo(wrap);
+                        if (placeholders[field]) control.attr('placeholder', placeholders[field]);
+                        if (field === 'tax_no') {
+                            gstinControl = control;
+                            gstinLabelReq = reqMark;
+                            const isUnreg = answer.fields.gst_registration_type === 'unregistered';
+                            control.prop('disabled', isUnreg).addClass('text-uppercase');
+                            reqMark.toggle(!isUnreg);
+                        }
+                        if (types[field] === 'number') control.attr({min: 0, step: field === 'credit_days' ? 1 : 'any'});
+                        control.on('input', () => {
+                            answer.fields[field] = field === 'tax_no' ? control.val().toUpperCase() : control.val();
+                            answer.defer = false;
+                            draft.save();
+                            defer.text('Defer');
+                            alert.empty();
+                            updateSteps();
+                        }).on('keydown', event => {
+                            if (event.key === 'Enter' && !event.isComposing) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                advance();
+                            }
+                        });
+                    }
+                }
+                function advance() {
+                    const problem = issue(i);
+                    if (problem) return alert.text(problem);
+                    const invalid = panel.find('input').toArray().find(el => !el.disabled && !el.checkValidity());
+                    if (invalid) {
+                        if (invalid.closest('details')) more.prop('open', true);
+                        invalid.reportValidity();
+                        return;
+                    }
+                    show(i + 1);
+                }
+                const defer = action(footer, answer.defer ? 'Undo defer' : 'Defer', () => {
+                    answer.defer = !answer.defer;
+                    show(answer.defer ? i + 1 : i);
+                });
+                addOther(footer, panel, item, change => {
+                    if (!change || change.key !== item.key || draft.index !== i) return;
+                    for (const [key, value] of Object.entries(change.fields || {})) {
+                        if (Object.hasOwn(labels, key)) answer.fields[key] = String(value ?? '');
+                    }
+                    answer.defer = !!change.defer;
+                    draft.save();
+                    show(i, '', false);
+                    if (answer.defer) return show(i + 1);
+                    advance();
+                });
+                action(footer, i === count - 1 ? 'Review answers' : 'Next →', advance, true);
+            }
+            if (focus) (review ? panel.find('h4') : panel.find('[data-field="phone_number"]')).trigger('focus');
+        }
+        back.on('click', () => show(draft.index - 1));
+        forward.on('click', () => show(draft.index + 1));
+        show(draft.index, '', false);
+        bindQuestion(box, (text, accepted) => {
+            const i = draft.index;
+            if (/^(defer|skip)$/i.test(text)) answers[i].defer = true;
+            else {
+                answers[i].fields.phone_number = text;
+                answers[i].defer = false;
+            }
+            accepted?.();
+            show(i + 1);
+        }, text => draft.index < count && /^(?:defer|skip|\+?[\d ()-]{7,22})$/i.test(text));
+    }
+
+    // Browsing history never replays an answer. Only explicit edits request a new preview.
+    function productContext(root, q) {
+        if (!q.product_context) return;
+        root.addClass('ai-product-question');
+        const entries = Object.entries(q.product_context);
+        if (!entries.length) return;
+        const details = $('<dl class="ai-product-context"></dl>').appendTo(root);
+        for (const [label, value] of entries) {
+            const item = $('<div></div>').appendTo(details);
+            $('<dt></dt>').text(label).appendTo(item);
+            $('<dd></dd>').text(value).appendTo(item);
+        }
+    }
+
+    function registerQuestions(root, view, navigation, savedAnswer) {
+        const pages = [];
+        const sections = {
+            shared: ['duplicates', 'Duplicate customers'],
+            match: ['matching', 'Customer matching'],
+            name: ['matching', 'Customer matching'],
+            masters: ['matching', 'Customer matching'],
+            customer_details: ['customers', 'Customer details'],
+        };
+        if (view.stage) {
+            sections.name = ['source', 'Check extracted names'];
+            sections.masters = ['group', 'Customer group'];
+        }
+        const titles = {source: 'Check extracted details', route: 'Fulfilment', date: 'Business date', warehouse_id: 'Warehouse',
+            product_type: 'Product type', product: 'Product matching', product_setup: 'Product setup', fulfilment: 'Fulfilment', shortage: 'Stock shortage',
+            stock_rule: 'Product family', stock_correction: 'Check corrections', prescription: 'Prescription', lens: 'Lens selection', pricing: 'Pricing', quantity: 'Quantity'};
+        function pageFor(q) {
+            const section = sections[q.type];
+            if (section) {
+                const existing = pages.find(p => p.key === section[0]);
+                if (existing) return existing;
+            }
+            const page = {key: section?.[0] || 'answer-' + pages.length, answers: [],
+                title: section?.[1] || titles[q.field] || titles[q.entity] || titles[q.type] || 'Order details'};
+            pages.push(page);
+            return page;
+        }
+        for (const entry of view.question_history || []) pageFor(entry).answers.push(entry);
+        const active = view.question ? pageFor(view.question) : null;
+        if (!pages.length) return root;
+        const current = active || pages[pages.length - 1];
+        if (!active && view.stage) {
+            root = $('<details class="mb-2"><summary>Previous answers</summary></details>').appendTo(root);
+        }
+        const box = $('<section class="ai-register-questions ai-guided-question-card" aria-label="Register questions"></section>').appendTo(root);
+        const remembered = Array.isArray(view.remembered_answers) ? view.remembered_answers : [];
+        if (remembered.length) {
+            const memStrip = $('<details class="ai-memory-strip"></details>').appendTo(box);
+            $('<summary></summary>').text('Reused ' + remembered.length + ' saved ' + (remembered.length === 1 ? 'answer' : 'answers') + ' from memory — not asked again').appendTo(memStrip);
+            const memList = $('<div class="ai-memory-strip-list"></div>').appendTo(memStrip);
+            for (const item of remembered) {
+                const line = $('<div class="ai-memory-strip-item"></div>').appendTo(memList);
+                const info = $('<div class="ai-register-answer-meta"></div>').appendTo(line);
+                $('<span class="font-weight-semibold"></span>').text(item.message).appendTo(info);
+                $('<span class="ai-answer-highlight is-memory"></span>').text(item.answer).appendTo(info);
+                if (item.memory_id && item.editable && typeof savedAnswer.onForget === 'function') {
+                    $('<button type="button" class="btn btn-sm btn-outline-secondary ai-guided-pill-btn"></button>')
+                        .text('Forget')
+                        .on('click', () => savedAnswer.onForget(item.memory_id))
+                        .appendTo(line);
+                }
+            }
+        }
+        const header = $('<div class="ai-cq-header"></div>').appendTo(box);
+        const heading = $('<strong></strong>').appendTo(header);
+        const nav = $('<div class="ai-cq-nav"></div>').appendTo(header);
+        const back = $('<button type="button" aria-label="Previous question">←</button>').appendTo(nav);
+        const counter = $('<span role="status"></span>').appendTo(nav);
+        const next = $('<button type="button" aria-label="Next question">→</button>').appendTo(nav);
+        const saved = $('<div class="ai-register-answers"></div>').appendTo(box);
+        const live = $('<div class="ai-register-current"></div>').appendTo(box);
+        const resume = $('<button type="button" class="btn btn-sm btn-outline-primary mt-2">Return to current question</button>').appendTo(box);
+        const signature = JSON.stringify([view.question?.id, view.revision, pages.length]);
+        if (navigation.signature !== signature) navigation.index = pages.indexOf(current);
+        navigation.signature = signature;
+        function show(index) {
+            const page = pages[index];
+            if (!page) return;
+            navigation.index = index;
+            const isLive = page === active;
+            live.prop('hidden', !isLive);
+            resume.prop('hidden', isLive || !active);
+            back.prop('disabled', index === 0);
+            next.prop('disabled', index === pages.length - 1);
+            heading.text(page.title);
+            counter.text(view.stage ? (isLive ? 'Current step' : 'Saved answers') :
+                'Question ' + (index + 1) + ' of ' + (view.question_count || pages.length));
+            saved.empty();
+            if (!page.answers.length) return;
+            const container = isLive ? $('<details><summary></summary></details>').appendTo(saved) : saved;
+            if (isLive) container.find('summary').text('Answered (' + page.answers.length + ')');
+            for (const answer of page.answers) {
+                const row = $('<div class="ai-register-answer"></div>').appendTo(container);
+                const orders = answer.affected_rows || [];
+                const isMemory = answer.source === 'answer_memory';
+                const meta = [isMemory ? 'Remembered from memory' : (answer.reconstructed ? 'Saved decision' : 'Answered')];
+                if (orders.length) meta.push((orders.length === 1 ? 'Order ' : 'Orders ') + orders.join(', '));
+                const metaEl = $('<div class="ai-proposal-meta ai-register-answer-meta"></div>').appendTo(row);
+                $('<span></span>').text(meta.join(' · ')).appendTo(metaEl);
+                $('<div class="ai-guided-question-text"></div>').text(answer.message).appendTo(row);
+                productContext(row, answer);
+                const selectedLabel = savedAnswer(row, answer);
+                if (selectedLabel) {
+                    $('<span class="ai-selected-pill"></span>')
+                        .toggleClass('ai-memory-pill', isMemory)
+                        .text((isMemory ? 'Remembered: ' : 'Selected: ') + selectedLabel)
+                        .appendTo(metaEl);
+                }
+                if (isMemory && answer.memory_id && answer.editable && typeof savedAnswer.onForget === 'function') {
+                    $('<button type="button" class="btn btn-link btn-sm p-0 ml-1"></button>')
+                        .text('Forget')
+                        .on('click', () => savedAnswer.onForget(answer.memory_id))
+                        .appendTo(metaEl);
+                }
+            }
+            const anyEditable = (view.question_history || []).some(entry => entry.editable);
+            const note = anyEditable ? 'You can change any answer until you submit.' : 'Submitted — answers are locked.';
+            $('<p class="ai-register-status-note"></p>').text(note).prependTo(container);
+        }
+        back.on('click', () => show(navigation.index - 1));
+        next.on('click', () => show(navigation.index + 1));
+        resume.on('click', () => show(pages.indexOf(active)));
+        show(navigation.index);
+        return live;
+    }
+
+    // Catalogue decisions are separate from order answers. No OCR or chat values enter this request.
+    function stockFamilyRules() {
+        if (!cfg.canEditStockRules || document.querySelector('#ai-stock-rules')) return;
+        const epoch = activeScopeEpoch;
+        const dialog = $('<dialog id="ai-stock-rules" aria-labelledby="stock-rules-title"></dialog>').appendTo('body');
+        const action = (root, label, click, primary = false) =>
+            $('<button type="button" class="btn btn-sm"></button>').addClass(primary ? 'btn-primary' : 'btn-outline-primary')
+                .text(label).on('click', click).appendTo(root);
+        const header = $('<div class="rule-header"></div>').appendTo(dialog);
+        const back = action(header, '‹ Back', () => showList()).attr('aria-label', 'Back to groups').prop('hidden', true);
+        $('<h5 id="stock-rules-title">Product family rules</h5>').appendTo(header);
+        action(header, 'Close', () => dialog[0].close());
+        const status = $('<div class="rule-status" role="status"></div>').appendTo(dialog);
+        const toolbar = $('<div class="rule-toolbar"></div>').appendTo(dialog);
+        const content = $('<div class="rule-body" role="region" tabindex="0" aria-label="Product family rules"></div>').appendTo(dialog);
+        const footer = $('<div class="rule-footer"></div>').appendTo(dialog);
+        const count = n => Number(n).toLocaleString('en-US');
+        const line = (root, text, cls = '') => $('<p></p>').addClass(cls).text(text).appendTo(root);
+        const title = text => $('<h6></h6>').text(text).appendTo(content);
+        let busy = false, changed = false, catalogue, section, listTop = 0, query = '';
+        const deferred = new Map();
+        dialog.on('cancel', e => { if (busy) e.preventDefault(); }).on('close', () => {
+            dialog.remove();
+            if (changed && epoch === activeScopeEpoch) $(document).trigger('zolo:ai:refresh-guided-batch');
+        });
+        dialog[0].showModal();
+
+        // Keep navigation outside the single scrollable region, even on short screens.
+        function screen(label, inGroup = true) {
+            status.empty();
+            back.prop('hidden', !inGroup);
+            toolbar.empty();
+            footer.empty();
+            content.empty().attr('aria-label', label).scrollTop(0);
+            content[0].focus({preventScroll: true});
+        }
+        function post(data, done) {
+            if (busy || epoch !== activeScopeEpoch) return;
+            busy = true;
+            const locked = dialog.find('button:enabled,input:enabled').prop('disabled', true);
+            const messages = {confirm: 'Registering matching products…', correction_confirm: 'Saving corrections…'};
+            status.removeClass('text-danger').text(messages[data.action] || 'Checking the catalogue…');
+            $.ajax({url: mediaUrl('/stock-family-rules'), method: 'POST', headers: baseHeaders(true), data: JSON.stringify(data)})
+                .always(() => { busy = false; locked.prop('disabled', false); })
+                .done(result => {
+                    if (epoch !== activeScopeEpoch || !dialog[0].isConnected) return;
+                    status.empty();
+                    done(result);
+                }).fail(xhr => {
+                    if (epoch !== activeScopeEpoch || !dialog[0].isConnected) return;
+                    status.addClass('text-danger').text(xhr.responseJSON?.error_message || 'Unable to verify the catalogue. Reload before continuing.');
+                    action(status, 'Reload families', load);
+                });
+        }
+        function load() {
+            post({action: 'list'}, result => {
+                catalogue = result;
+                showList();
+            });
+        }
+        function showList() {
+            if (!catalogue) return load();
+            const {families, corrections = [], excluded, checks = []} = catalogue;
+            const hasCorrections = corrections.length > 0;
+            if (!section || !hasCorrections) section = hasCorrections ? 'corrections' : 'signs';
+            const correcting = section === 'corrections';
+            screen('Product groups', false);
+            const tabs = $('<div class="rule-tabs" role="group" aria-label="Choose a task"></div>').appendTo(toolbar);
+            function tab(id, label, n) {
+                action(tabs, label + ' (' + count(n) + ')', function () {
+                    if (id === section) return;
+                    section = id;
+                    query = '';
+                    listTop = 0;
+                    showList();
+                    toolbar.find('[aria-pressed="true"]').trigger('focus');
+                }).attr('aria-pressed', String(id === section));
+            }
+            if (hasCorrections) tab('corrections', 'Corrections', corrections.length);
+            tab('signs', 'Family signs', families.length);
+            if (correcting) {
+                title('Check suggested corrections');
+                line(content, 'Compare nearby SKUs and approve the values to use for matching. Original products stay unchanged.');
+            } else {
+                title('Set power signs for a family');
+                line(content, 'Choose how to read SPH and CYL for a group of products. You can review the matches before registration.');
+                const search = $('<input type="search" class="form-control mb-3" aria-label="Search families" placeholder="Find a family or product type">')
+                    .val(query).appendTo(content);
+                search.on('input', () => { query = search.val(); listTop = 0; render(); });
+            }
+            const list = $('<div class="ai-rule-list"></div>').appendTo(content);
+            function render() {
+                list.empty();
+                for (const group of correcting ? corrections : families) {
+                    if (!correcting && ![group.title, ...group.types].join(' ').toLowerCase().includes(query.trim().toLowerCase())) continue;
+                    const button = action(list, '', () => {
+                        listTop = content.scrollTop();
+                        if (correcting) reviewCorrections(group);
+                        else review(group);
+                    });
+                    $('<strong></strong>').text(group.title).appendTo(button);
+                    $('<span></span>').text(correcting ? count(group.count) + ' to review' +
+                        (group.peers ? ' · ' + count(group.peers) + ' linked' : '') :
+                        (group.saved ? 'Saved · ' : '') + count(group.count) + ' products').appendTo(button);
+                }
+                if (!list.children().length) line(list, 'No matching families found.');
+            }
+            render();
+            if (excluded) {
+                const details = $('<details class="rule-details"></details>').appendTo(content);
+                $('<summary></summary>').text(count(excluded) + ' products need separate checks').appendTo(details);
+                line(details, 'Family registration skips these products until their details are verified.');
+                for (const check of checks) {
+                    $('<strong></strong>').text(count(check.count) + ' · ' + check.reason).appendTo(details);
+                    if (check.sku) productContext(details, {product_context: {
+                        SKU: check.sku, Product: check.name, Type: check.type, Base: check.base,
+                    }});
+                }
+            }
+            content.scrollTop(listTop);
+        }
+        function success(heading, message, next) {
+            catalogue = null;
+            screen(heading, false);
+            title(heading);
+            line(content, message).attr('role', 'status');
+            action(footer, next, load, true);
+        }
+        function reviewCorrections(group) {
+            post({action: 'correction_preview', pattern: group.pattern}, preview => {
+                const groupIndex = catalogue.corrections.indexOf(group);
+                const nextGroup = catalogue.corrections[groupIndex + 1];
+                // Only restore unchecked rows when the server confirms the same ordered preview.
+                const skipped = deferred.get(preview.digest) || new Set();
+                deferred.set(preview.digest, skipped);
+                const rows = preview.rows.map((row, index) => ({...row, index}));
+                const size = rows.length > 12 ? 25 : 4;
+                const selectedCount = () => rows.length - skipped.size;
+                let term = '', page = 0, lastTop = 0;
+
+                function confirmSelection() {
+                    lastTop = content.scrollTop();
+                    screen('Review selected corrections');
+                    const selected = rows.filter(row => !skipped.has(row.index));
+                    const amount = count(selected.length) + (selected.length === 1 ? ' correction' : ' corrections');
+                    line(content, preview.title, 'rule-step');
+                    title('Save ' + amount + ' for lens matching?');
+                    const types = new Map();
+                    for (const r of selected) types.set(r.type, (types.get(r.type) || 0) + 1);
+                    for (const [type, n] of types) line(content, type + ' · ' + count(n), 'rule-summary');
+                    const peers = selected.filter(row => row.peer).length;
+                    if (peers) line(content, count(peers) + ' linked SKUs keep their recorded powers and can be checked again for duplicates.');
+                    line(content, count(skipped.size) + ' deferred. Original products and SKUs stay unchanged. Review signs separately before registration.');
+                    action(footer, 'Edit selection', draw);
+                    action(footer, 'Confirm ' + amount, () => {
+                        post({action: 'correction_confirm', pattern: preview.pattern, skip: [...skipped],
+                            confirmed: true, digest: preview.digest}, result => {
+                            changed = true;
+                            success('Corrections saved', count(result.approved) +
+                                ' saved for matching. Original products and SKUs unchanged.', 'Review family rules');
+                        });
+                    }, true);
+                }
+                function draw() {
+                    screen(preview.title);
+                    line(content, 'Corrections · Group ' + (groupIndex + 1) + ' of ' + catalogue.corrections.length, 'rule-step');
+                    title(preview.title);
+                    line(content, preview.question);
+                    line(content, 'Uncheck any SKU to defer it. Review includes selected SKUs on all pages, even when you search.', 'rule-hint');
+                    const tools = $('<div class="rule-tools"></div>').appendTo(content);
+                    const search = $('<input type="search" class="form-control" placeholder="Find SKU or type" aria-label="Find SKU or type">')
+                        .val(term).appendTo(tools);
+                    const results = $('<div class="rule-results"></div>').appendTo(content);
+                    const pager = $('<div class="rule-pager" role="group" aria-label="Product pages"></div>').appendTo(footer);
+                    const actions = $('<div class="rule-actions"></div>').appendTo(footer);
+                    const total = $('<span role="status"></span>').appendTo(actions);
+                    if (nextGroup) action(actions, 'Skip to next group', () => reviewCorrections(nextGroup));
+                    else action(actions, 'Defer group', showList);
+                    const review = action(actions, 'Review selection', confirmSelection, true);
+                    function update() {
+                        total.text(count(selectedCount()) + ' of ' + count(rows.length) + ' selected');
+                        review.prop('disabled', !selectedCount());
+                    }
+                    function goTo(i) {
+                        page = i;
+                        render();
+                        content.scrollTop(Math.max(0, tools[0].offsetTop - 12));
+                        results.find('input').first()[0]?.focus({preventScroll: true});
+                    }
+                    function render() {
+                        const filtered = rows.filter(r => (r.sku + ' ' + r.type).toLowerCase().includes(term.toLowerCase().trim()));
+                        const start = page * size;
+                        results.empty();
+                        pager.empty();
+                        if (!filtered.length) line(results, 'No matching SKUs. Clear the search to see the full group.');
+                        for (const r of filtered.slice(start, start + size)) {
+                            const item = $('<div class="rule-item"></div>').appendTo(results);
+                            const label = $('<label></label>').appendTo(item);
+                            $('<input type="checkbox">').prop('checked', !skipped.has(r.index)).on('change', function () {
+                                if (this.checked) skipped.delete(r.index);
+                                else skipped.add(r.index);
+                                update();
+                            }).appendTo(label);
+                            $('<strong></strong>').text(r.sku + ' · ' + r.type).appendTo(label);
+                            const name = r.base === r.recorded;
+                            const comparison = $('<div class="rule-comparison"></div>').appendTo(item);
+                            for (const [key, value] of [['Recorded', name ? r.original : r.recorded], ['Suggested', name ? r.name : r.base]]) {
+                                const field = $('<div></div>').appendTo(comparison);
+                                $('<small></small>').text(key).appendTo(field);
+                                $('<span></span>').text(value).appendTo(field);
+                            }
+                            line(item, 'Compared with ' + r.evidence.join(' and '), 'rule-hint');
+                            if (r.peer) line(item, r.peer + ' keeps ' + r.recorded + '.', 'rule-hint');
+                        }
+                        if (filtered.length > size) {
+                            action(pager, 'Previous', () => goTo(page - 1)).prop('disabled', !page);
+                            const end = Math.min(start + size, filtered.length);
+                            const range = start + 1 === end ? 'SKU ' + count(end) : 'SKUs ' + count(start + 1) + '–' + count(end);
+                            $('<span role="status"></span>').text(range + ' of ' + count(filtered.length)).appendTo(pager);
+                            action(pager, 'Next SKUs', () => goTo(page + 1)).prop('disabled', start + size >= filtered.length);
+                        }
+                        update();
+                    }
+                    action(tools, 'Select entire group', () => { skipped.clear(); render(); });
+                    action(tools, 'Clear selection', () => { rows.forEach(r => skipped.add(r.index)); render(); });
+                    search.on('input', () => { term = search.val(); page = 0; render(); });
+                    render();
+                    content.scrollTop(lastTop);
+                }
+                draw();
+            });
+        }
+        function review(family) {
+            const steps = Object.entries(family.questions);
+            const answers = {...family.saved};
+            const fitting = family.axis_mode === 'fitting';
+            const labels = {order: 'Power order', Plus: 'Plus prefix', Minus: 'Minus prefix', power: 'Power',
+                first: 'First SKU block', second: 'Second SKU block'};
+            function scope(key) {
+                const details = $('<details class="rule-details"></details>').appendTo(content);
+                const blocks = Object.keys(family.ranges || {}).length > 0;
+                $('<summary></summary>').text('Included product types' + (blocks ? ' and SKU blocks' : '')).appendTo(details);
+                for (const type of family.types) {
+                    const range = family.ranges?.[type];
+                    $('<strong></strong>').text(type).appendTo(details);
+                    if (range) for (const id of ['first', 'second']) {
+                        line(details, labels[id] + ' · ' + range.prefix + range[id][0] + ' – ' +
+                            range.prefix + range[id][1], id === key ? 'rule-step' : 'rule-hint');
+                    }
+                }
+            }
+            function draw(i) {
+                const [key, q] = steps[i];
+                screen(family.title + ' · ' + labels[key]);
+                line(content, 'Question ' + (i + 1) + ' of ' + steps.length + ' · ' + labels[key], 'rule-step');
+                title(family.title + ' · ' + count(family.count) + ' products');
+                const sample = q.sample;
+                const message = key === 'power' && family.layout === 'sphere'
+                    ? 'Should non-zero SPH values in this family be positive (+) or negative (−)?' : q.message;
+                line(content, message);
+                productContext(content, {product_context: {SKU: sample.sku, Product: sample.name, Base: sample.base, ADD: sample.add, LR: sample.lr}});
+                if (key === 'first' || key === 'second') {
+                    line(content, 'The same powers appear in two SKU ranges. Your answer applies to the ' +
+                        key + ' range of each included type.', 'rule-hint');
+                }
+                const choices = $('<div class="ai-register-choices"></div>').appendTo(content);
+                line(content, 'Check your original stock list. If the signs vary within this group, defer the family.', 'rule-hint');
+                if (fitting) line(content, 'AXIS is set during fitting. Each order keeps its own axis. The same stock SKU covers every axis.', 'rule-hint');
+                scope(key);
+                if (i) action(footer, 'Previous', () => draw(i - 1));
+                action(footer, 'Defer family', showList);
+                const last = i === steps.length - 1;
+                const next = action(footer, last ? 'Review answers' : 'Next question',
+                    () => last ? requestPreview() : draw(i + 1), true).prop('disabled', !answers[key]);
+                for (const [value, name] of Object.entries(q.options)) {
+                    action(choices, name, function () {
+                        answers[key] = value;
+                        choices.find('button').attr('aria-pressed', 'false');
+                        $(this).attr('aria-pressed', 'true');
+                        next.prop('disabled', false);
+                    }).attr('aria-pressed', String(answers[key] === value));
+                }
+            }
+            function requestPreview() {
+                post({action: 'preview', family: family.key, scope: family.scope, choices: answers}, preview => {
+                    screen('Review ' + family.title);
+                    line(content, 'Review registration · ' + family.title, 'rule-step');
+                    title(count(preview.ready) + ' ready to register');
+                    line(content, count(preview.existing) + ' already registered · ' +
+                        count(preview.conflicts) + ' conflicts · ' + count(preview.invalid) + ' invalid');
+                    if (preview.conflict_skus.length) line(content, 'Held for review · ' + preview.conflict_skus.join(', '), 'rule-hint');
+                    for (const [i, [field, step]] of steps.entries()) {
+                        const row = $('<div class="rule-summary"></div>').appendTo(content);
+                        $('<span></span>').text(labels[field] + ' · ' + step.options[answers[field]]).appendTo(row);
+                        if (!family.saved) action(row, 'Edit', () => draw(i)).attr('aria-label', 'Edit ' + labels[field]);
+                    }
+                    for (const ex of preview.examples) {
+                        productContext(content, {product_context: {SKU: ex.sku, Base: ex.base, SPH: ex.sph, CYL: ex.cyl,
+                            Axis: ex.axis ?? (fitting ? 'At fitting' : '—'), ADD: ex.addition ?? '—', Eye: ex.lr ?? 'Either'}});
+                    }
+                    if (!family.sided) line(content, 'These products will be available for either eye.', 'rule-hint');
+                    scope();
+                    if (!family.saved) action(footer, 'Previous', () => draw(steps.length - 1));
+                    if (preview.ready) {
+                        line(content, (fitting ? 'Only verified rows in these SKU blocks will be registered.'
+                            : 'This saves the rule for this company and matching new products.') + ' Existing SKUs, stock and prices stay unchanged.');
+                        action(footer, 'Confirm and register ' + count(preview.ready), () => {
+                            post({action: 'confirm', confirmed: true, family: family.key, scope: family.scope, choices: answers, digest: preview.digest}, result => {
+                                changed = true;
+                                success(family.title + ' · Rule saved', count(result.registered) +
+                                    ' lenses registered. SKUs unchanged.', 'Review another family');
+                            });
+                        }, true);
+                    } else action(footer, 'All families', showList);
+                });
+            }
+            if (family.saved) requestPreview();
+            else draw(0);
+        }
+        load();
+    }
+    $(document).on('click', '[data-stock-family-rules]', stockFamilyRules);
+
     function guidedRegister(res, body) {
         const epoch = activeScopeEpoch;
         const url = (cfg.processingTasksUrl || mediaUrl('/processing-tasks')) + '/' +
             encodeURIComponent(res.register_task_id) + '/conversation';
-        const history = $('<details class="mb-2 small"><summary>Previous replies</summary></details>').hide().appendTo(body);
+        const navigation = {};
         const progress = $('<div aria-live="polite"></div>').appendTo(body);
         const controls = $('<div class="mt-3"></div>').appendTo(body);
         const error = $('<div role="alert" class="text-danger small mt-2"></div>').appendTo(body);
         let view, busy = false;
+        const draftKey = ['ai-customer-answers', getWs()?.scopeHeader || '', res.register_task_id].join(':');
+        let customerDraft, savedDraft;
+        try { savedDraft = JSON.parse(sessionStorage.getItem(draftKey)); } catch (_) { /* Start a fresh draft. */ }
+        function storeDraft(data) {
+            savedDraft = data;
+            try { sessionStorage.setItem(draftKey, JSON.stringify(data)); } catch (_) { /* Keep edits in memory. */ }
+        }
+        // Carry only this tab's edits across its own successful revisions. A split or
+        // changed customer must never inherit the former customer's phone or address.
+        function advanceDraft(next, invalid = []) {
+            if (!savedDraft || savedDraft.revision !== view.revision) return;
+            const edits = savedDraft.edits.map((entry, i) =>
+                invalid.some(n => savedDraft.orders?.[i]?.includes(n)) ? null : entry);
+            storeDraft({...savedDraft, revision: next.revision, edits});
+            customerDraft = null;
+        }
+        function clearCustomerDraft() {
+            customerDraft = savedDraft = null;
+            try { sessionStorage.removeItem(draftKey); } catch (_) { /* Storage can be disabled. */ }
+        }
+        function answersFor(items, questionId) {
+            const signature = JSON.stringify([questionId, items.map(item => [item.key, item.orders, item.details])]);
+            if (customerDraft?.signature === signature) return customerDraft;
+            const draft = {signature, index: 0, answers: new Map(), save() {
+                // Retain edits only, never a copy of the whole ERP profile or extraction.
+                const edits = items.map(item => {
+                    const entry = draft.answers.get(item.key);
+                    const original = {name: item.name, ...item.details};
+                    const changed = Object.entries(entry.fields).filter(([key, value]) => value !== original[key]);
+                    return {defer: entry.defer, fields: Object.fromEntries(changed)};
+                });
+                storeDraft({questionId, revision: view.revision, orders: items.map(item => item.orders),
+                    keys: items.map(item => item.key), index: draft.index, edits});
+            }};
+            try {
+                const previous = savedDraft;
+                if (previous && previous.revision === view.revision) {
+                    const currentKey = previous.keys[previous.index];
+                    draft.index = previous.questionId === questionId && previous.index === previous.keys.length
+                        ? items.length : Math.max(0, items.findIndex(item => item.key === currentKey));
+                    items.forEach(item => {
+                        const i = previous.keys.indexOf(item.key);
+                        const edit = previous.edits[i];
+                        if (!edit || (previous.orders && String(previous.orders[i]) !== String(item.orders))) return;
+                        const fields = {name: item.name, ...item.details};
+                        for (const [key, value] of Object.entries(edit.fields)) {
+                            if (typeof value === 'string' && key !== 'customer_group_id') fields[key] = value;
+                        }
+                        draft.answers.set(item.key, {fields, defer: edit.defer === true});
+                    });
+                }
+            } catch (_) { draft.answers.clear(); }
+            return draft;
+        }
         const button = (parent, label, callback, primary = false) =>
             $('<button type="button" class="btn btn-sm mr-2 mb-2"></button>')
                 .addClass(primary ? 'btn-primary' : 'btn-outline-primary').text(label).on('click', callback).appendTo(parent);
-        function request(endpoint, data, done) {
+        function request(endpoint, data, done, onFailure) {
             if (busy || epoch !== activeScopeEpoch) return;
             busy = true;
             error.empty();
-            body.attr('aria-busy', 'true').find('button').prop('disabled', true);
+            const locked = body.find('button:enabled, .ai-register-questions input:enabled, .ai-register-instruction textarea:enabled').prop('disabled', true);
+            body.attr('aria-busy', 'true');
             $.ajax({url: endpoint, method: 'POST', headers: baseHeaders(true), data: JSON.stringify(data)})
                 .always(() => {
                     busy = false;
-                    body.attr('aria-busy', 'false').find('button').prop('disabled', false);
+                    locked.prop('disabled', false);
+                    body.attr('aria-busy', 'false');
                 })
                 .done(result => { if (epoch === activeScopeEpoch) done(result); })
                 .fail(xhr => {
+                    if (epoch !== activeScopeEpoch) return;
                     const failure = xhr.responseJSON || {};
+                    if (onFailure?.(failure)) return;
                     if (data.field === 'remember') {
                         controls.find('details[data-order-review]').filter((_, el) => el.dataset.orderReview === data.row_key)
                             .find('input[type=checkbox]').prop('disabled', false).prop('checked', !!view.checks[data.row_key]?.input?.remember);
@@ -868,13 +1670,253 @@
         window.addEventListener('online', onReconnect);
         document.addEventListener('visibilitychange', onVisibility);
         $(document).on('zolo:ai:refresh-guided-batch', onBatchRefresh);
+        // Keep a custom instruction attached to its exact server question, even when
+        // several questions concern the same customer or a previous answer is open.
+        function otherChoice(actions, root, q, context = {}, applyCustomerDraft) {
+            const trigger = $('<button type="button" class="btn btn-sm btn-outline-primary" aria-expanded="false">Other</button>').appendTo(actions);
+            const panel = $('<div class="ai-register-instruction" hidden></div>').appendTo(root);
+            const prompt = $('<label>What should I do for this question?</label>').appendTo(panel);
+            const input = $('<textarea class="form-control" maxlength="1000" rows="2"></textarea>')
+                .attr('placeholder', q.type === 'shared' ? 'For example, ' + (q.affected_rows || []).slice(0, 2)
+                    .map((number, i) => 'order ' + number + ' is ' + (i ? 'Blue Optical' : 'Green Optical')).join(', ')
+                    : q.type === 'customer_details' ? 'Set the phone number and city for this customer…'
+                    : q.entity === 'prescription' ? 'Enter the signed value, for example −0.75'
+                    : Object.keys(q.codes || {}).length ? 'Enter a displayed SKU, for example ' + Object.values(q.codes)[0]
+                    : q.type === 'match' ? 'Enter a corrected customer name or confirm a displayed ID…'
+                    : 'Describe the change you want…').appendTo(prompt);
+            const alert = $('<div class="small text-danger" role="alert"></div>').appendTo(panel);
+            input.on('input', () => alert.empty());
+            function toggle(open) {
+                trigger.attr('aria-expanded', String(open));
+                panel.prop('hidden', !open);
+                (open ? input : trigger).trigger('focus');
+            }
+            trigger.on('click', () => toggle(panel.prop('hidden')));
+            button(panel, 'Apply instruction', () => {
+                const instruction = input.val().trim();
+                if (!instruction) return input.trigger('focus');
+                if (instruction === q.instruction) return alert.text('This instruction is already saved.');
+                alert.empty();
+                const applying = $('<span role="status" class="ai-proposal-meta">Checking your instruction…</span>').appendTo(panel);
+                request(url, {...context, revision: view.revision, question_id: q.id, instruction}, next => {
+                    applying.remove();
+                    if (applyCustomerDraft && next.customer_draft) return applyCustomerDraft(next.customer_draft);
+                    const changed = next.changed_customer;
+                    advanceDraft(next, changed?.orders || (['shared', 'match', 'name'].includes(q.type) ? q.affected_rows : []));
+                    if (changed && savedDraft) {
+                        const index = savedDraft.keys.indexOf(changed.key);
+                        if (index >= 0) {
+                            savedDraft.edits[index] = {fields: changed.fields, defer: false};
+                            storeDraft(savedDraft);
+                        }
+                    }
+                    draw(next);
+                }, failure => {
+                    applying.remove();
+                    if (!failure.errors) return false;
+                    alert.text(Object.values(failure.errors).flat()[0]);
+                    input.trigger('focus');
+                    return true;
+                });
+            }, true);
+            button(panel, 'Cancel', () => toggle(false));
+            input.on('keydown', event => {
+                if (event.key === 'Escape') { event.preventDefault(); toggle(false); }
+            });
+            return trigger;
+        }
+        function wasSelected(entry, id, label) {
+            if (entry.instruction) return false;
+            if (entry.selected_option != null) return String(entry.selected_option) === id;
+            if (entry.type === 'shared') {
+                const reply = entry.answer.toLowerCase().split(' · ')[0];
+                return label === 'Yes' ? ['yes', 'same', 'same customer', 'yes, same customer'].includes(reply)
+                    : ['no', 'different', 'different customers'].includes(reply);
+            }
+            return label === entry.answer || (entry.reconstructed && entry.answer.endsWith(' #' + id));
+        }
+        function isStructuredOption(label, key) {
+            return key !== 'none' && (String(label).includes(' · ') || String(label).length > 34);
+        }
+        function formatChoiceButton(btn, label) {
+            const text = String(label || '');
+            const parts = text.split(' · ').map(s => s.trim()).filter(Boolean);
+            if (parts.length < 2) {
+                btn.text(text);
+                return btn;
+            }
+            const first = parts[0];
+            let title = first;
+            let idText = '';
+            const idMatch = first.match(/^(.*?)\s+(#\d+)$/);
+            if (idMatch) {
+                title = idMatch[1];
+                idText = idMatch[2];
+            }
+            const rest = [];
+            let reason = '';
+            const knownReasons = /^(?:Similar spelling|Previously approved|Exact name|Optical abbreviation|Remembered.*|Match.*)$/i;
+            for (const part of parts.slice(1)) {
+                const subId = part.match(/^(.*?)\s+(#\d+)$/);
+                if (subId && !idText) {
+                    if (subId[1]) rest.push(subId[1]);
+                    idText = subId[2];
+                } else if (!reason && knownReasons.test(part)) {
+                    reason = part;
+                } else {
+                    rest.push(part);
+                }
+            }
+            btn.addClass('ai-choice-card').empty();
+            const body = $('<span class="ai-choice-card-body"></span>').appendTo(btn);
+            $('<span class="ai-choice-card-title"></span>').text(title).appendTo(body);
+            if (rest.length || idText) {
+                const meta = $('<span class="ai-choice-card-meta"></span>').appendTo(body);
+                if (rest.length) $('<span></span>').text(' ' + rest.join(' · ')).appendTo(meta);
+                if (idText) $('<span class="ai-choice-id-pill"></span>').text(' ' + idText).appendTo(meta);
+            }
+            if (reason) {
+                const strong = /^(?:Previously approved|Exact name|Remembered)/i.test(reason);
+                $('<span class="ai-choice-reason-badge"></span>')
+                    .addClass(strong ? 'is-strong' : 'is-hint')
+                    .text(' ' + reason)
+                    .appendTo(btn);
+            }
+            return btn;
+        }
+        function savedAnswer(row, entry) {
+            const saved = $('<div class="ai-register-saved"></div>').appendTo(row);
+            const options = Object.entries(entry.type === 'shared' ? ['Yes', 'No'] : entry.options || {});
+            const hasStructured = options.some(([id, label]) => isStructuredOption(label, id));
+            if (options.length || entry.instruction) {
+                const choices = $('<div class="ai-register-choices" role="group"></div>')
+                    .toggleClass('ai-choice-list', hasStructured)
+                    .attr('aria-label', entry.message)
+                    .appendTo(saved);
+                let selectedLabel = null;
+                for (const [id, label] of options) {
+                    if (hasStructured && id === 'none') continue;
+                    const same = wasSelected(entry, id, label);
+                    if (same) selectedLabel = label;
+                    const btn = button(choices, label, () => editAnswer(row, entry, saved, {id, label}))
+                        .prop('disabled', same || !entry.editable).attr('aria-pressed', String(same));
+                    if (isStructuredOption(label, id)) formatChoiceButton(btn, label);
+                }
+                const secondary = hasStructured ? $('<div class="ai-register-secondary-actions"></div>').appendTo(saved) : choices;
+                if (hasStructured) {
+                    const noneOpt = options.find(([id]) => id === 'none');
+                    if (noneOpt) {
+                        const [id, label] = noneOpt;
+                        const same = wasSelected(entry, id, label);
+                        if (same) selectedLabel = label;
+                        button(secondary, label, () => editAnswer(row, entry, saved, {id, label}))
+                            .prop('disabled', same || !entry.editable).attr('aria-pressed', String(same));
+                    }
+                }
+                if (entry.instruction) selectedLabel = 'Other';
+                button(secondary, 'Other', () => editAnswer(row, entry, saved, {other: true}))
+                    .prop('disabled', !entry.editable).attr('aria-pressed', String(!!entry.instruction));
+                if (entry.instruction) {
+                    $('<div class="ai-saved-instruction"></div>').text(entry.instruction).appendTo(saved);
+                } else if (!selectedLabel || (entry.type === 'shared' && !entry.reconstructed && entry.answer && entry.answer.includes(' · '))) {
+                    $('<div class="ai-answer-highlight mt-2"></div>').toggleClass('is-memory', entry.source === 'answer_memory').text(entry.answer).appendTo(saved);
+                }
+                if (entry.editable && entry.reconstructed && entry.type === 'match') {
+                    button(saved, 'Review matches', () => editAnswer(row, entry, saved)).addClass('mt-2');
+                }
+                return selectedLabel;
+            }
+            // Free-text answers and older entries may have no saved choice list.
+            const reply = $('<div class="ai-register-reply"></div>').appendTo(saved);
+            $('<strong class="ai-answer-highlight"></strong>').toggleClass('is-memory', entry.source === 'answer_memory').text(entry.answer).appendTo(reply);
+            if (entry.editable) button(reply, 'Edit', () => editAnswer(row, entry, saved));
+            return null;
+        }
+        savedAnswer.onForget = memoryId => {
+            if (!view?.revision) return;
+            request(url, {command: 'forget_memory', memory_id: memoryId, revision: view.revision}, next => draw(next));
+        };
+        function editAnswer(row, entry, trigger, selection) {
+            const data = {command: 'revise', history_index: view.question_history.indexOf(entry), revision: view.revision};
+            request(url, data, ({edit_question: q}) => {
+                if (!row[0].isConnected) return;
+                const editor = $('<div class="ai-register-editor"></div>').appendTo(row);
+                trigger.prop('hidden', true);
+                if (q.message !== entry.message) $('<div></div>').text(q.message).appendTo(editor);
+                $('<div class="ai-proposal-meta mb-2"></div>').text(['shared', 'match', 'name'].includes(q.type)
+                    ? 'Changing the customer resets details for the affected orders only.'
+                    : 'Changing this answer may reopen later questions.').appendTo(editor);
+                const choices = $('<div class="ai-register-choices"></div>').appendTo(editor);
+                const status = $('<div role="alert" class="text-danger small"></div>').appendTo(editor);
+                function save(value) {
+                    if (!value.trim()) return status.text('Enter a replacement answer.');
+                    if (!Object.keys(q.options || {}).length && value.trim() === entry.answer) return status.text('This is already your answer.');
+                    request(url, {...data, question_id: q.id, value}, result => {
+                        advanceDraft(result, ['shared', 'name', 'match'].includes(q.type) ? entry.affected_rows : []);
+                        draw(result);
+                    }, failure => {
+                        if (!failure.errors) return false;
+                        status.text(Object.values(failure.errors).flat()[0]);
+                        return true;
+                    });
+                }
+                const options = Object.entries(q.options || {});
+                // Revalidate the saved choice against the current scoped options before applying it.
+                if (selection?.id != null && q.options?.[selection.id] === selection.label) {
+                    editor.remove();
+                    trigger.prop('hidden', false);
+                    status.appendTo(row);
+                    return save(q.type === 'shared' ? selection.label : selection.id);
+                }
+                if (selection?.id != null) status.text('The choices changed. Select an available answer.');
+                if (options.length) {
+                    const editStructured = options.some(([id, label]) => isStructuredOption(label, id));
+                    if (editStructured) choices.addClass('ai-choice-list');
+                    const editSecondary = editStructured ? $('<div class="ai-register-secondary-actions"></div>').insertAfter(choices) : choices;
+                    for (const [id, label] of options) {
+                        const value = q.type === 'shared' ? label : id;
+                        const same = !selection?.other && wasSelected(entry, id, label);
+                        const target = editStructured && id === 'none' ? editSecondary : choices;
+                        const btn = button(target, label, () => save(value)).prop('disabled', same).attr('aria-pressed', String(same));
+                        if (editStructured && isStructuredOption(label, id)) formatChoiceButton(btn, label);
+                    }
+                    const other = otherChoice(editSecondary, editor, {...q, instruction: entry.instruction}, {history_index: data.history_index});
+                    if (selection?.other) {
+                        editor.find('textarea').val(entry.instruction || '');
+                        other.trigger('click');
+                    }
+                    button(editor, 'Cancel edit', () => {
+                        editor.remove();
+                        trigger.prop('hidden', false).trigger('focus');
+                    });
+                    if (!selection?.other) choices.children(':enabled').first().trigger('focus');
+                    return;
+                } else {
+                    const input = $('<input class="form-control form-control-sm mb-2" maxlength="250" aria-label="Replacement answer">')
+                        .val(entry.answer).appendTo(choices);
+                    button(choices, 'Save answer', () => save(input.val()), true);
+                    input.on('keydown', event => {
+                        if (event.key === 'Enter') { event.preventDefault(); save(input.val()); }
+                    });
+                }
+                const other = otherChoice(choices, editor, {...q, instruction: entry.instruction}, {history_index: data.history_index});
+                if (selection?.other) {
+                    editor.find('textarea').val(entry.instruction || '');
+                    other.trigger('click');
+                }
+                button(editor, 'Cancel edit', () => {
+                    editor.remove();
+                    trigger.prop('hidden', false).trigger('focus');
+                });
+                if (!selection?.other) choices.children(':enabled').first().trigger('focus');
+            });
+        }
         function respond(answer, accepted) {
             if (!view?.question) return;
             const question = view.question;
             request(url, {answer, revision: view.revision, question_id: question.id}, next => {
-                $('<p class="mb-1 mt-2"></p>').text(question.message).appendTo(history.show());
-                $('<p class="text-right bg-light p-2 mb-1"></p>').text(question.options?.[answer] || answer).appendTo(history);
                 accepted?.();
+                advanceDraft(next);
                 draw(next);
             });
         }
@@ -896,7 +1938,7 @@
             const linked = (view.masters || []).filter(m => m.resource_id && m.orders?.length > 1);
             const intro = linked.length
                 ? linked.map(m => 'I linked ' + m.preview.name + ' to orders ' + m.orders.join(', ') + '.').join(' ')
-                : 'I\'ve identified ' + view.total + ' orders and checked your company\'s customer and lens records.';
+                : 'I found ' + view.total + (view.total === 1 ? ' order.' : ' orders.');
             $('<p class="ai-guided-intro"></p>').text(intro).appendTo(progress);
             const summary = view.summary || {};
             if (summary.original_goal_status === 'waiting_for_fulfilment') {
@@ -951,10 +1993,18 @@
             }
 
             // Clean milestone card with plum progress bar and circular checks
+            const stages = {
+                extraction: 'Check duplicates and unclear entries',
+                customer_matching: 'Match existing customers',
+                customer_details: 'Review new customers',
+                customer_approval: 'Customer approval',
+                products: 'Products and fulfilment',
+                product_approval: 'Product approval',
+            };
             const milestones = [
-                ['Document extraction', extractedCount > 0],
-                ['Customer lookup', resolvedCount > 0 || (view.missing?.length || 0) > 0 || (view.masters?.length || 0) > 0],
-                ['Master record resolution', resolvedCount >= view.total && view.total > 0],
+                ['Check extracted orders', extractedCount > 0 && view.stage !== 'extraction'],
+                ['Match or create customers', resolvedCount >= view.total && view.total > 0],
+                ['Match or create products', validatedCount >= view.total && view.total > 0],
                 ['Stock and price validation', validatedCount >= view.total && view.total > 0],
                 ['Transaction preparation', (preparedCount + createdCount) > 0],
             ];
@@ -1039,6 +2089,9 @@
                 };
                 for (const ord of extractedOrders) {
                     const uncertain = new Set(Array.isArray(ord.uncertain_fields) ? ord.uncertain_fields : []);
+                    const row = view.rows?.[ord.row_key];
+                    for (const field of Object.keys(row?.verified_source || {})) uncertain.delete(field);
+                    if (row?.corrected_name || row?.customer_id) uncertain.delete('customer');
                     const hasWarn = Array.isArray(ord.rx_warnings) && ord.rx_warnings.length > 0;
                     const tr = $('<tr></tr>').toggleClass('ai-row-has-warning', hasWarn).appendTo(tbody);
                     $('<td></td>').text(String(ord.index + 1)).appendTo(tr);
@@ -1074,10 +2127,18 @@
                         $('<div class="ai-proposal-meta"></div>').text(ord.finish).appendTo(lensTd);
                     }
 
-                    const reUncertain = ['RE', 'RE.sph', 'RE.cyl', 'RE.axis', 'RE.add'].some(k => uncertain.has(k));
-                    const leUncertain = ['LE', 'LE.sph', 'LE.cyl', 'LE.axis', 'LE.add'].some(k => uncertain.has(k));
-                    $('<td class="ai-rx-cell"></td>').toggleClass('ai-cell-uncertain', reUncertain).text(formatEyeSummary(ord.RE)).appendTo(tr);
-                    $('<td class="ai-rx-cell"></td>').toggleClass('ai-cell-uncertain', leUncertain).text(formatEyeSummary(ord.LE)).appendTo(tr);
+                    for (const eye of ['RE', 'LE']) {
+                        const saved = view.rows?.[ord.row_key]?.eyes?.[eye] || {};
+                        const unresolved = uncertain.has(eye) || ['sph', 'cyl', 'axis', 'add'].some(key =>
+                            uncertain.has(eye + '.' + key) && saved[key === 'add' ? 'addition' : key] == null);
+                        const cell = $('<td class="ai-rx-cell"></td>').toggleClass('ai-cell-uncertain', unresolved)
+                            .text(formatEyeSummary(ord[eye])).appendTo(tr);
+                        const verified = ['sph', 'cyl', 'axis', 'addition'].filter(key => saved[key] != null)
+                            .map(key => key.toUpperCase() + ' ' + saved[key]);
+                        if (verified.length) $('<div class="ai-proposal-meta"></div>').text('Confirmed · ' + verified.join(' · ')).appendTo(cell);
+                        const code = view.checks?.[ord.row_key]?.product_codes?.[eye];
+                        if (code) $('<div class="ai-proposal-meta"></div>').text('SKU ' + code).appendTo(cell);
+                    }
                     $('<td></td>').toggleClass('ai-cell-uncertain', uncertain.has('qty')).text(ord.qty || '—').appendTo(tr);
                     $('<td></td>').toggleClass('ai-cell-uncertain', uncertain.has('remark')).text(ord.remark || '—').appendTo(tr);
 
@@ -1096,7 +2157,7 @@
 
             const q = view.question;
             const sharedCustomers = Array.isArray(view.shared_customers) ? view.shared_customers : [];
-            if (sharedCustomers.length) {
+            if (sharedCustomers.some(item => item.status === 'pending_confirmation')) {
                 const dupCard = $('<div class="ai-proposal-list-card ai-duplicate-customers-card"></div>').appendTo(progress);
                 $('<h4 class="ai-proposal-list-title"></h4>')
                     .text('Duplicate customer check (' + sharedCustomers.length + ')')
@@ -1132,7 +2193,10 @@
                     $('<span class="badge"></span>').addClass(badgeMeta[0]).text(badgeMeta[1]).appendTo(right);
                 }
             }
-            if (view.missing?.length) {
+            const askCustomers = q?.type === 'customer_details' && view.missing_customers?.length
+                && view.missing_customers.every(item => item.key && item.orders?.length);
+            if (view.cancelled || (!askCustomers && !view.question_history?.some(entry => entry.editable))) clearCustomerDraft();
+            if (!askCustomers && view.missing?.length && (!view.stage || q?.type === 'masters')) {
                 const missingItems = Array.isArray(view.missing_customers) && view.missing_customers.length
                     ? view.missing_customers
                     : view.missing.map(name => ({name, orders: []}));
@@ -1162,10 +2226,29 @@
                     }
 
                     const detailsTd = $('<td class="small"></td>').appendTo(tr);
+                    if (item.remembered_details?.fields) {
+                        $('<span class="ai-memory-pill mb-1">Memory ready</span>').appendTo(detailsTd);
+                    }
                     if (item.readiness) {
-                        $('<div class="text-muted"></div>').text(item.readiness.next_action).appendTo(detailsTd);
+                        const reqLabels = String(item.readiness.next_action || '')
+                            .replace(/^Provide\s+/i, '').replace(/\.$/, '')
+                            .split(',').map(s => s.trim()).filter(Boolean);
+                        if (reqLabels.length > 2) {
+                            const chips = $('<div class="ai-missing-chips"></div>').appendTo(detailsTd);
+                            for (const lbl of reqLabels.slice(0, 5)) {
+                                $('<span class="ai-missing-chip"></span>').text(lbl).appendTo(chips);
+                            }
+                            if (reqLabels.length > 5) {
+                                $('<span class="ai-missing-chip is-optional"></span>')
+                                    .attr('title', reqLabels.slice(5).join(', '))
+                                    .text('+' + (reqLabels.length - 5) + ' more')
+                                    .appendTo(chips);
+                            }
+                        } else {
+                            $('<div class="text-muted"></div>').text(item.readiness.next_action).appendTo(detailsTd);
+                        }
                         if (Array.isArray(item.readiness.missing_optional_labels) && item.readiness.missing_optional_labels.length) {
-                            $('<div class="ai-proposal-meta"></div>')
+                            $('<div class="ai-proposal-meta mt-1"></div>')
                                 .text('Optional: ' + item.readiness.missing_optional_labels.join(', '))
                                 .appendTo(detailsTd);
                         }
@@ -1182,37 +2265,143 @@
                     }
                 }
             }
-            if (q) {
-                const block = $('<section class="ai-guided-question ai-guided-question-card" aria-label="Next question"></section>').appendTo(controls);
+            if (stages[view.stage] && !(view.stage === 'products' && !view.question && !ready.length)) {
+                const stage = $('<div class="mb-2" role="status"></div>').appendTo(controls);
+                $('<strong></strong>').text(stages[view.stage]).appendTo(stage);
+                const next = {
+                    extraction: 'Customer matching comes next.',
+                    customer_matching: 'Only unmatched customers will need details.',
+                    customer_details: 'Review one customer at a time. Products follow customer approval.',
+                    customer_approval: 'Products follow once all customers are resolved or deferred.',
+                }[view.stage];
+                if (next) $('<div class="ai-proposal-meta"></div>').text(next).appendTo(stage);
+            }
+            const questionPanel = registerQuestions(controls, view, navigation, savedAnswer);
+            if (askCustomers) {
+                const items = q.key ? view.missing_customers.filter(item => item.key === q.key) : view.missing_customers;
+                if (q.key && !items.length) return error.text('The customer list changed. Refresh the register.');
+                if (q.key) {
+                    const remaining = view.missing_customers.length - 1;
+                    if (remaining) $('<p class="ai-proposal-meta"></p>').text(remaining + ' more to review after this customer.').appendTo(questionPanel);
+                    const issues = Object.values(items[0].readiness?.invalid_fields || {});
+                    if (issues.length) $('<p class="text-danger" role="alert"></p>').text(issues.join(' ')).appendTo(questionPanel);
+                }
+                customerDraft = answersFor(items, q.id);
+                const addOther = (actions, panel, item, done) => otherChoice(actions, panel, q, {customer_key: item.key}, done);
+                customerQuestions(questionPanel, items, customerDraft, addOther, (answers, correction) => {
+                    request(url, {customer_answers: answers, revision: view.revision, question_id: q.id}, result => {
+                        clearCustomerDraft();
+                        draw(result);
+                    }, failure => {
+                        const key = Object.keys(failure.errors || {}).find(k => /^customer_answers\.\d+/.test(k));
+                        if (!key) return false;
+                        correction(Number(key.split('.')[1]), failure.errors[key][0]);
+                        return true;
+                    });
+                });
+            } else if (q) {
+                const block = $('<section class="ai-guided-question" aria-label="Next question"></section>').appendTo(questionPanel);
                 if (q.type === 'shared') {
                     $('<div class="mb-1"></div>')
                         .append($('<span class="badge badge-warning">Duplicate customer check</span>'))
                         .appendTo(block);
                 }
                 $('<p class="ai-guided-question-text"></p>').text(q.message).appendTo(block);
+                productContext(block, q);
                 if (q.affected_rows?.length || q.reason) {
                     const detailsText = [
-                        q.affected_rows?.length ? 'Affected orders: ' + q.affected_rows.join(', ') : '',
+                        !q.product_context && q.affected_rows?.length ? 'Affected orders: ' + q.affected_rows.join(', ') : '',
                         q.reason || '',
                     ].filter(Boolean).join(' · ');
                     $('<p class="small text-muted mb-2"></p>').text(detailsText).appendTo(block);
                 }
                 const options = Object.entries(q.options || {});
-                if (options.length) {
-                    const btnRow = $('<div class="d-flex flex-wrap align-items-center ai-question-actions mt-2"></div>').appendTo(block);
-                    options.forEach(([key, label], idx) => {
-                        const value = (q.type === 'fulfilment' || q.type === 'match' || q.field === 'product_type') ? key : label;
-                        button(btnRow, label, () => respond(value), idx === 0).addClass('ai-guided-pill-btn mr-2 mb-1');
-                    });
-                    if (['shared', 'masters', 'match'].includes(q.type) || q.field === 'product_type') {
-                        button(btnRow, 'Defer', () => respond('defer'), false).addClass('ai-guided-pill-btn mb-1');
+                const structured = options.some(([key, label]) => isStructuredOption(label, key)) && !q.codes;
+                const choices = $('<div class="ai-register-choices"></div>')
+                    .toggleClass('ai-choice-list', structured)
+                    .appendTo(block);
+                const secondaryOptions = [];
+                options.forEach(([key, label]) => {
+                    if (q.sku_entry && (key === 'search' || Object.hasOwn(q.route_options || {}, key))) return;
+                    if (structured && key === 'none') {
+                        secondaryOptions.push([key, label]);
+                        return;
                     }
-                } else if (q.type === 'customer_details') {
-                    const btnRow = $('<div class="d-flex flex-wrap align-items-center ai-question-actions mt-2"></div>').appendTo(block);
-                    button(btnRow, 'Defer', () => respond('defer'), false).addClass('ai-guided-pill-btn mb-1');
+                    const value = (q.type === 'fulfilment' || q.type === 'match' || q.field === 'product_type' || q.product_context) ? key : label;
+                    const choice = button(choices, label, () => respond(value));
+                    const code = q.codes?.[key];
+                    if (code && label.startsWith(code + ' · ')) {
+                        choice.addClass('ai-product-option').empty();
+                        $('<strong></strong>').text(code).appendTo(choice);
+                        $('<span></span>').text(label.slice(code.length + 3)).appendTo(choice);
+                    } else if (structured) {
+                        formatChoiceButton(choice, label);
+                    }
+                });
+                const actionRow = structured ? $('<div class="ai-register-secondary-actions"></div>').appendTo(block) : choices;
+                secondaryOptions.forEach(([key, label]) => {
+                    const value = (q.type === 'fulfilment' || q.type === 'match' || q.field === 'product_type' || q.product_context) ? key : label;
+                    button(actionRow, label, () => respond(value));
+                });
+                if (q.sku_entry) {
+                    const entry = $('<div class="d-flex align-items-center mt-2 mb-2"></div>').appendTo(block);
+                    const field = $('<input class="form-control mr-2" type="text" maxlength="80" required autocomplete="off">')
+                        .attr({'aria-label': 'SKU or product family', placeholder: 'Enter SKU or search by family'})
+                        .css({minWidth: 0, maxWidth: '28rem'}).appendTo(entry);
+                    const submit = () => {
+                        field.val(field.val().trim());
+                        if (field[0].reportValidity()) respond('sku:' + field.val());
+                    };
+                    button(entry, 'Use SKU', submit, true).removeClass('mb-2').addClass('text-nowrap');
+                    field.on('keydown', event => {
+                        if (event.key === 'Enter') { event.preventDefault(); submit(); }
+                    });
+                    const routes = Object.entries(q.route_options || {});
+                    if (routes.length) {
+                        const details = $('<details class="mb-2"></details>').appendTo(block);
+                        $('<summary class="text-primary"></summary>').text('Choose fulfilment manually').appendTo(details);
+                        $('<p class="small text-muted mb-1 mt-2"></p>').text('Set a default for orders without a fulfilment route.').appendTo(details);
+                        const manual = $('<div class="ai-register-choices mt-2"></div>').appendTo(details);
+                        for (const [key, label] of routes) button(manual, label, () => respond(key));
+                    }
                 }
-                bindQuestion(block, respond, message => {
+                if (!q.sku_entry && !options.length && q.type === 'detail') {
+                    const [label, max] = ({
+                        'family.name': ['Product family name', 120], 'family.code': ['SKU / product code', 40],
+                        'family.hsn_code': ['HSN code', 20], query: ['SKU or product family', 80],
+                        type: ['Product type', 80], remark: ['Order remark', 250], axis: ['Axis', 3], addition: ['Addition', 8],
+                        finish: ['Lens finish', 80], qty: ['Quantity', 12], rate: ['Selling rate', 14],
+                        sph: ['Signed SPH', 8], cyl: ['Signed CYL', 8], date: ['Business date', 10],
+                    })[q.field?.startsWith('family.') ? q.field : q.field?.split('.').pop()] || ['Your answer', 120];
+                    const field = $('<input class="form-control" required>').attr({
+                        'aria-label': label, placeholder: label, maxlength: max, type: q.field === 'date' ? 'date' : 'text',
+                    }).insertBefore(choices);
+                    const send = () => {
+                        field.val(field.val().trim());
+                        if (field[0].reportValidity()) respond(field.val());
+                    };
+                    button(choices, 'Next →', send);
+                    field.on('keydown', event => {
+                        if (event.key === 'Enter') { event.preventDefault(); send(); }
+                    });
+                }
+                if (!options.length && q.type === 'name') {
+                    const field = $('<input class="form-control form-control-sm" aria-label="Customer name" maxlength="120" placeholder="Enter customer name">').insertBefore(choices);
+                    button(choices, 'Next →', () => field.val().trim() && respond(field.val().trim()), true);
+                }
+                if (!q.sku_entry && !q.conflict && q.entity !== 'source') otherChoice(actionRow, block, q);
+                if (cfg.canEditStockRules && /^(RE|LE)\.(sku|route|identity|query)$/.test(q.field || '')) {
+                    $('<button type="button" class="btn btn-link btn-sm mt-2" data-stock-family-rules>Product family rules</button>').appendTo(block);
+                }
+                if (['shared', 'masters', 'match', 'name', 'customer_details'].includes(q.type) || q.field === 'product_type' || q.product_context) {
+                    $('<button type="button" class="btn btn-link btn-sm px-0 mt-1">Defer</button>').on('click', () => respond('defer')).appendTo(block);
+                }
+                const typedSku = message => q.sku_entry && Object.values(q.codes || {}).some(code =>
+                    String(code).toLowerCase() === message.trim().toLowerCase());
+                bindQuestion(block, (message, done) => respond(typedSku(message) ? 'sku:' + message.trim() : message, done), message => {
+                    if (typedSku(message)) return true;
                     if (/^(?:show|list|report|explain|what|how|where|receivables|payables|stock\s+summary|trial\s+balance|balance\s+sheet|profit)/i.test(message)) return false;
+                    if (q.entity === 'prescription' && /^(?:[+−＋－-]\s*\d{1,4}(?:\.\d{1,2})?|0+(?:\.00?)?|pl(?:ano)?)$/i.test(message)) return true;
                     if (view.question.type === 'shortage') return /^[\p{L}\d .&_-]{1,100}$/u.test(message);
                     return /^(yes|no|same( customer)?|different( customers)?|skip|defer|(yes, )?use the default customer group|yes, same customer)[.!]?$/i.test(message)
                         || options.some(([key, label]) => message === key || message.toLowerCase() === label.toLowerCase())
@@ -1235,6 +2424,8 @@
                         .appendTo(left);
                     $('<span class="ai-proposal-meta"></span>').text([
                         master.orders?.length ? 'Orders ' + master.orders.join(', ') : '',
+                        master.entity === 'product' && master.preview.code ? 'SKU ' + master.preview.code : '',
+                        master.preview.tax_category || '', master.preview.hsn_code ? 'HSN ' + master.preview.hsn_code : '',
                         master.preview.phone_number || '',
                         master.preview.customer_group_id ? 'Group #' + master.preview.customer_group_id : '',
                         master.resource_id ? entityLabel + master.resource_id : '',
@@ -1252,6 +2443,10 @@
                     }
                     if (master.status !== 'pending' || view.cancelled) {
                         $('<span class="ai-proposal-meta"></span>').text(master.status === 'completed' ? 'Created' : master.status).appendTo(right);
+                        continue;
+                    }
+                    if (view.stage && master.id !== view.review_proposal_id) {
+                        $('<span class="ai-proposal-meta">Awaiting review</span>').appendTo(right);
                         continue;
                     }
                     if (!canApprove) {
@@ -1399,15 +2594,19 @@
                 e.loaded = true;
                 if (res.guided) {
                     const row = res.guidedView?.rows?.['row-' + e.i] || {};
-                    $('<h5></h5>').text(row.corrected_name || e.order.customer || 'Unknown customer').appendTo(e.panel);
-                    $('<p></p>').text([e.state, row.route || res.guidedView?.route, e.order.type, e.order.finish].filter(Boolean).join(' · ')).appendTo(e.panel);
+                    const current = res.guidedView?.extracted_orders?.[e.i] || e.order;
+                    $('<h5></h5>').text(current.linked_customer || row.corrected_name || current.customer || 'Unknown customer').appendTo(e.panel);
+                    $('<p></p>').text([e.state, row.customer_id && '#' + row.customer_id, row.route || res.guidedView?.route,
+                        row.type_choice?.name || current.type, current.finish].filter(Boolean).join(' · ')).appendTo(e.panel);
                     for (const eye of ['RE', 'LE']) {
                         const original = e.order[eye] || [];
                         const saved = row.eyes?.[eye] || {};
                         if (!original.length && !Object.keys(saved).length) continue;
                         $('<strong></strong>').text(eye).appendTo(e.panel);
-                        $('<p></p>').text(['sph','cyl','axis','add','qty','rate'].map((field, i) =>
-                            field + ' ' + (saved[field] ?? original[i] ?? '—')).join(' · ')).appendTo(e.panel);
+                        const sku = res.guidedView?.checks?.['row-' + e.i]?.product_codes?.[eye];
+                        if (sku) $('<span></span>').text(' · SKU ' + sku).appendTo(e.panel);
+                        $('<p></p>').text(['sph','cyl','axis','addition','qty','rate'].map((field, i) =>
+                            field + ' ' + (saved[field] ?? (i < 4 ? original[i] : null) ?? '—')).join(' · ')).appendTo(e.panel);
                     }
                     $('<p class="text-muted"></p>').text('Send corrections for row ' + (e.i + 1) + ' in chat.').appendTo(e.panel);
                     main.scrollTop(0);
@@ -1446,7 +2645,9 @@
                 e.badge.text(e.state);
                 e.loaded = false;
                 e.panel.empty();
-                e.btn.find('strong').text(row.corrected_name || e.order.customer || 'Unknown customer');
+                const current = view.extracted_orders?.[e.i] || e.order;
+                e.btn.find('strong').text(current.linked_customer || row.corrected_name || current.customer || 'Unknown customer');
+                e.btn.find('span').text([row.type_choice?.name || current.type, current.qty, current.no ? '#' + current.no : 'Unnumbered'].filter(Boolean).join(' · '));
                 if (dialog[0].open && e.btn.attr('aria-current') === 'true') select(e);
             }
             update();
@@ -1511,7 +2712,7 @@
             const specs = row(details);
             const line = { query: field(specs, 'Type, family or SKU', saved?.eyes?.[eye]?.query || saved?.type_choice?.name || order.type) };
             ['sph', 'cyl', 'axis', 'addition', 'dia', 'base_curve'].forEach((key, i) => {
-                line[key] = field(specs, ['SPH', 'CYL', 'Axis', 'Add', 'Diameter', 'Base'][i], order[eye]?.[i]);
+                line[key] = field(specs, ['SPH', 'CYL', 'Axis', 'Add', 'Diameter', 'Base'][i], saved?.eyes?.[eye]?.[key] ?? order[eye]?.[i]);
             });
             line.finish = field(specs, 'Lab finish / coating', order.finish);
             const sale = row(details);
@@ -1606,6 +2807,10 @@
             Object.entries(eyes).forEach(([eye, controls]) => {
                 if (!controls.toggle.prop('checked')) return;
                 payload.eyes[eye] = Object.fromEntries(Object.entries(controls.line).map(([key, el]) => [key, el.val()]));
+                const base = saved?.eyes?.[eye]?.product_id;
+                if (lab() && base && payload.eyes[eye].query === (saved.eyes[eye].query || saved.type_choice?.name || order.type)) {
+                    payload.eyes[eye].product_id = base;
+                }
                 if (saved?.type_choice?.id && payload.eyes[eye].query === saved.type_choice.name) {
                     payload.eyes[eye].product_type_id = saved.type_choice.id;
                 }

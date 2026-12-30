@@ -62,9 +62,14 @@ final class ActionReadinessService
             }
         }
         $invalid = $required ? [] : $provider->validate($context, $slots);
-        if (in_array($key, [CustomerSetupRequirementsProvider::KEY, \App\Ai\Requirements\SupplierSetupRequirementsProvider::KEY], true)
-            && filled($slots['phone_number'] ?? null) && !preg_match('/^\+?(?=(?:\D*\d){7,15}\D*$)[0-9 ().-]+$/D', trim((string) $slots['phone_number']))) {
-            $invalid['phone_number'] = 'Provide a phone number with 7 to 15 digits.';
+        if (in_array($key, [CustomerSetupRequirementsProvider::KEY, \App\Ai\Requirements\SupplierSetupRequirementsProvider::KEY], true)) {
+            $regex = \App\Support\CustomerProfileValidator::PHONE_REGEX;
+            if (filled($slots['phone_number'] ?? null) && !preg_match($regex, trim((string) $slots['phone_number']))) {
+                $invalid['phone_number'] = 'Provide a phone number with 7 to 15 digits.';
+            }
+            if (filled($slots['wa_number'] ?? null) && !preg_match($regex, trim((string) $slots['wa_number']))) {
+                $invalid['wa_number'] = 'Provide a WhatsApp number with 7 to 15 digits.';
+            }
         }
         return [
             'skill' => app(\App\Ai\Skills\RequirementSkills::class)->forAction($key)->id,

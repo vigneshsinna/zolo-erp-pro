@@ -296,7 +296,7 @@ final class MediaProviderBudgetTest extends TestCase
         $intake = $task->refresh()->result_ref_json['intake'];
         $this->assertCount(8, $intake['waiting']);
         $this->assertSame([$id, $id], array_column($intake['rows'], 'customer_id'));
-        $this->postJson($url)->assertOk()->assertJsonPath('resolved', 2)->assertJsonPath('question.field', 'route')
+        $this->postJson($url)->assertOk()->assertJsonPath('resolved', 2)->assertJsonPath('stage', 'customer_approval')->assertJsonPath('question', null)
             ->assertJsonPath('rows.row-1.customer_id', $id)->assertJsonPath('rows.row-6.customer_id', $id);
         config(['erp_ai.guided_companies' => []]);
         $this->postJson($url)->assertForbidden();
@@ -314,18 +314,21 @@ final class MediaProviderBudgetTest extends TestCase
         $turn = fn ($view, $answer) => $this->postJson($url, ['answer' => $answer, 'revision' => $view['revision'],
             'question_id' => $view['question']['id']])->assertOk()->json();
         $view = $turn($this->postJson($url)->assertOk()->json(), 'Yes');
-        $this->assertSame(2, $view['resolved']);
-        $view = $turn($view, 'defer');
-        $view = $turn($view, 'stock');
-        $view = $turn($view, now()->toDateString());
+        $this->assertSame('extraction', $view['stage']);
         $this->assertSame('RE.sph', $view['question']['field']);
         $this->postJson($url, ['answer' => '2.00', 'revision' => $view['revision'],
             'question_id' => $view['question']['id']])->assertUnprocessable();
         $view = $turn($view, '-2.00');
+        $this->assertSame(2, $view['resolved']);
+        $view = $turn($view, 'defer');
+        $view = $turn($view, 'stock');
+        $view = $turn($view, now()->toDateString());
         $this->assertSame('RE.route', $view['question']['field']);
         $view = $turn($view, 'internal_lab');
         $this->assertSame('stock', $view['route']);
         $this->assertSame('internal_lab', $view['rows']['row-1']['route']);
+        $this->assertSame('RE.product_id', $view['question']['field']);
+        $view = $turn($view, 'custom');
         $this->assertSame('RE.qty', $view['question']['field']);
         $view = $turn($view, '1');
         $this->assertSame('row-6', $view['question']['key']);

@@ -43,12 +43,13 @@ final class CustomerMasterSkill
                     'wa_number' => 'WhatsApp Number',
                     'email' => 'Email',
                 ],
-                'prompt' => 'What contact details should I save (phone number, WhatsApp number, email)? Phone number is required in the ERP customer form, or say "skip contact".',
+                'prompt' => 'What contact details should I save? Phone Number, WhatsApp Number, and Email are required in the ERP customer form.',
             ],
             'billing_tax' => [
                 'label' => 'Billing Address & GSTIN',
                 'skip_group' => 'address',
                 'fields' => [
+                    'gst_registration_type' => 'GST Registration',
                     'tax_no' => 'GSTIN',
                     'address' => 'Address',
                     'city' => 'City',
@@ -56,7 +57,7 @@ final class CustomerMasterSkill
                     'postal_code' => 'Postal Code',
                     'country' => 'Country',
                 ],
-                'prompt' => 'What are their billing address and GST details? State whether they are GST registered (with GSTIN) or unregistered, and share Address, City, State, Postal Code, and Country — or say "skip address".',
+                'prompt' => 'What are their billing address and GST details? Address, City, State, Postal Code, and Country are required. Choose GST Registered (with 15-character GSTIN) or Unregistered.',
             ],
             'credit_terms' => [
                 'label' => 'Credit Terms & Accounts',
@@ -66,7 +67,7 @@ final class CustomerMasterSkill
                     'credit_days' => 'Credit Days',
                     'search_alias' => 'Search Alias',
                 ],
-                'prompt' => 'Any credit terms or search alias (credit limit, credit days, search alias)? You can share them or say "skip credit".',
+                'prompt' => 'What credit limit and credit days apply? Enter 0 for unlimited credit or immediate due. Search alias is optional.',
             ],
         ];
     }
@@ -123,43 +124,38 @@ final class CustomerMasterSkill
         if ($this->isBlank($slots['phone_number'] ?? null)) {
             $missingRequired[] = 'Phone Number';
         }
-
-        $gstStatus = $slots['_conversation_gst_status'] ?? null;
-        if ($gstStatus === 'registered' && $this->isBlank($slots['tax_no'] ?? null)) {
-            $missingRequired[] = 'GSTIN';
-        } elseif ($gstStatus !== 'unregistered' && $this->isBlank($slots['tax_no'] ?? null)) {
-            $missingOptional[] = 'GST Status / GSTIN';
-        }
-
         if ($this->isBlank($slots['wa_number'] ?? null)) {
-            $missingOptional[] = 'WhatsApp Number';
+            $missingRequired[] = 'WhatsApp Number';
         }
         if ($this->isBlank($slots['email'] ?? null)) {
-            $missingOptional[] = 'Email';
+            $missingRequired[] = 'Email';
         }
 
-        $addressMissing = [];
-        foreach (['address' => 'Address', 'city' => 'City', 'state' => 'State', 'postal_code' => 'Postal Code', 'country' => 'Country'] as $addrKey => $addrLabel) {
+        $gstStatus = \App\Support\CustomerProfileValidator::resolveRegistrationType($slots);
+        if ($gstStatus !== 'unregistered' && $this->isBlank($slots['tax_no'] ?? null)) {
+            $missingRequired[] = 'GSTIN';
+        }
+
+        foreach ([
+            'address' => 'Address',
+            'city' => 'City',
+            'state' => 'State',
+            'postal_code' => 'Postal Code',
+            'country' => 'Country',
+        ] as $addrKey => $addrLabel) {
             if ($this->isBlank($slots[$addrKey] ?? null)) {
-                $addressMissing[] = $addrLabel;
+                $missingRequired[] = $addrLabel;
             }
         }
-        if ($addressMissing !== []) {
-            $missingOptional[] = implode(' / ', $addressMissing);
-        }
 
-        $creditMissing = [];
-        if ($this->isBlank($slots['credit_limit'] ?? null)) {
-            $creditMissing[] = 'Credit Limit';
+        if (!array_key_exists('credit_limit', $slots) || $slots['credit_limit'] === null || $slots['credit_limit'] === '') {
+            $missingRequired[] = 'Credit Limit';
         }
         if (!array_key_exists('credit_days', $slots) || $slots['credit_days'] === null || $slots['credit_days'] === '') {
-            $creditMissing[] = 'Credit Days';
+            $missingRequired[] = 'Credit Days';
         }
         if ($this->isBlank($slots['search_alias'] ?? null)) {
-            $creditMissing[] = 'Search Alias';
-        }
-        if ($creditMissing !== []) {
-            $missingOptional[] = implode(' / ', $creditMissing);
+            $missingOptional[] = 'Search Alias';
         }
 
         $all = array_values(array_merge($missingRequired, $missingOptional));
@@ -282,6 +278,8 @@ final class CustomerMasterSkill
             'wa number' => 'wa_number',
             'e-mail' => 'email',
             'email' => 'email',
+            'gst registration' => 'gst_registration_type',
+            'gst status' => 'gst_registration_type',
             'gstin' => 'tax_no',
             'gst number' => 'tax_no',
             'gst' => 'tax_no',
@@ -326,6 +324,16 @@ final class CustomerMasterSkill
                 $cleanNum = str_replace([',', '₹', 'INR', 'Rs.', 'Rs', ' '], '', $value);
                 if (is_numeric($cleanNum)) {
                     $changes[$key] = number_format((float) $cleanNum, 2, '.', '');
+                }
+                continue;
+            }
+            if ($key === 'gst_registration_type') {
+                $normalized = strtolower($value);
+                if (str_contains($normalized, 'unreg')) {
+                    $changes[$key] = 'unregistered';
+                    $changes['tax_no'] = null;
+                } elseif (str_contains($normalized, 'reg')) {
+                    $changes[$key] = 'registered';
                 }
                 continue;
             }

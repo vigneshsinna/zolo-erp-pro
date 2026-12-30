@@ -205,6 +205,17 @@ Route::middleware(['auth', 'active', 'company.context', 'common'])->group(functi
     });
 
     // AI Operating Layer Workspace
+    Route::prefix('ai/orders')->name('ai.orders.')->controller(\App\Http\Controllers\Ai\IndustryOrderController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('replica', 'replica')->name('replica');
+        Route::post('replica/inbound', 'replicaInbound')->middleware('throttle:30,1')->name('replica.inbound');
+        Route::post('replica/status', 'replicaStatus')->middleware('throttle:30,1')->name('replica.status');
+        Route::get('replica/media/{mediaId}', 'replicaMedia')->where('mediaId', '[A-Za-z0-9_]+')->middleware('throttle:60,1')->name('replica.media');
+        Route::get('{id}/media', 'media')->whereUuid('id')->middleware('throttle:30,1')->name('media');
+        Route::post('{id}/{operation}', 'update')->whereUuid('id')
+            ->whereIn('operation', ['read', 'review', 'edit', 'approve', 'reconcile', 'send', 'dismiss', 'customer_prepare', 'customer_approve', 'product_prepare', 'product_approve'])
+            ->middleware('throttle:30,1')->name('update');
+    });
     Route::get('ai', [\App\Http\Controllers\Ai\AiWorkspaceController::class, 'index'])->name('ai.workspace');
     Route::get('ai/operations', [\App\Http\Controllers\Ai\AiOperationsController::class, 'index'])->name('ai.operations');
     Route::get('ai/operations/exceptions', [\App\Http\Controllers\Ai\AiExceptionTriageController::class, 'index'])->name('ai.exceptions.index');
@@ -311,11 +322,18 @@ Route::middleware(['auth', 'company.context', 'throttle:ai-web'])->prefix('ai')-
         Route::post('{id}/reconcile', 'reconcile')->whereUuid('id')->name('business-workflows.reconcile');
     });
 
+    // Cross-chat scoped AI answer memory (session-authenticated workspace routes)
+    Route::prefix('memory')->controller(\App\Http\Controllers\Api\V1\AiMemoryController::class)->group(function () {
+        Route::get('/', 'index')->name('memory.index');
+        Route::delete('{id}', 'destroy')->whereUuid('id')->name('memory.destroy');
+    });
+
     // Phase 2.3: Multimodal Uploads, Preview & Extractions (Session-authenticated workspace routes)
     Route::prefix('media')->controller(\App\Http\Controllers\Api\V1\AiMediaController::class)->group(function () {
         Route::get('processing-tasks', 'listProcessingTasks')->name('media.processing-tasks.index');
         Route::post('processing-tasks', 'createProcessingTask')->name('media.processing-tasks.store');
         Route::get('processing-tasks/{taskId}', 'showProcessingTask')->whereUuid('taskId')->name('media.processing-tasks.show');
+        Route::post('stock-family-rules', 'stockFamilyRules')->middleware('throttle:30,1')->name('media.stock-family-rules');
         Route::post('processing-tasks/{taskId}/conversation', 'batchTurn')->whereUuid('taskId')->name('media.batch-turn');
         Route::post('processing-tasks/{taskId}/orders/{index}', 'opticalOrder')->whereUuid('taskId')->whereNumber('index')->name('media.optical-order');
         Route::post('register-aliases/{matchId}/revoke', 'revokeRegisterAlias')->whereNumber('matchId')->name('media.register-alias.revoke');

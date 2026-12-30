@@ -492,14 +492,24 @@ class ApprovedModelGateway
                 $attStatus = $errorCode === 'RATE_LIMITED' ? 'retry_scheduled' : 'failed';
             }
 
+            $diagInputTokens = ($e instanceof MultimodalException && isset($e->details['input_tokens']))
+                ? max(0, (int) $e->details['input_tokens'])
+                : 0;
+            $diagOutputTokens = ($e instanceof MultimodalException && isset($e->details['output_tokens']))
+                ? max(0, (int) $e->details['output_tokens'])
+                : 0;
+            $diagProviderRequestId = ($e instanceof MultimodalException && is_string($e->details['provider_request_id'] ?? null) && $e->details['provider_request_id'] !== '')
+                ? substr($e->details['provider_request_id'], 0, 120)
+                : null;
+
             $this->finalizeModelInvocation(
                 id: $invocationRowId,
                 principal: $principal,
                 provider: $provider,
                 model: $model,
                 status: $invStatus,
-                inputTokens: 0,
-                outputTokens: 0,
+                inputTokens: $diagInputTokens,
+                outputTokens: $diagOutputTokens,
                 durationMs: $durationMs,
                 errorMessage: $errorMessage,
                 httpAttempts: $httpAttempts,
@@ -512,13 +522,19 @@ class ApprovedModelGateway
             );
 
             if ($attemptRowId !== null) {
-                $this->updateMediaProviderAttempt($attemptRowId, [
+                $attemptUpdate = [
                     'status' => $attStatus,
                     'error_code' => $errorCode,
                     'http_status' => $e instanceof MultimodalException ? $e->httpStatus : null,
+                    'input_tokens' => $diagInputTokens,
+                    'output_tokens' => $diagOutputTokens,
                     'duration_ms' => $durationMs,
                     'finished_at' => now('UTC'),
-                ]);
+                ];
+                if ($diagProviderRequestId !== null) {
+                    $attemptUpdate['provider_request_id'] = $diagProviderRequestId;
+                }
+                $this->updateMediaProviderAttempt($attemptRowId, $attemptUpdate);
             }
 
             throw $e;

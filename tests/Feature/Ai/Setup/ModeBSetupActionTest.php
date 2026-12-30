@@ -208,9 +208,17 @@ final class ModeBSetupActionTest extends TestCase
                 'name' => $uniqueName,
                 'company_name' => $uniqueName . ' Ltd',
                 'phone_number' => '9888877772',
+                'wa_number' => '9888877772',
+                'email' => 'pallava@example.test',
+                'gst_registration_type' => 'registered',
                 'tax_no' => '33AAACB1206D1ZM',
+                'address' => '12 Mill Road',
                 'state' => 'Tamil Nadu',
                 'city' => 'Erode',
+                'postal_code' => '638001',
+                'country' => 'India',
+                'credit_limit' => '0',
+                'credit_days' => '0',
             ],
         ]);
 
